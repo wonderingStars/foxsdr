@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Αυτό το ραδιόφωνο έχει ήδη το σωστό πρόγραμμα οδήγησης. Πατήστε \"ΝΕΟΣ ΕΛΕΓΧΟΣ\".",
   "This radio can only run at %.6g MS/s.": "Αυτό το SDR μπορεί να λειτουργήσει μόνο στα %.6g MS/s.",
   "This radio can run from %.6g to %.6g MS/s.": "Αυτό το SDR μπορεί να λειτουργήσει από %.6g έως %.6g MS/s.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "Έτσι όπως είναι ρυθμισμένος, ο δέκτης δεν μπορεί να λάβει AM: ενεργοποιήστε την άμεση δειγματοληψία στην πλήρη προβολή.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "Όπως είναι ρυθμισμένος, ο δέκτης δεν μπορεί να λάβει AM: δεν κατεβαίνει κάτω από τα %s MHz, εκτός αν είναι φτιαγμένος για άμεση δειγματοληψία και αυτή είναι ενεργή στην πλήρη προβολή.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Αυτός ο δέκτης δεν μπορεί να λάβει AM: η χαμηλότερη συχνότητα που φτάνει είναι %s MHz.",
   "This radio cannot receive the AM band.": "Αυτός ο δέκτης δεν μπορεί να λάβει τη ζώνη AM.",
   "This radio cannot tune to %s - it answered %s.": "Αυτός ο δέκτης δεν μπορεί να συντονιστεί στα %s - απάντησε %s.",

@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "이 라디오에는 이미 올바른 드라이버가 있습니다. \"다시 확인\"을 누르세요.",
   "This radio can only run at %.6g MS/s.": "이 라디오는 %.6g MS/s로만 동작합니다.",
   "This radio can run from %.6g to %.6g MS/s.": "이 라디오는 %.6g~%.6g MS/s에서 동작합니다.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "현재 설정으로는 AM을 수신할 수 없습니다. 전체 보기에서 직접 샘플링을 켜세요.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "지금 설정으로는 AM을 수신할 수 없습니다. 다이렉트 샘플링용으로 만들어진 장치이고 전체 화면에서 이를 켜지 않으면 %s MHz 아래는 수신하지 못합니다.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "이 라디오는 AM을 수신할 수 없습니다. 수신 가능한 가장 낮은 주파수는 %s MHz입니다.",
   "This radio cannot receive the AM band.": "이 라디오는 AM 대역을 수신할 수 없습니다.",
   "This radio cannot tune to %s - it answered %s.": "이 수신기는 %s에 맞출 수 없습니다 - 응답은 %s였습니다.",

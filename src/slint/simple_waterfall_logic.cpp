@@ -82,8 +82,10 @@ Reach reachOf(const ReachIn& in) {
     bool has = in.hasRange;
     double lo = in.rangeLoHz, hi = in.rangeHiHz;
     const bool antenna = in.directChoice >= 0;
-    if (antenna && in.directChoice != 1) {
-        // Automatic (the driver samples directly below 24 MHz, source/rtlsdr_source.cpp) and the two forced branches: the radio tunes down to 100 kHz by its direct-sampling input.
+    const bool forced = in.directChoice == 2 || in.directChoice == 3;
+    if (forced) {
+        // The two forced branches reach 100 kHz by the direct-sampling input. AUTOMATIC does not: the driver refuses any tune below the range it publishes before its
+        // own "below 24 MHz, sample directly" rule is reached (source/rtlsdr_source.cpp setCenterFrequencyHz; seen on a real radio), so only the published range counts.
         lo = std::min(has ? lo : kDirectLoHz, kDirectLoHz);
         hi = std::max(has ? hi : kDirectHiHz, kDirectHiHz);
         has = true;
@@ -95,8 +97,8 @@ Reach reachOf(const ReachIn& in) {
         out.hiHz = airHi;
     }
     if (antenna && !cc::converterActive(in.converter)) {
-        out.directSampling = in.directChoice != 1;
-        out.directOff = in.directChoice == 1;
+        out.directSampling = forced;
+        out.directOff = !forced;
     }
     return out;
 }
@@ -109,10 +111,13 @@ bool amReachable(const Reach& reach, const Region& r) {
 
 std::string amRefusal(const Reach& reach, const Region& r) {
     if (amReachable(reach, r)) { return {}; }
-    if (reach.directOff) { return cascade::i18n::tr("This radio cannot receive AM as it is set: turn on direct sampling in the full view."); }
+    char mhz[32];
+    std::snprintf(mhz, sizeof(mhz), "%.0f", reach.loHz / 1.0e6);
     if (reach.loHz > r.amHiHz) {
-        char mhz[32];
-        std::snprintf(mhz, sizeof(mhz), "%.0f", reach.loHz / 1.0e6);
+        // (true of a stick built for direct sampling and of one that is not: a Blog V4L reads as the first and is the second)
+        if (reach.directOff) {
+            return cc::formatText(cascade::i18n::tr("This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view."), mhz);
+        }
         return cc::formatText(cascade::i18n::tr("This radio cannot receive AM: the lowest frequency it reaches is %s MHz."), mhz);
     }
     return cascade::i18n::tr("This radio cannot receive the AM band.");
@@ -165,7 +170,7 @@ double chooseCentre(double tunedHz, double centreHz, double sampleRateHz, const 
     const double slack = 0.03 * sampleRateHz;   // the outermost columns may fall just outside the capture
     double rangeLo = radio.rangeLoHz;
     const double rangeHi = radio.rangeHiHz;
-    if (radio.directChoice >= 0 && radio.directChoice != 1) { rangeLo = std::min(rangeLo, kDirectLoHz); }
+    if (radio.directChoice == 2 || radio.directChoice == 3) { rangeLo = std::min(rangeLo, kDirectLoHz); }
     // the limits are the radio's own; the dial is on the air
     const auto inRange = [&](double c) {
         if (!radio.hasRange) { return true; }
@@ -243,6 +248,8 @@ std::vector<Mark> layoutMarks(std::vector<Known> known, const Window& w, double 
     return out;
 }
 
+constexpr double kSpillDb = 12.0;
+
 void AmFinder::addFrame(const float* bins, std::size_t n, double centreHz, double spanHz, const Region& r) {
     if (bins == nullptr || n < 64 || !(spanHz > 0.0)) { return; }
     const double lo = centreHz - spanHz / 2.0, bin = spanHz / static_cast<double>(n);
@@ -252,14 +259,18 @@ void AmFinder::addFrame(const float* bins, std::size_t n, double centreHz, doubl
     std::vector<float> in(bins + from, bins + to);
     std::nth_element(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(in.size() / 4), in.end());
     const double floorDb = in[in.size() / 4];
-    for (double hz = r.amLoHz; hz <= r.amHiHz + 1.0; hz += r.amStepHz) {
-        if (std::fabs(hz - centreHz) < 3000.0) { continue; }   // the radio's own centre spike is not a station
+    const auto peakAt = [&](double hz) {
+        if (std::fabs(hz - centreHz) < 3000.0) { return -1000.0; }   // the radio's own centre spike is not a station
         const long long a = std::max<long long>(0, indexOf(hz - 1500.0)), z = std::min<long long>(static_cast<long long>(n) - 1, indexOf(hz + 1500.0));
-        if (z < a) { continue; }
         double peak = -1000.0;
         for (long long i = a; i <= z; ++i) { peak = std::max(peak, static_cast<double>(bins[i])); }
-        const double snr = peak - floorDb;
+        return peak;
+    };
+    for (double hz = r.amLoHz; hz <= r.amHiHz + 1.0; hz += r.amStepHz) {
+        const double peak = peakAt(hz), snr = peak - floorDb;
         if (snr < 18.0) { continue; }
+        // what a much stronger signal next door spills into this channel is that station again, not one of its own
+        if (std::max(peakAt(hz - r.amStepHz), peakAt(hz + r.amStepHz)) > peak + kSpillDb) { continue; }
         Seen& s = seen_[static_cast<std::int64_t>(std::llround(hz))];
         s.snrDb = s.hits == 0 ? snr : std::max(s.snrDb, snr);
         ++s.hits;
@@ -496,6 +507,7 @@ std::vector<Act> Controller::tuneTo(double hz, BandKind b) {
     if (out.empty() && std::fabs(hz - askedTunedHz()) < kSameHz) { return out; }
     const double next = centreFixed_ ? centre : chooseCentre(hz, centre, in_.sampleRateHz, view_.window, b, region_, in_.reach);
     if (std::fabs(next - centre) > 1.0) {
+        if (!checkCentre_) { offsetBefore_ = in_.tunedHz - in_.centreHz; }
         out.push_back({ActKind::SetCentre, next});
         centreBefore_ = in_.centreHz;
         checkCentre_ = true;
@@ -592,9 +604,11 @@ std::vector<Act> Controller::tick(const Input& in, double widthPx) {
     if (checkCentre_ && in.nowS - askedAt_ >= kCentreMovesByS) {
         checkCentre_ = false;
         if (in.running && std::fabs(in.centreHz - centreBefore_) < 1.0 && std::fabs(askedCentre_ - centreBefore_) > 1.0 && std::fabs(in.tunedHz - askedTuned_) > kSameHz) {
-            centreFixed_ = true;
+            // (within the span, the offset alone can reach the channel; beyond it the radio simply refused the tune, and the dial goes back to where it was)
+            const bool reachable = std::fabs(askedTuned_ - in.centreHz) <= 0.5 * in.sampleRateHz;
+            centreFixed_ = reachable;
             centreBefore_ = in.centreHz;
-            out.push_back({ActKind::SetOffset, askedTuned_ - in.centreHz});
+            out.push_back({ActKind::SetOffset, reachable ? askedTuned_ - in.centreHz : offsetBefore_});
             askedCentre_ = in.centreHz;
             askedAt_ = in.nowS;
         }

@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "このラジオにはすでに正しいドライバーがあります。「再確認」を押してください。",
   "This radio can only run at %.6g MS/s.": "このラジオは %.6g MS/s でしか動作しません。",
   "This radio can run from %.6g to %.6g MS/s.": "このラジオは %.6g～%.6g MS/s で動作します。",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "現在の設定では AM を受信できません。全機能の画面でダイレクトサンプリングを有効にしてください。",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "現在の設定では AM を受信できません。ダイレクトサンプリング対応の機器で、全機能の画面で有効にしていない限り、%s MHz より下は受信できません。",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "このラジオは AM を受信できません。受信できる最低周波数は %s MHz です。",
   "This radio cannot receive the AM band.": "このラジオは AM バンドを受信できません。",
   "This radio cannot tune to %s - it answered %s.": "この受信機は %s に同調できません。応答は %s でした。",

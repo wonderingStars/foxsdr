@@ -224,7 +224,7 @@ private:
     double dragFrac_ = 0.0, widthPx_ = 1000.0, edgeAt_ = 0.0, holdHz_ = 0.0;
     // A radio whose centre does not move when told (a sound card: the engine moves its VFO instead): seen by asking once, then only the offset is sent.
     bool centreFixed_ = false, checkCentre_ = false;
-    double centreBefore_ = 0.0;
+    double centreBefore_ = 0.0, offsetBefore_ = 0.0;
     BandKind seek_ = BandKind::None;  // a band key with nothing to go by: take the strongest found, once
     double seekUntil_ = 0.0;
     BandKind pressedBand_ = BandKind::None;   // the key just pressed, until the radio is in that band

@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Dieses SDR hat bereits den richtigen Treiber. Drücken Sie \"ERNEUT PRÜFEN\".",
   "This radio can only run at %.6g MS/s.": "Dieses SDR läuft nur mit %.6g MS/s.",
   "This radio can run from %.6g to %.6g MS/s.": "Dieses SDR läuft mit %.6g bis %.6g MS/s.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "So eingestellt kann dieser Empfänger kein AM empfangen: Schalte in der vollen Ansicht Direct Sampling ein.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "So eingestellt kann dieser Empfänger kein AM empfangen: Er reicht nicht unter %s MHz, außer er ist für Direct Sampling gebaut und das ist in der vollen Ansicht eingeschaltet.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Dieser Empfänger kann kein AM empfangen: Die niedrigste erreichbare Frequenz ist %s MHz.",
   "This radio cannot receive the AM band.": "Dieser Empfänger kann das AM-Band nicht empfangen.",
   "This radio cannot tune to %s - it answered %s.": "Dieser Empfänger lässt sich nicht auf %s abstimmen - er antwortete mit %s.",

@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Denne radioen har allerede riktig driver. Trykk på \"SJEKK IGJEN\".",
   "This radio can only run at %.6g MS/s.": "Denne radioen kan bare gå på %.6g MS/s.",
   "This radio can run from %.6g to %.6g MS/s.": "Denne radioen kan gå fra %.6g til %.6g MS/s.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "Slik den er stilt inn, kan radioen ikke motta AM: slå på direct sampling i full visning.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "Slik den er stilt inn, kan radioen ikke ta imot AM: den går ikke under %s MHz med mindre den er laget for direct sampling og dette er slått på i full visning.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Radioen kan ikke motta AM: den laveste frekvensen den når, er %s MHz.",
   "This radio cannot receive the AM band.": "Radioen kan ikke motta AM-båndet.",
   "This radio cannot tune to %s - it answered %s.": "Denne radioen kan ikke stilles inn på %s - den svarte %s.",

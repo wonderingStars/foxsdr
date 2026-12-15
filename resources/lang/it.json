@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Questa radio ha già il driver giusto. Premi \"VERIFICA DI NUOVO\".",
   "This radio can only run at %.6g MS/s.": "Questa radio può funzionare solo a %.6g MS/s.",
   "This radio can run from %.6g to %.6g MS/s.": "Questa radio può funzionare da %.6g a %.6g MS/s.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "Così impostata, questa radio non può ricevere l'AM: attiva il campionamento diretto nella vista completa.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "Impostata così, questa radio non può ricevere l'AM: non scende sotto %s MHz, a meno che sia fatta per il campionamento diretto e questo sia attivato nella vista completa.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Questa radio non può ricevere l'AM: la frequenza più bassa che raggiunge è %s MHz.",
   "This radio cannot receive the AM band.": "Questa radio non può ricevere la banda AM.",
   "This radio cannot tune to %s - it answered %s.": "Questa radio non può sintonizzarsi su %s - ha risposto %s.",

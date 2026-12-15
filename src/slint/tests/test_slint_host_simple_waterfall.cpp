@@ -56,8 +56,8 @@ struct Radio {
                 case ActKind::SetMode: in.demod = static_cast<unsigned>(a.value); break;
                 case ActKind::SetBandwidth: in.bandwidthHz = a.value; break;
                 // (the engine moves such a radio's VFO instead: tuneWithFixedCentre)
-                case ActKind::SetCentre: if (fixedCentre) { in.tunedHz = a.value; } else { in.centreHz = a.value; in.tunedHz = a.value + offset; } break;
-                case ActKind::SetOffset: in.tunedHz = in.centreHz + a.value; break;
+                case ActKind::SetCentre: if (refusesCentre) { break; } if (fixedCentre) { in.tunedHz = a.value; } else { in.centreHz = a.value; in.tunedHz = a.value + offset; } break;
+                case ActKind::SetOffset: in.tunedHz = in.centreHz + std::clamp(a.value, -in.sampleRateHz / 2.0, in.sampleRateHz / 2.0); break;
             }
         }
     }
@@ -84,6 +84,7 @@ struct Radio {
             apply(c.tick(in, kW));
         }
     }
+    bool refusesCentre = false;   // a tune the radio will not do (out of its range, a gap): the centre stays, the offset still applies inside the span, as the engine's does
     bool fixedCentre = false;   // a sound card: the centre stays where the hardware is, whatever it is told
     bool sent(ActKind k) const { return std::any_of(log.begin(), log.end(), [&](const Act& a) { return a.kind == k; }); }
     double lastSent(ActKind k) const {
@@ -154,12 +155,18 @@ void whatARadioCanReceive() {
         const Reach r = reachOf(rangeOf(1.0e6, 6.0e9));
         CHECK(amReachable(r, gb));
     }
-    {   // an RTL-SDR that is not a V4, direct sampling left automatic: the program itself uses it below 24 MHz
+    {   // an RTL-SDR that is not a V4, direct sampling left automatic: the driver REFUSES a tune below 24 MHz (rtlsdr_source.cpp setCenterFrequencyHz; seen on a real Blog V4L, 15 Dec 2026)
         const Reach r = reachOf(rangeOf(24.0e6, 1766.0e6, 0));
-        CHECK(amReachable(r, gb) && r.directSampling && !r.directOff);
+        CHECK(!amReachable(r, gb) && !r.directSampling && r.directOff);
+        const std::string why = amRefusal(r, gb);
+        CHECKV(why.find("24") != std::string::npos && why.find("direct sampling") != std::string::npos, "%s", why.c_str());
     }
     {   // ...switched to the Q branch by hand (the driver's range is then 100 kHz to 14.4 MHz)
         const Reach r = reachOf(rangeOf(100000.0, 14.4e6, 3));
+        CHECK(amReachable(r, gb) && r.directSampling);
+    }
+    {   // ...forced on, whatever range the fact still shows
+        const Reach r = reachOf(rangeOf(24.0e6, 1766.0e6, 2));
         CHECK(amReachable(r, gb) && r.directSampling);
     }
     {   // ...and switched off: it cannot, and the sentence says what would change that
@@ -492,8 +499,8 @@ void aRadioWithoutAm() {
 
 void amByDirectSamplingSaysSo() {
     Controller c(regionFor("GB"));
-    Radio r(94.8e6);
-    r.in.reach = rangeOf(24.0e6, 1766.0e6, 0);
+    Radio r(7.1e6);
+    r.in.reach = rangeOf(100000.0, 14.4e6, 3);   // direct sampling switched on by hand
     r.run(c, 0.5);
     CHECK(c.view().amOk && c.view().note.empty());
     r.apply(c.chooseBand(BandKind::Am));
@@ -501,6 +508,14 @@ void amByDirectSamplingSaysSo() {
     CHECK(c.view().band == BandKind::Am);
     CHECKV(c.view().note.find("direct sampling") != std::string::npos, "%s", c.view().note.c_str());
     CHECK(r.in.centreHz >= 100000.0 && r.in.centreHz <= 14.4e6);
+    // left on automatic the driver refuses the whole AM band: the key says so and nothing is tuned
+    Controller c2(regionFor("GB"));
+    Radio r2(94.8e6);
+    r2.in.reach = rangeOf(24.0e6, 1766.0e6, 0);
+    r2.run(c2, 0.5);
+    CHECK(!c2.view().amOk);
+    CHECK(c2.chooseBand(BandKind::Am).empty());
+    CHECKV(c2.view().note.find("24") != std::string::npos, "%s", c2.view().note.c_str());
 }
 
 void theRadioStops() {
@@ -613,6 +628,27 @@ void aRadioWhoseCentreDoesNotMove() {
     CHECK(r2.sent(ActKind::SetCentre));
 }
 
+void aTuneTheRadioRefuses() {
+    Controller c(regionFor("GB"));
+    Radio r(94.8e6);
+    r.run(c, 0.5);
+    r.refusesCentre = true;
+    r.apply(c.chooseBand(BandKind::Am));
+    r.run(c, 3.0);
+    CHECKV(std::fabs(r.in.tunedHz - 94.8e6) < 1.0, "left at %.0f", r.in.tunedHz);   // back where it was, not somewhere nobody chose
+    // one refusal does not mark the radio as one whose centre cannot move
+    r.refusesCentre = false;
+    r.apply(c.chooseBand(BandKind::Fm));
+    r.run(c, 3.0);
+    r.log.clear();
+    r.apply(c.click(c.view().window.fracOf(95.4e6), kW));
+    r.run(c, 3.0);
+    r.apply(c.drag(1.0, kW));
+    r.run(c, 2.0);
+    c.dragEnd();
+    CHECK(r.sent(ActKind::SetCentre));
+}
+
 void theStationsOnThePicture() {
     Controller c(regionFor("GB"));
     Radio r(94.8e6);
@@ -671,6 +707,24 @@ void amStationsAreFound() {
     for (int i = 0; i < 6; ++i) { quiet.addFrame(noise.data(), noise.size(), centre, kRate, gb); }
     CHECK(quiet.listed().empty());
     f.addFrame(nullptr, 0, centre, kRate, gb);
+    // one strong signal spills into the channel beside it: that is one station, not two
+    AmFinder spill;
+    std::vector<float> wide(2048, -80.0f);
+    const auto at = [&](double hz, float db) { wide[static_cast<std::size_t>((hz - lo) / bin)] = db; };
+    at(1368000.0, -30.0f);
+    at(1359000.0, -52.0f);
+    at(1377000.0, -55.0f);
+    for (int i = 0; i < 4; ++i) { spill.addFrame(wide.data(), wide.size(), centre, kRate, gb); }
+    const std::vector<Known> one = spill.listed();
+    CHECKV(one.size() == 1, "%zu", one.size());
+    CHECK(one.size() == 1 && std::fabs(one[0].hz - 1368000.0) < 1.0);
+    // two stations of like strength on neighbouring channels stay two
+    AmFinder two;
+    std::vector<float> pair(2048, -80.0f);
+    pair[static_cast<std::size_t>((1359000.0 - lo) / bin)] = -40.0f;
+    pair[static_cast<std::size_t>((1368000.0 - lo) / bin)] = -38.0f;
+    for (int i = 0; i < 4; ++i) { two.addFrame(pair.data(), pair.size(), centre, kRate, gb); }
+    CHECKV(two.listed().size() == 2, "%zu", two.listed().size());
     f.clear();
     CHECK(f.listed().empty());
 }
@@ -780,6 +834,7 @@ int main() {
     theCentreMovesUnderABlankPicture();
     theMarksNeverPrintOverEachOther();
     aRadioWhoseCentreDoesNotMove();
+    aTuneTheRadioRefuses();
     theStationsOnThePicture();
     amStationsAreFound();
     whatIsRemembered();

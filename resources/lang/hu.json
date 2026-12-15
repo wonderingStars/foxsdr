@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Ennek a rádiónak már megvan a megfelelő illesztőprogramja. Nyomja meg a \"ÚJRAELLENŐRZÉS\" gombot.",
   "This radio can only run at %.6g MS/s.": "Ez a rádió csak %.6g MS/s sebességgel tud működni.",
   "This radio can run from %.6g to %.6g MS/s.": "Ez a rádió %.6g és %.6g MS/s között tud működni.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "Ebben a beállításban a rádió nem tud AM-et venni: kapcsolja be a közvetlen mintavételezést a teljes nézetben.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "Így beállítva ez a rádió nem tud AM adást venni: %s MHz alá nem megy, hacsak nem közvetlen mintavételezésre készült, és az be nincs kapcsolva a teljes nézetben.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Ez a rádió nem tud AM-et venni: a legalacsonyabb elérhető frekvencia %s MHz.",
   "This radio cannot receive the AM band.": "Ez a rádió nem tudja venni az AM sávot.",
   "This radio cannot tune to %s - it answered %s.": "Ez a rádió nem tud erre hangolni: %s - ezt válaszolta: %s.",

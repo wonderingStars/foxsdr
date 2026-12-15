@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "这台无线电已经装有正确的驱动程序。请按“重新检查”。",
   "This radio can only run at %.6g MS/s.": "此 SDR 只能以 %.6g MS/s 运行。",
   "This radio can run from %.6g to %.6g MS/s.": "此 SDR 可在 %.6g 至 %.6g MS/s 之间运行。",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "按当前设置本电台无法接收 AM：请在完整视图中开启直接采样。",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "按当前设置，本机无法接收 AM：最低只能到 %s MHz，除非设备支持直接采样且已在完整视图中开启。",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "本电台无法接收 AM：它能到达的最低频率是 %s MHz。",
   "This radio cannot receive the AM band.": "本电台无法接收 AM 波段。",
   "This radio cannot tune to %s - it answered %s.": "此接收机无法调谐到 %s - 它回应了 %s。",

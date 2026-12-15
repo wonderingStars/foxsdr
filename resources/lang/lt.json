@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Šis radijas jau turi tinkamą tvarkyklę. Paspauskite \"TIKRINTI VĖL\".",
   "This radio can only run at %.6g MS/s.": "Šis radijas gali veikti tik %.6g MS/s sparta.",
   "This radio can run from %.6g to %.6g MS/s.": "Šis radijas gali veikti nuo %.6g iki %.6g MS/s.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "Taip nustatytas šis radijas negali priimti AM: įjunkite tiesioginį diskretizavimą visame rodinyje.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "Taip nustatytas šis imtuvas negali priimti AM: jis nesiekia žemiau %s MHz, nebent yra skirtas tiesioginiam diskretizavimui ir šis įjungtas visame rodinyje.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Šis radijas negali priimti AM: žemiausias jo pasiekiamas dažnis yra %s MHz.",
   "This radio cannot receive the AM band.": "Šis radijas negali priimti AM juostos.",
   "This radio cannot tune to %s - it answered %s.": "Šis radijas negali susiderinti į %s - jis atsakė %s.",

@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Bu radyonun sürücüsü zaten doğru. \"TEKRAR DENETLE\" düğmesine basın.",
   "This radio can only run at %.6g MS/s.": "Bu radyo yalnızca %.6g MS/s hızında çalışabilir.",
   "This radio can run from %.6g to %.6g MS/s.": "Bu radyo %.6g ile %.6g MS/s arasında çalışabilir.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "Bu ayarla radyo AM alamaz: tam görünümde doğrudan örneklemeyi açın.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "Bu ayarla radyo AM alamaz: doğrudan örnekleme için yapılmadıysa ve bu tam görünümde açılmadıysa %s MHz altına inemez.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Bu radyo AM alamaz: ulaşabildiği en düşük frekans %s MHz.",
   "This radio cannot receive the AM band.": "Bu radyo AM bandını alamaz.",
   "This radio cannot tune to %s - it answered %s.": "Bu telsiz %s frekansına ayarlanamıyor - %s yanıtını verdi.",

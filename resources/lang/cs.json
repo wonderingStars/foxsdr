@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Toto rádio už má správný ovladač. Stiskněte \"OVĚŘIT ZNOVU\".",
   "This radio can only run at %.6g MS/s.": "Toto rádio může běžet jen na %.6g MS/s.",
   "This radio can run from %.6g to %.6g MS/s.": "Toto rádio může běžet na %.6g až %.6g MS/s.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "Toto rádio v současném nastavení nemůže přijímat AM: zapněte přímé vzorkování v úplném zobrazení.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "V tomto nastavení rádio nemůže přijímat AM: nejde níž než %s MHz, pokud není stavěné pro přímé vzorkování a to není zapnuté v úplném zobrazení.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Toto rádio nemůže přijímat AM: nejnižší kmitočet, na který dosáhne, je %s MHz.",
   "This radio cannot receive the AM band.": "Toto rádio nemůže přijímat pásmo AM.",
   "This radio cannot tune to %s - it answered %s.": "Toto rádio se nemůže naladit na %s - odpovědělo %s.",

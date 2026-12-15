@@ -5145,7 +5145,7 @@
   "This radio already has the right driver. Press CHECK AGAIN.": "Това радио вече има правилния драйвер. Натиснете \"ПРОВЕРИ ПАК\".",
   "This radio can only run at %.6g MS/s.": "Това радио може да работи само при %.6g MS/s.",
   "This radio can run from %.6g to %.6g MS/s.": "Това радио може да работи от %.6g до %.6g MS/s.",
-  "This radio cannot receive AM as it is set: turn on direct sampling in the full view.": "Това радио не може да приема AM при тези настройки: включете директното семплиране в пълния изглед.",
+  "This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view.": "Така настроено, това радио не може да приема AM: не слиза под %s MHz, освен ако не е направено за директно семплиране и то не е включено в пълния изглед.",
   "This radio cannot receive AM: the lowest frequency it reaches is %s MHz.": "Това радио не може да приема AM: най-ниската честота, която достига, е %s MHz.",
   "This radio cannot receive the AM band.": "Това радио не може да приема AM обхвата.",
   "This radio cannot tune to %s - it answered %s.": "Това радио не може да се настрои на %s - отговори %s.",
