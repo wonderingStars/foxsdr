@@ -2571,6 +2571,48 @@ int main() {
     }
 
     // -----------------------------------------------------------------------
+    // THE OVERFLOW FLAG (IqSource::lastReadWasOverflow, 0.99.121 round 4). The pipeline's source thread reads again at
+    // once, instead of sleeping a whole timer tick, after an empty read whose cause was a transient OVERFLOW - and only
+    // that. So the flag must be true after a read that answered exactly SOAPY_SDR_OVERFLOW, and false after a read with
+    // samples, a timeout, a literal 0, a corruption answer and a hard error (those keep the sleep and its hot-spin guard);
+    // and it must be CLEARED by the next read, whatever that one answers.
+    // -----------------------------------------------------------------------
+    {
+        std::printf("-- the overflow flag (lastReadWasOverflow) --\n");
+        SoapySDR::Registry reg("fakehealth", &findHealth, &makeHealth,
+                               SOAPY_SDR_ABI_VERSION);
+        SoapySource src;
+        CHECK(!src.lastReadWasOverflow());   // nothing read yet
+        CHECK(src.open("driver=fakehealth"));
+        CHECK(src.start());
+        std::vector<std::complex<float>> buf(64);
+        struct Step { int answer; bool overflow; };
+        const Step steps[] = {
+            {64, false},
+            {SOAPY_SDR_OVERFLOW, true},
+            {64, false},                          // cleared by a read with samples
+            {SOAPY_SDR_OVERFLOW, true},
+            {SOAPY_SDR_TIMEOUT, false},           // cleared by a timeout
+            {SOAPY_SDR_OVERFLOW, true},
+            {SOAPY_SDR_CORRUPTION, false},        // transient too, but NOT an overflow
+            {SOAPY_SDR_OVERFLOW, true},
+            {SOAPY_SDR_STREAM_ERROR, false},      // a hard error
+            {SOAPY_SDR_OVERFLOW, true},
+            {SOAPY_SDR_OVERFLOW, true},           // an overflow after an overflow is an overflow again
+            {0, false},                           // a literal 0
+        };
+        g_healthScript.clear();
+        for (const Step& s : steps) { g_healthScript.push_back(s.answer); }
+        g_healthAt = 0;
+        for (const Step& s : steps) {
+            const std::size_t got = src.read(buf.data(), buf.size());
+            CHECK(src.lastReadWasOverflow() == s.overflow);
+            CHECK((got != 0) == (s.answer > 0));
+        }
+        src.stop();
+    }
+
+    // -----------------------------------------------------------------------
     // THE DeviceSource SURFACE. SoapySource implements the interface the
     // Source panel is written against from 0.91.0, so an RTL-SDR opened
     // natively and one opened through a vendor module are the same panel.

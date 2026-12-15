@@ -92,6 +92,13 @@ public:
     // need no override.
     virtual bool faulted() const { return false; }
 
+    // True when the LAST read() returned no samples because the driver answered a transient OVERFLOW:
+    // the device is alive and its data is waiting (a timeout, a dead handle, a corruption answer and a
+    // hard error are NOT this). The pipeline's source thread asks right after read(), on the thread
+    // that called it, and reads again at once instead of backing off (Pipeline::kMaxOverflowRetries).
+    // Default false: every source that has no such answer keeps the back-off after an empty read.
+    virtual bool lastReadWasOverflow() const { return false; }
+
     // Short human-readable identity for the Source menu ("Signal generator",
     // "IQ file: capture.wav", "SoapySDR: B200").
     virtual const char* name() const = 0;

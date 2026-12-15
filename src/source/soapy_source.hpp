@@ -524,6 +524,9 @@ public:
     // samples were unusable. See sanitizeNonFinite in the .cpp for what the
     // check costs and why it is done per block rather than per sample.
     std::size_t read(std::complex<float>* dst, std::size_t n) override;
+    // See IqSource::lastReadWasOverflow: set only by a read that answered exactly SOAPY_SDR_OVERFLOW, cleared at the entry of
+    // every read. Touched only on the thread that calls read().
+    bool lastReadWasOverflow() const override { return lastReadOverflow_; }
 
     // Set by read() when the stream is beyond retrying, per the classification
     // above; lastError() carries the reason. Cleared by a successful open() or
@@ -948,6 +951,7 @@ private:
     std::chrono::steady_clock::time_point lastStallRestartAt_{};
     std::chrono::milliseconds stallWindow_ = kStallWindow;
     StreamHealth health_;
+    bool lastReadOverflow_ = false;   // see lastReadWasOverflow()
     // Set by the read loop's own write, and only by it, so a caller that took
     // the summary early (a test) does not use up the first minute's line.
     bool healthEverWritten_ = false;

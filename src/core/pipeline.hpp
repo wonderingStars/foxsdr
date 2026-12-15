@@ -305,6 +305,19 @@ public:
     std::uint64_t sourceSamplesRead() const {
         return srcSamplesRead_.load(std::memory_order_relaxed);
     }
+    // THE SOURCE THREAD'S BACK-OFF AFTER AN EMPTY READ (a self-paced source, a read that returned nothing and did not itself
+    // wait). After a read that returned nothing BECAUSE OF A TRANSIENT OVERFLOW (IqSource::lastReadWasOverflow), the loop reads
+    // again at once, at most this many times in a row; the run is then ended by the old 1 ms sleep, once, and the count starts
+    // again. Why 8: the radio's driver has already restarted its own stream by the time it answers (UHD flushes and re-issues
+    // its start inside the call that saw the overflow, about a millisecond), so one or two reads recover it; 8 leaves headroom
+    // for a few overflows in a row and bounds the worst case, a driver that answers OVERFLOW instantly for ever and never
+    // delivers, to 8 extra reads per sleep (9 reads in all) - never a hot spin. See docs/engine-stage4.md 6.69.
+    static constexpr unsigned kMaxOverflowRetries = 8;
+    // Diagnostics/tests: how many times the source thread took that back-off sleep (any empty read that did not wait, the
+    // overflow ones that used up their retries included). Never reset. A test reads it to see that an overflow was NOT slept on.
+    std::uint64_t sourceBackoffSleeps() const {
+        return srcBackoffSleeps_.load(std::memory_order_relaxed);
+    }
     // Diagnostics/tests: the ring's current capacity in samples. Sized from
     // the SOURCE's rate each time a source thread is spawned - a quarter of a
     // second of it since GitHub issue 6 (ringCapacityFor in the .cpp) - never
@@ -1774,6 +1787,8 @@ private:
     // write that may drop part of the same read, so a reader that loads the
     // drop count first never sees a drop without its read.
     std::atomic<std::uint64_t> srcSamplesRead_{0};
+    // See sourceBackoffSleeps(). Written only by the source thread.
+    std::atomic<std::uint64_t> srcBackoffSleeps_{0};
     // See ringCutWrites() / ringHighWaterSamples(): written only by the source
     // thread, in noteRingWrite, which moves ringDropped_ too.
     std::atomic<std::uint64_t> ringCutWrites_{0};

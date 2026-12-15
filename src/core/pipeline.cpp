@@ -2747,6 +2747,8 @@ void Pipeline::sourceThreadBody(double chainRateHz,
         // running, which is exactly the two-threads-in-one-driver class of
         // corruption 0.63.0 existed to end, just one level up (the ring
         // instead of the vendor stack).
+        // IMMEDIATE RETRIES AFTER A TRANSIENT OVERFLOW (see Pipeline::kMaxOverflowRetries and the empty-read branch below).
+        unsigned overflowRetries = 0;
         // TOKEN FIRST in the condition, and re-tested IMMEDIATELY after the
         // read returns, before anything else. Both orderings are load-bearing
         // for the abandoned case: a zombie waking from a stuck read must not
@@ -2780,6 +2782,7 @@ void Pipeline::sourceThreadBody(double chainRateHz,
                 cascade::core::conjugateInPlace(buf.data(), got);
             }
             if (got != 0) {
+                overflowRetries = 0;   // samples arrived: the run of immediate retries is over
                 // Same overflow policy as the free-running path: if the DSP
                 // side stalled and the ring is full, the excess is dropped
                 // (write() accepts what fits) — never block a live device.
@@ -2800,7 +2803,20 @@ void Pipeline::sourceThreadBody(double chainRateHz,
                 noteThreadFault("source thread", src.lastError());
                 return;
             }
+            if (got == 0 && !readWaited && overflowRetries < kMaxOverflowRetries && src.lastReadWasOverflow()) {
+                // A TRANSIENT OVERFLOW IS NOT A HOT SPIN AND NOT AN IDLE DEVICE: the driver answered at once because it had
+                // more data than we took, and it has already restarted its own stream. The 1 ms sleep below is one whole
+                // 15.6 ms timer tick on a Windows process that has not asked for a finer timer, and a USB radio's driver
+                // buffers only a few milliseconds (UHD's default for a B200 is 16 transfers of 8176 bytes, 5.45 ms at
+                // 6 MS/s of 16-bit samples), so each such sleep made the NEXT read overflow too: a B200 on USB 2 that had
+                // carried 6 MS/s for five minutes fell to a third of its samples, 32 overflows a second, and never
+                // recovered (docs/engine-stage4.md 6.69). Read again at once, a bounded number of times in a row.
+                ++overflowRetries;
+                continue;
+            }
             if (got == 0 && !readWaited) {
+                overflowRetries = 0;   // the sleep below ends the run; the next one starts afresh
+                srcBackoffSleeps_.fetch_add(1, std::memory_order_relaxed);
                 // ONLY WHEN THE READ ITSELF DID NOT WAIT (GitHub issue 6, the
                 // 0.99.90 report). A device read that blocked for its own bound
                 // (SdrPlaySource::read waits 20 ms on an empty link ring) and

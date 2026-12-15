@@ -2567,6 +2567,7 @@ bool SoapySource::deactivateUnderneathForTest() {
 }
 
 std::size_t SoapySource::read(std::complex<float>* dst, std::size_t n) {
+    lastReadOverflow_ = false;   // set again below only for a transient OVERFLOW answer
     if (dst == nullptr || n == 0) {
         return 0;
     }
@@ -2723,6 +2724,7 @@ std::size_t SoapySource::read(std::complex<float>* dst, std::size_t n) {
             if (faulted_ || deviceDead_) { return 0; }
             lastError_ = std::string("readStream failed: ") + SoapySDR::errToStr(ret);
             if (transientStreamError(ret)) {
+                lastReadOverflow_ = (ret == SOAPY_SDR_OVERFLOW);   // a corruption answer is transient too, but it is not this
                 consecutiveErrors_ = 0;
             } else if (++consecutiveErrors_ >= kMaxConsecutiveErrors) {
                 faulted_ = true;
