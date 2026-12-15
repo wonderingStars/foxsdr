@@ -34,6 +34,7 @@
 #include "core/telemetry.hpp"
 #include "hardware_guard.hpp"
 #include "source/soapy_enum_proc.hpp"
+#include "usb/usb_device.hpp"
 
 #include <SoapySDR/Device.hpp>
 #include <SoapySDR/Formats.h>
@@ -522,7 +523,13 @@ SoapySDR::KwargsList findStandInUhd(const SoapySDR::Kwargs& hint) {
     }
     return rows;
 }
-SoapySDR::Device* makeStandInUhd(const SoapySDR::Kwargs&) { return nullptr; }
+// What the stand-in's make throws (KM2): empty = it returns no device, as before; otherwise it throws this text the way UHD's own make does for a board it cannot open.
+std::string g_standInUhdThrows;
+constexpr const char* kUhdNoDevicesText = "LookupError: KeyError: No devices found for -----> Device Address:\n    type: b200\n  serial: STANDIN1";
+SoapySDR::Device* makeStandInUhd(const SoapySDR::Kwargs&) {
+    if (!g_standInUhdThrows.empty()) { throw std::runtime_error(g_standInUhdThrows); }
+    return nullptr;
+}
 
 SoapySDR::KwargsList findEcho(const SoapySDR::Kwargs& args) {
     g_echoFinds.fetch_add(1, std::memory_order_relaxed);
@@ -919,6 +926,119 @@ int main() {
         };
         std::printf("--- the open of a saved uhd row with no type ---\n");
 
+        // --- A SAVED B200 THAT UHD CANNOT FIND: BUSY, OR NOT PLUGGED IN (lane KM2, 0.99.121) -------------------------------------------------------------
+        //
+        // On the real B200 the second copy of the program (the board is held by the first) and a board that is not plugged in gave ONE sentence, filed "vendor", 20 of 20
+        // starts each. UHD's make throws the same "No devices found" for both. The test drives the open with (the row, the error UHD throws, what the bus listing holds)
+        // and reads what the engine's own classifier makes of the error text the open leaves - the order of calls is the real one: Device::make throws first, the listing
+        // is taken after it. No radio, no bus: the listing is a stand-in.
+        std::printf("--- a saved B200 that UHD cannot find: busy or not plugged in ---\n");
+        const std::string savedB200 = "driver=uhd,label=B200 STANDIN1,name=,product=B200,serial=STANDIN1,type=b200";   // the row the program writes
+        using cascade::core::health::classifyRadioOpen;
+        using cascade::core::health::RadioReason;
+        // (SoapySDR's Device::make keeps a table keyed on the arguments it was given, and an earlier open of the same row in this process leaves its entry behind: every open
+        // here carries a key of its own, which UHD ignores, so each is a first open.)
+        int openNo = 0;
+        const auto openErrorOf = [&](const std::string& argsIn, bool* opened = nullptr) {
+            const std::string args = argsIn + ",km2probe=" + std::to_string(++openNo);
+            SoapySource src;
+            const bool ok = src.open(args);
+            if (opened != nullptr) { *opened = ok; }
+            return std::string(src.lastError());
+        };
+        g_standInUhdThrows = kUhdNoDevicesText;
+
+        // the board IS on the bus (its own serial): UHD could not open what is there - another program holds it
+        setBus({{0x2500, 0x0020, "STANDIN1"}});
+        listings = 0;
+        bool opened = true;
+        std::string err = openErrorOf(savedB200, &opened);
+        std::printf("    on the bus: '%s'\n", err.c_str());
+        CHECK(!opened);
+        CHECK(listings.load() == 1);   // taken once, after UHD's call had returned
+        CHECK(cascade::usb::errorSaysInUse(err));
+        CHECK(err.find("No devices found") != std::string::npos);   // UHD's own words stay, after the sentence
+        CHECK(classifyRadioOpen("soapy", err) == RadioReason::Busy);
+
+        // the board is NOT on the bus (an empty bus; another B200 with another serial; another kind of device that carries the serial): not plugged in
+        for (const std::vector<UsbVidPidSerial>& bus : {std::vector<UsbVidPidSerial>{}, std::vector<UsbVidPidSerial>{{0x2500, 0x0020, "OTHER9"}},
+                                                        std::vector<UsbVidPidSerial>{{0x0bda, 0x2838, "STANDIN1"}}}) {
+            setBus(bus);
+            listings = 0;
+            err = openErrorOf(savedB200);
+            std::printf("    not on the bus: '%s'\n", err.c_str());
+            CHECK(listings.load() == 1);
+            CHECK(!cascade::usb::errorSaysInUse(err));
+            CHECK(err.find("no USRP B200 with serial STANDIN1 is connected") != std::string::npos);
+            CHECK(err.find("No devices found") != std::string::npos);
+            CHECK(classifyRadioOpen("soapy", err) == RadioReason::Absent);
+        }
+
+        // NO LISTING (it throws; it is slow past the bound): nothing is claimed - not "in use", not "not plugged in" - and the failure is filed as before
+        SoapySource::setUsbSerialListerForTest([]() -> std::vector<UsbVidPidSerial> { throw std::runtime_error("listing failed"); });
+        err = openErrorOf(savedB200);
+        CHECK(!cascade::usb::errorSaysInUse(err));
+        CHECK(err.find("is connected") == std::string::npos);
+        CHECK(classifyRadioOpen("soapy", err) == RadioReason::Vendor);
+        {
+            std::mutex gateM2;
+            std::condition_variable gateCv2;
+            bool gateOpen2 = false;
+            SoapySource::setUsbSerialListerForTest([&]() -> std::vector<UsbVidPidSerial> {
+                std::unique_lock<std::mutex> lk(gateM2);
+                gateCv2.wait_for(lk, std::chrono::seconds(10), [&] { return gateOpen2; });
+                return {{0x2500, 0x0020, "STANDIN1"}};
+            });
+            SoapySource::setUsbLookupWaitForTest(std::chrono::milliseconds(150));
+            const auto t1 = std::chrono::steady_clock::now();
+            err = openErrorOf(savedB200);
+            const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t1).count();
+            CHECK(!cascade::usb::errorSaysInUse(err));
+            CHECK(err.find("is connected") == std::string::npos);
+            CHECK(classifyRadioOpen("soapy", err) == RadioReason::Vendor);
+            CHECK(ms < 3000);
+            {
+                std::lock_guard<std::mutex> lk(gateM2);
+                gateOpen2 = true;
+            }
+            gateCv2.notify_all();
+            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            SoapySource::setUsbLookupWaitForTest(std::chrono::milliseconds(1500));
+        }
+
+        // a B200 on the bus whose serial the walk could not read may be this one: not "not plugged in"
+        setBus({{0x2500, 0x0020, ""}});
+        err = openErrorOf(savedB200);
+        CHECK(err.find("is connected") == std::string::npos);
+        CHECK(!cascade::usb::errorSaysInUse(err));
+        CHECK(classifyRadioOpen("soapy", err) == RadioReason::Vendor);
+
+        // ROWS THE BUS SAYS NOTHING ABOUT never ask it: a network USRP (an address key, an X300), a row of another driver, and a row with no type (which may name a network radio)
+        setBus({{0x2500, 0x0020, "STANDIN1"}});
+        listings = 0;
+        err = openErrorOf("driver=uhd,type=x300,addr=192.0.2.10,serial=STANDIN1");
+        CHECK(classifyRadioOpen("soapy", err) == RadioReason::Vendor);
+        CHECK(!cascade::usb::errorSaysInUse(err));
+        CHECK(listings.load() == 0);
+        // (a typeless row on an empty bus: the open reads the bus once BEFORE make for the type (LB2) and once after for this rule, and claims nothing about a missing board)
+        setBus({});
+        err = openErrorOf("driver=uhd,serial=STANDIN1");
+        CHECK(err.find("is connected") == std::string::npos);
+        CHECK(classifyRadioOpen("soapy", err) == RadioReason::Vendor);
+
+        // an error that is not UHD's "No devices found" (a firmware load) is not this rule's, and never reads the bus
+        g_standInUhdThrows = "RuntimeError: the board's firmware did not load";
+        setBus({{0x2500, 0x0020, "STANDIN1"}});
+        listings = 0;
+        err = openErrorOf(savedB200);
+        CHECK(listings.load() == 0);
+        CHECK(!cascade::usb::errorSaysInUse(err));
+        CHECK(err.find("is connected") == std::string::npos);
+
+        g_standInUhdThrows.clear();
+        SoapySource::setUsbSerialListerForTest(nullptr);
+
+
         // a B200 with this serial is on the bus: UHD's find is asked with type=b200 beside the row's own keys
         setBus({{0x0bda, 0x2838, "00000001"}, {0x2500, 0x0020, "STANDIN1"}});
         listings = 0;
@@ -979,6 +1099,7 @@ int main() {
         SoapySource::setUsbLookupWaitForTest(std::chrono::milliseconds(1500));
         SoapySource::setUsbSerialListerForTest(nullptr);
         SoapySource::setUsbSerialListerForTest(nullptr);
+
     }
 
     // --- enumerate(): completes, well-formed, repeatable ---------------------

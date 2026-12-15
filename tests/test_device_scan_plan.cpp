@@ -488,6 +488,59 @@ void testTheUhdImagesMissingHint() {
     CHECK(uhdImagesMissingHint(false, false) == nullptr);
 }
 
+// A SAVED B200 THAT UHD "CANNOT FIND" (lane KM2, 0.99.121): the verdict is driven with (UHD's error text, the saved row, what the bus listing holds) - never with a radio.
+void testAB200UhdCannotFindIsToldBusyFromAbsent() {
+    using cascade::gui::UhdNoDevicesVerdict;
+    using cascade::gui::UsbVidPidSerial;
+    using cascade::gui::uhdErrorSaysNoDevices;
+    using cascade::gui::uhdNoDevicesVerdict;
+    const std::string kNone = "open failed: LookupError: KeyError: No devices found for -----> Device Address:\n    type: b200\n  serial: SER1 (args: driver=uhd)";
+    const std::string kSaved = "driver=uhd, label=B200 SER1, name=, product=B200, serial=SER1, type=b200";   // the row the program writes
+    const std::vector<UsbVidPidSerial> none;
+
+    // UHD's words, wherever they sit and in whatever case
+    CHECK(uhdErrorSaysNoDevices(kNone));
+    CHECK(uhdErrorSaysNoDevices("open failed: lookuperror: keyerror: no devices found for -----> device address:"));
+    CHECK(!uhdErrorSaysNoDevices("open failed: RuntimeError: the board's firmware did not load"));
+    CHECK(!uhdErrorSaysNoDevices(""));
+
+    // the serial IS on the bus: the board is there and UHD could not open it - the busy case
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x2500, 0x0020, "SER1"}}) == UhdNoDevicesVerdict::OnTheBus);
+    for (std::uint16_t pid : {0x0020, 0x0021, 0x0022, 0x0023}) { CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x2500, pid, "SER1"}}) == UhdNoDevicesVerdict::OnTheBus); }
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x3923, 0x7813, "SER1"}}) == UhdNoDevicesVerdict::OnTheBus);
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x0bda, 0x2838, "00000001"}, {0x2500, 0x0020, "SER1"}}) == UhdNoDevicesVerdict::OnTheBus);
+    // a row with no type whose serial is a B200 here: also the busy case (the program never writes this row; a hand-written one is held the same way)
+    CHECK(uhdNoDevicesVerdict("driver=uhd,serial=SER1", kNone, true, {{0x2500, 0x0020, "SER1"}}) == UhdNoDevicesVerdict::OnTheBus);
+
+    // NOT on the bus: nothing listed, another B200 with another serial, another kind of device carrying that serial, a B100 (not "b200"): not plugged in
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, none) == UhdNoDevicesVerdict::NotOnTheBus);
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x2500, 0x0020, "OTHER9"}}) == UhdNoDevicesVerdict::NotOnTheBus);
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x0bda, 0x2838, "SER1"}}) == UhdNoDevicesVerdict::NotOnTheBus);
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x2500, 0x0002, "SER1"}}) == UhdNoDevicesVerdict::NotOnTheBus);
+
+    // NO LISTING: no claim either way - the program must not say "busy" (or "not plugged in") without evidence
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, false, none) == UhdNoDevicesVerdict::Unknown);
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, false, {{0x2500, 0x0020, "SER1"}}) == UhdNoDevicesVerdict::Unknown);   // (devices of a listing that did not answer mean nothing)
+    // a B200 whose serial the bus walk could not read MAY be this one: not "absent"
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x2500, 0x0020, ""}}) == UhdNoDevicesVerdict::Unknown);
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x2500, 0x0020, "7&38A180A5&0&0000"}}) == UhdNoDevicesVerdict::Unknown);
+    // ...unless the serial is also listed: the board is there
+    CHECK(uhdNoDevicesVerdict(kSaved, kNone, true, {{0x2500, 0x0020, ""}, {0x2500, 0x0020, "SER1"}}) == UhdNoDevicesVerdict::OnTheBus);
+    // a row with no type that is not on the bus may be a radio on the network: not "absent" either
+    CHECK(uhdNoDevicesVerdict("driver=uhd,serial=SER1", kNone, true, none) == UhdNoDevicesVerdict::Unknown);
+
+    // ROWS THE BUS SAYS NOTHING ABOUT: a network or PCIe USRP (any address key), a type that is not b200, another driver, no serial
+    for (const char* row : {"driver=uhd,type=x300,addr=192.0.2.10,serial=SER1", "driver=uhd,serial=SER1,addr=192.0.2.10", "driver=uhd,type=b200,serial=SER1,second_addr=192.0.2.11",
+                            "driver=uhd,type=b200,serial=SER1,mgmt_addr=192.0.2.12", "driver=uhd,type=b200,serial=SER1,resource=RIO0", "driver=uhd,type=x300,serial=SER1",
+                            "driver=uhd,type=n3xx,serial=SER1", "driver=rtlsdr,serial=SER1", "driver=uhd,type=b200", "driver=uhd,type=b200,serial=", ""}) {
+        CHECK(uhdNoDevicesVerdict(row, kNone, true, {{0x2500, 0x0020, "SER1"}}) == UhdNoDevicesVerdict::NotApplicable);
+        CHECK(uhdNoDevicesVerdict(row, kNone, true, none) == UhdNoDevicesVerdict::NotApplicable);
+    }
+    // an error that is not UHD's "No devices found" (a firmware load, a vendor exception) is not this rule's
+    CHECK(uhdNoDevicesVerdict(kSaved, "open failed: RuntimeError: firmware did not load", true, {{0x2500, 0x0020, "SER1"}}) == UhdNoDevicesVerdict::NotApplicable);
+    CHECK(uhdNoDevicesVerdict(kSaved, "", true, none) == UhdNoDevicesVerdict::NotApplicable);
+}
+
 }  // namespace
 
 // The crashed-driver note names the Ettus driver the way a user knows it, and leaves the rest as they are.
@@ -538,6 +591,7 @@ int main() {
     testNetworkProbesNeedTheSwitch();
     testASavedB200KeepsTheUhdScanUsbOnly();
     testATypelessUhdRowIsOpenedB200OnlyWhenItsSerialIsOnTheBus();
+    testAB200UhdCannotFindIsToldBusyFromAbsent();
     testTheNetworkUsrpHintOnlyWhenUhdWasSkipped();
     testTheUhdImagesMissingHint();
     testFriendlyDriverNames();
