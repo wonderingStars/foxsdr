@@ -50,6 +50,10 @@ bool parseRolloverMinutes(const std::string& text, double& minutes, std::string&
 Built rolloverJson(const std::string& mbText, const std::string& minutesText, bool alignToClock);
 // "100 MB or 10 minutes, on the clock" read back from the fact record.rollover; "" = no limits.
 std::string rolloverReadout(const std::string& fact);
+// A NUMBER OF MINUTES AS ONE TEXT (0.99.121 join): "%s minutes" holds the number (already formatted by numberText), so a language that changes the word by the number can. Was the number, a space and the key "minutes".
+std::string minutesText(const std::string& number);
+// The Record page's "Save the last N minutes" key, one key holding the number. Was "Save the last" + N + "minutes" as three pieces.
+std::string saveLastMinutesText(int minutes);
 
 // ============================================================ triggered clips and the replay buffer (G3-03, G3-09, G3-02) ============================================================
 struct ClipFields {

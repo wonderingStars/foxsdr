@@ -131,6 +131,7 @@ struct SetupOutcome {
     std::string radioId, radioName, radioDriver;
     bool askAboutRadioAtEveryStart = false;  // a refused driver install, a busy radio: FoxSDR asks again at every start
     std::string soundOutput;
+    bool soundHeard = false;                 // the person said yes to the tune on that output: only then is it applied to the engine (a merely last-tried output is not a choice)
     std::vector<std::string> antennas;       // ids, card order
     LocationAnswer location;
     PluginChoice pluginChoice = PluginChoice::Unset;

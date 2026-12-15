@@ -87,6 +87,31 @@ int main(int argc, char** argv) {
         need("axis-fg", "well", 3.0);
         need("trace-live", "well", 3.0);
     }
+    // the device materials of the instrument faces (0.99.121): every skin, the two that were ported earlier included, reads its engravings, ink and lit parts on their own materials
+    for (const char* g : {"Workbench", "NightWatch", "GlassCockpit", "DaylightLab", "FieldRadio"}) {
+        const auto sk = tokensOf(text, g);
+        CHECK(sk.size() == wb.size());
+        const auto need = [&](const char* fg, const char* bg, double min) {
+            const auto a = sk.find(fg), b = sk.find(bg);
+            CHECK(a != sk.end() && b != sk.end());
+            if (a == sk.end() || b == sk.end()) { return; }
+            const double r = ratio(a->second.substr(0, 7), b->second.substr(0, 7));
+            if (r < min) { std::printf("  %s: %s on %s is %.2f : 1 (wanted %.1f)\n", g, fg, bg, r, min); }
+            CHECK(r >= min);
+        };
+        need("paper-ink", "paper", 4.5);
+        need("paper-ink-soft", "paper", 4.5);
+        need("plastic-ink", "plastic", 4.5);
+        need("metal-ink", "metal", 4.5);
+        need("charcoal-ink", "charcoal", 4.5);
+        need("lcd-ink", "lcd", 4.5);
+        need("tube-lit", "tube-glass", 4.5);
+        need("display-ink", "display-glass", 4.5);
+        need("display-dim", "display-glass", 2.0);   // the unlit segments recede, but can still be told from the glass
+        need("tube-unlit", "tube-glass", 1.3);
+        need("paper-grid", "paper", 1.15);
+        for (const char* pen : {"pen-1", "pen-2", "pen-3", "pen-4"}) { need(pen, "paper", 3.0); }
+    }
     // three skins that differ from one another
     CHECK(all["GlassCockpit"].at("bg") != all["DaylightLab"].at("bg") && all["DaylightLab"].at("bg") != all["FieldRadio"].at("bg"));
     return testSummary("test_slint_themes_four");

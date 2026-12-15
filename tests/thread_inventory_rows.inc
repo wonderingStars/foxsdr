@@ -79,6 +79,7 @@ const Row kRows[] = {
      "the whole-file waterfall's job (screen lane S3): one thread per picture, the user's own request, ends at the last row or at the next row after a cancel and is joined by the destructor; NOT COVERED by this batch (a known gap): bounded by the rows asked for (2000 at most), and a stuck disk read shows as a progress figure that stops, which the window shows"},
     {"src/engine/engine_recplay.cpp", 1, 0, 0, 0, "",
      "a radio's clip writer (screen lane S3): wakes every 50 ms, writes the clips' audio from the replay ring to disk, stops and is joined when the clips are switched off or the radio goes; NOT COVERED by this batch (a known gap): it blocks only on that disk, and the pass counts a clip that could not be saved"},
+    {"src/core/setup_host.cpp", 1, 0, 1, 1, "kThreadDriverInstall", ""},   // 0.99.121 first-run setup: the worker beats at every install state change
     {"src/core/sentinel.cpp", 1, 0, 0, 0, "",
      "the sentinel's exit deadline: a thread that sleeps and then ends the process, the last resort and not a worker"},
     {"src/engine/wire_c_power.cpp", 1, 0, 0, 0, "",
@@ -195,8 +196,8 @@ const Row kRows[] = {
 
     {"src/source/soapy_enum_proc.cpp", 3, 0, 0, 0, "",
      "the SoapySDR enumeration CHILD process's pipe and wait threads: the child is contained by a process boundary and counted (Recovered::EnumChild)"},
-    {"src/source/soapy_source.cpp", 2, 1, 0, 0, "",
-     "SoapySDR's abandonable vendor calls and their reaps: each is bounded by kVendorCallWait / kControlLockWait and counted (Recovered::VendorCall)"},
+    {"src/source/soapy_source.cpp", 3, 1, 0, 0, "",
+     "SoapySDR's abandonable vendor calls and their reaps: each is bounded by kVendorCallWait / kControlLockWait and counted (Recovered::VendorCall); and (0.99.121, lane LB2) the one detached thread that lists the USB bus so that the open's own thread never stands inside the listing, which the caller waits for at most kUsbLookupWait (1500 ms) and then goes on without. NOT COVERED, and said plainly: the thread itself can outlive that wait for as long as libusb keeps it (a listing that never returns is the libusb fault of issue 1793 and its kin); nothing waits on it after the caller has given up, it owns everything it touches through shared state, and a heartbeat there would only name a thread nobody is waiting for"},
     {"src/source/soundcard_source.cpp", 1, 0, 0, 0, "", R_DRIVER},
     {"src/sink/null_output.hpp", 1, 0, 0, 0, "",
      "the null sound output's clock (lane E24; only while FOXSDR_CI_NULL_AUDIO=1, which the tests set and a person's session does not): it stands where the sound driver's own callback thread stands, which carries no heartbeat either; it sleeps 5 ms at a time, checks its stop flag on every pass and is joined by AudioOut::close - NOT COVERED by a heartbeat (nothing waits on it)"},
@@ -212,6 +213,8 @@ const Row kRows[] = {
      "the Slint plugin pages' Save as BMP: one write of a picture the user asked for, run so the window does not touch the disk (docs/multi-radio-records/slint-gaps.md item 4); the window polls its answer each tick and the key is greyed while it runs, so there is no loop to beat in - NOT COVERED by this batch"},
     {"src/slint/setup_publish.cpp", 1, 0, 0, 0, "",
      "the setup walkthrough's one-shot check of what a plugin needs (core::setup::check: file stats, registry and library-header reads), detached and ended by itself. It owns what it reads - a COPY of the saved settings, its own Env, the guide table, which is static - and shares its Job with the window by a shared_ptr, so a window that closes the walkthrough, or a program that is ending, leaves it nothing to touch; the window only polls the Job's atomic `done` each tick, never waits, and the key that started it is greyed while it runs, so there is no loop to beat in and nothing for the shutdown budget to wait on - NOT COVERED by this batch (a known gap, as the module census's)"},
+    {"src/slint/setup_win_run.cpp", 1, 0, 1, 1, "kThreadDriverInstall", ""},   // 0.99.121 first-run setup: the worker beats around each step of the radio check
+    {"src/slint/setup_win_sound.cpp", 1, 0, 1, 1, "kThreadSoundCardOpen", ""},   // 0.99.121 first-run setup: the worker beats at every block of the test tune
     {"src/slint/signal_publish.cpp", 1, 0, 1, 1, "kThreadDriverInstall", ""},
     {"src/engine/wire_b_sweep.cpp", 3, 0, 0, 0, "",
      "wire-b (engine merge 3: three workers since the radio-bridges RF Explorer kind was registered): the sweep device host's three workers, only one of which runs at a time (a tinySA or an RF Explorer on a serial link, or a HackRF in sweep mode over USB: ask for a sweep or poll the passes, feed the heatmap and the occupancy model): started by SWEEP_OPEN only, joined by SWEEP_CLOSE and the destructor, and it ends itself when the device stops answering; the link's own bounded reads are its waits - NOT COVERED by this batch (a known gap: no heartbeat yet)"},

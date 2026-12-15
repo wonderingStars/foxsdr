@@ -29,6 +29,7 @@
 #include "map_compositor.hpp"
 #include "mapj_state.hpp"
 #include "notices_publish.hpp"
+#include "object_faces_logic.hpp"
 #include "plugin_kit.hpp"
 #include "plugin_menus_logic.hpp"
 #include "land_logic.hpp"
@@ -371,6 +372,7 @@ private:
     std::string muteAction_;                          // what the person's last answer was: "stop:<keys>" or "keep" (`state mute.action`)
     std::string catalogueUrl_;
     std::map<std::string, NewHold> newHold_;
+    std::map<std::string, StripHistory> stripHistory_;   // the strip chart faces' traces, one per page (key as newHold_): bounded (720 samples), on nowMs_, cleared when the plugin stops or has nothing
     std::map<std::string, ::PluginBodyModel> moduleBodies_;
     std::string moduleBodiesSig_;
     CleanupFoot cleanup_;

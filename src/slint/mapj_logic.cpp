@@ -827,8 +827,10 @@ std::string sessionRowText(const SessionRow& r, const std::function<std::string(
     std::string line = std::string(when) + " UTC";
     if (!r.ok) { return line + "  " + (tr ? tr("cannot be read") : std::string("cannot be read")); }
     line += "  " + durationText(r.lengthMs);
-    line += "  " + std::to_string(r.radios) + " " + (r.radios == 1 ? (tr ? tr("radio") : std::string("radio")) : (tr ? tr("radios") : std::string("radios")));
-    line += "  " + std::to_string(r.objects) + " " + (r.objects == 1 ? (tr ? tr("object") : std::string("object")) : (tr ? tr("objects") : std::string("objects")));
+    // THE NUMBER INSIDE THE TEXT (0.99.121 join, hand change f): one key per sentence ("%d radio", "%d radios", "%d object", "%d objects"), so a language that changes the word by the number can
+    const auto counted = [&tr](const char* key, int n) { return cascade::core::formatText((tr ? tr(key) : std::string(key)).c_str(), n); };
+    line += "  " + (r.radios == 1 ? counted("%d radio", r.radios) : counted("%d radios", r.radios));
+    line += "  " + (r.objects == 1 ? counted("%d object", r.objects) : counted("%d objects", r.objects));
     return line;
 }
 

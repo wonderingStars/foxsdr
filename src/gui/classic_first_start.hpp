@@ -8,9 +8,10 @@
 //      pane says what a patch is and how to start one in grey, not "This patch cannot run." in red. patchHasNothingBuilt() is that test.
 //   3. THE HAND-OVER TO THE FIRST-TIME SETUP. The owner's new first-run setup is ONE separate program for both windows (lanes SM1, RK1, SW1). On start, cascade.exe asks the setup
 //      model whether setup is done; if not, it starts the setup program and waits for it, then opens the window as usual (setup may be closed without finishing: FoxSDR then
-//      opens anyway and asks again at the next start - setup never traps). Until the setup program and its model exist the two answers are STAND-INS (standInSetupDone,
-//      standInRunSetup): setup always counts as done, so nothing changes. When lane SM1's model lands, ONLY these two functions' bodies - the defaults of SetupHooks - are replaced;
-//      handOverToSetupIfNeeded() and its tests stay as they are. A bounded or test run (`--frames N`) never hands over.
+//      opens anyway and asks again at the next start - setup never traps). The two answers are the REAL ones since the 0.99.121 join (core/setup_handover.hpp, lane SW1): classicSetupDone()
+//      and classicRunSetup(). The real run-setup does not WAIT: it starts the new window program, which shows the setup before its own window, so on success the answer is HandedOver and
+//      this window must END, not open (two programs would fight for the settings lock): handOverToSetupIfNeeded() says SetupHandedOver and main() returns. A bounded or test run
+//      (`--frames N`) never hands over.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #ifndef CASCADE_GUI_CLASSIC_FIRST_START_HPP
@@ -18,8 +19,10 @@
 
 #include <algorithm>
 #include <functional>
+#include <string>
 
 #include "core/patch_graph.hpp"
+#include "core/setup_handover.hpp"
 
 namespace cascade::gui::firststart {
 
@@ -39,6 +42,7 @@ inline bool patchHasNothingBuilt(const cascade::core::patch::Graph& g) {
 enum class SetupRun {
     Unavailable,   // there is no setup program to start (the stand-in; or it could not be started): carry on and open
     Finished,      // it ran and has ended (finished or closed by the person): carry on and open
+    HandedOver,    // the new window program was started and shows the setup: this window must END, not open (the real run-setup does not wait)
 };
 
 struct SetupHooks {
@@ -46,14 +50,35 @@ struct SetupHooks {
     std::function<SetupRun()> runSetup;     // starts the setup program and WAITS for it to end
 };
 
-// THE STAND-INS, until lane SM1's model and the setup program exist. Setup counts as done, so cascade.exe behaves exactly as before.
-inline bool standInSetupDone() { return true; }
-inline SetupRun standInRunSetup() { return SetupRun::Unavailable; }
-inline SetupHooks standInSetupHooks() { return SetupHooks{standInSetupDone, standInRunSetup}; }
+// THE REAL ANSWERS (core/setup_handover.hpp, lane SW1): the core's three words map to this header's by name, nothing is invented.
+inline SetupRun fromCore(cascade::core::setup::SetupRun r) {
+    switch (r) {
+        case cascade::core::setup::SetupRun::Finished: return SetupRun::Finished;
+        case cascade::core::setup::SetupRun::HandedOver: return SetupRun::HandedOver;
+        case cascade::core::setup::SetupRun::Unavailable: break;
+    }
+    return SetupRun::Unavailable;
+}
+inline bool classicSetupDone() { return cascade::core::setup::classicSetupDone(); }
+// `sentence` (when given) receives the hand-over's own words when the new program could not be started.
+inline SetupRun classicRunSetup(std::string* sentence = nullptr) { return fromCore(cascade::core::setup::classicRunSetup(sentence)); }
+// What cascade.exe's main() asks. `onSentence` is told the hand-over's words when the new program is not beside this one (main() logs them; nothing is shown).
+inline SetupHooks classicSetupHooks(std::function<void(const std::string&)> onSentence = {}) {
+    SetupHooks hooks;
+    hooks.setupDone = [] { return classicSetupDone(); };
+    hooks.runSetup = [onSentence] {
+        std::string sentence;
+        const SetupRun r = classicRunSetup(&sentence);
+        if (onSentence && !sentence.empty()) { onSentence(sentence); }
+        return r;
+    };
+    return hooks;
+}
 
 enum class HandOver {
     NotNeeded,      // setup is done (or this is a bounded run): open the window
     SetupRan,       // setup was not done: the setup program was started, waited for and has ended: open the window
+    SetupHandedOver,   // setup was not done: the new window program was started and shows it: this window ENDS (main() returns), it does not open
     SetupMissing,   // setup was not done but the setup program could not be started: open the window
 };
 
@@ -63,7 +88,12 @@ inline HandOver handOverToSetupIfNeeded(bool boundedRun, const SetupHooks& hooks
     if (boundedRun) { return HandOver::NotNeeded; }
     if (!hooks.setupDone || hooks.setupDone()) { return HandOver::NotNeeded; }
     if (!hooks.runSetup) { return HandOver::SetupMissing; }
-    return hooks.runSetup() == SetupRun::Finished ? HandOver::SetupRan : HandOver::SetupMissing;
+    switch (hooks.runSetup()) {
+        case SetupRun::HandedOver: return HandOver::SetupHandedOver;
+        case SetupRun::Finished: return HandOver::SetupRan;
+        case SetupRun::Unavailable: break;
+    }
+    return HandOver::SetupMissing;
 }
 
 }  // namespace cascade::gui::firststart

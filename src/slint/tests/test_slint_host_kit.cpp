@@ -427,6 +427,23 @@ int main() {
         CHECK(instrumentChip(&meter, false) == "12 MTR");
         cascade::core::HostInstrument printer; printer.kind = CASCADE_INSTRUMENT_TELEPRINTER; printer.have = true; std::snprintf(printer.state.text[0], sizeof(printer.state.text[0]), "G-EZBX");
         CHECK(instrumentChip(&printer, false) == "G-EZBX");
+        // the four kinds added in 0.99.121 (OB1): the counter says LOCK while it holds a reading, the Morse decoder its speed, the tuner its mode, the strip chart RX
+        cascade::core::HostInstrument counter; counter.kind = CASCADE_INSTRUMENT_COUNTER; counter.have = true;
+        CHECK(instrumentChip(&counter, false) == "RX");
+        counter.state.flags = CASCADE_INSTRUMENT_FLAG_LOCK;
+        CHECK(instrumentChip(&counter, false) == "LOCK");
+        cascade::core::HostInstrument morse; morse.kind = CASCADE_INSTRUMENT_MORSE; morse.have = true;
+        CHECK(instrumentChip(&morse, false) == "RX");
+        morse.state.flags = CASCADE_INSTRUMENT_FLAG_LOCK; morse.state.values[0] = 17.6;
+        CHECK(instrumentChip(&morse, false) == "18 WPM");
+        morse.state.values[0] = 0;
+        CHECK(instrumentChip(&morse, false) == "RX");
+        cascade::core::HostInstrument tuner; tuner.kind = CASCADE_INSTRUMENT_RADIO; tuner.have = true;
+        CHECK(instrumentChip(&tuner, false) == "RX");
+        std::snprintf(tuner.state.text[2], sizeof(tuner.state.text[2]), "DAB+");
+        CHECK(instrumentChip(&tuner, false) == "DAB+");
+        cascade::core::HostInstrument strip; strip.kind = CASCADE_INSTRUMENT_STRIP_CHART; strip.have = true;
+        CHECK(instrumentChip(&strip, false) == "RX" && instrumentChip(&strip, true) == "NEW");
         cascade::core::HostInstrument other; other.kind = 42; other.have = true;
         CHECK(instrumentChip(&other, false) == "RX");
         CHECK(fittedChipWord(3, 28) == "3/28" && decodersChipWord(2) == "2 FED" && targetsChipWord(14) == "14 TGT");

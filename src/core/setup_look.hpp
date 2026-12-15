@@ -2,9 +2,11 @@
 //
 // The look the person chose (Simple, Standard or Classic) is kept in THREE stores, by three different parts of the program:
 //   1. AppConfig::uiLook          the settings key ("simple" / "standard" / "classic"; lane SM1). The Interface half of the settings file.
-//   2. the Simple view's own saved choice (lane SV1's raw "simpleview" entry, written by SV1's one writer): Simple turns it on, Standard and Classic turn it off.
+//   2. the Simple view's own saved choice (lane SV1's raw "simpleview" entry, written by SV1's one writer): Simple turns it on, Standard turns it off, and Classic (Legacy) leaves it as it was
+//      (0.99.121 join, 14 Dec 2026: the main session's decision, the owner can overrule it - Legacy has no Simple view, and a later return to the new window opens the face the person had).
 //   3. the window hand-over's remembered window (core/window_handover.hpp, the `window-choice` file): Legacy for Classic, New for the other two.
-// They must never disagree, so ONE function writes all three: setLook(). The first-run setup calls it at its end; the mode button (lane MS1) calls it when the person changes mode later.
+// They must never disagree, so ONE rule writes all three: windowmode::setMode (core/window_mode_store.hpp, lane MS1; the mode button calls it directly). setLook() is the first-run setup's thin call
+// into it, over the setup's own ports, and says which store failed. The two can no longer differ.
 // Nothing else writes AppConfig::uiLook (applyOutcomeToConfig no longer does), and setLook never writes a store a second way: store 2 goes through the writer it is handed (SV1's), store 3 through
 // handover::writeChoice (or the one it is handed in a test), store 1 through the port it is handed (the running engine's interface half in the program, the file with no engine).
 //
@@ -25,7 +27,7 @@ struct LookPorts {
     std::string configPath;                                  // config.json of this profile ("" = a hermetic run: stores 1 and 3 keep nothing)
     // Store 1. Bound to the running engine's interface half in the program (setupwin::liveLookPorts); left empty it is the FILE (ConfigStore load, set, save) - right only when no engine holds the file.
     std::function<bool(Look)> saveUiLook;
-    // Store 2: lane SV1's one writer (SimpleViewPublisher::setSimple), bound at the merge. Called with EVERY look so the saved Simple choice can never outlive a change to another look.
+    // Store 2: lane SV1's one writer (the saved entry of simple_view_choice.hpp / SimpleViewPublisher::setSimple). Told Simple (on) and Standard (off); NOT told Classic, which leaves the Simple memory alone.
     // Empty: the Simple view's choice is not kept by this build (result.viewBound is false and that is not a failure).
     std::function<bool(Look)> saveViewChoice;
     // Store 3. Empty: handover::writeChoice. A test hands in its own to make one store fail.

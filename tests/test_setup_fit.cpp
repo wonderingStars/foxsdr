@@ -6,6 +6,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -80,16 +81,21 @@ void testDataCoversEveryCatalogueId() {
     }
     CHECK(missing == 0);
     CHECK(d.bandRows() == cat.size());
-    // and the live catalogue, when the plugin repository is on this machine: none new, none missing from the file
-    const fs::path live = "C:/Users/steve/foxsdr-plugins/index.json";
+    // and the live catalogue, when the plugin repository is on this machine: none new, none missing from the file. WHERE it is comes from FOXSDR_LIVE_PLUGIN_INDEX (the full path of the
+    // repository's index.json); a path of one person's machine does not belong in a public tree (0.99.121 join). Unset: this part is SKIPPED, and says so.
+    const char* liveEnv = std::getenv("FOXSDR_LIVE_PLUGIN_INDEX");
+    const fs::path live = liveEnv != nullptr ? fs::path(liveEnv) : fs::path();
     std::error_code ec;
-    if (fs::exists(live, ec)) {
+    if (liveEnv == nullptr || *liveEnv == '\0') {
+        std::printf("  SKIP live catalogue: FOXSDR_LIVE_PLUGIN_INDEX is not set (only the trimmed copy was walked)\n");
+    } else if (fs::exists(live, ec)) {
         const json j = json::parse(slurp(live));
         std::size_t n = 0;
         for (const json& pj : j["plugins"]) { ++n; CHECK(d.band(pj["id"].get<std::string>()) != nullptr); }
         std::printf("  live catalogue: %zu ids checked against plugin-bands.json\n", n);
     } else {
-        std::printf("  (live catalogue not on this machine: only the trimmed copy was walked)\n");
+        CHECK(false);   // the variable names a file that is not there: a wrong setting must not pass as a skip
+        std::printf("  FOXSDR_LIVE_PLUGIN_INDEX names a file that does not exist\n");
     }
     // the antenna table is marked an estimate, and every card has a row with its reasoning
     CHECK(d.reachLoaded() && d.reachStatus() == "estimate");

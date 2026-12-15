@@ -126,6 +126,9 @@ Built rolloverJson(const std::string& mbText, const std::string& minutesText, bo
     return b;
 }
 
+std::string minutesText(const std::string& number) { return cascade::core::formatText(tr("%s minutes").c_str(), number.c_str()); }
+std::string saveLastMinutesText(int minutes) { return cascade::core::formatText(tr("Save the last %d minutes").c_str(), minutes); }
+
 std::string rolloverReadout(const std::string& fact) {
     const json j = json::parse(fact, nullptr, false);
     if (j.is_discarded() || !j.is_object()) { return std::string(); }
@@ -137,7 +140,7 @@ std::string rolloverReadout(const std::string& fact) {
     if (s > 0.0) {
         if (!out.empty()) { out += " " + tr("or") + " "; }
         const double m = s / 60.0;
-        out += numberText(std::round(m * 100.0) / 100.0) + " " + tr("minutes");
+        out += minutesText(numberText(std::round(m * 100.0) / 100.0));
         if (align) { out += ", " + tr("on the clock"); }
     }
     return out;

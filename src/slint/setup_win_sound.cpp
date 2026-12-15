@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "core/setup_host.hpp"
+#include "core/thread_beats.hpp"
 #include "setup_win_hooks.hpp"
 #include "sink/audio_out.hpp"
 
@@ -40,6 +41,10 @@ public:
         const int device = devices_[static_cast<std::size_t>(index)].index;
         stop_ = false;
         thread_ = std::thread([this, device] {
+            // THE HEARTBEAT (core/thread_beats.hpp): the sound driver is behind both the open and every write, and a driver that never returns would leave the tune stuck with the window
+            // drawing; the open kind (budget three minutes) is the one a sound-card open is argued under.
+            cascade::core::beats::Registration beat(cascade::core::beats::kThreadSoundCardOpen);
+            beat.beat("tune-open");
             constexpr double kRate = 48000.0;
             if (!out_.open(device, kRate, 2)) { return; }
             const double notes[] = {523.25, 659.25, 783.99, 1046.50};
@@ -49,6 +54,7 @@ public:
                 for (const double f : notes) {
                     const int blocks = 5;   // 5 x 50 ms
                     for (int b = 0; b < blocks && !stop_.load(); ++b) {
+                        beat.beat("tune-block");
                         for (std::size_t i = 0; i < buf.size() / 2; ++i) {
                             phase += 2.0 * 3.14159265358979323846 * f / kRate;
                             const double env = 0.5 - 0.5 * std::cos(3.14159265358979323846 * static_cast<double>(i) / static_cast<double>(buf.size() / 2));
@@ -64,6 +70,7 @@ public:
                         }
                     }
                 }
+                beat.beat("tune-rest");
                 for (int i = 0; i < 8 && !stop_.load(); ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(100)); }   // a rest between rounds
             }
             out_.close();

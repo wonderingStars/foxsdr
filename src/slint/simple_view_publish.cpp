@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "simple_view_publish.hpp"
+#include "simple_view_choice.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -57,12 +58,10 @@ void SimpleViewPublisher::setSimple(bool simple) {
     (void)session_.setSimple(simple);   // no acts: the engine is not touched
     ui_.global<::SimpleView>().set_active(simple);
     if (was == simple) { return; }
-    namespace v3 = foxsdr::slintview3d;
     if (hooks_.loadText && hooks_.saveText) {
-        v3::ViewPrefs p = v3::ViewPrefs::parse(hooks_.loadText());
-        p.setRaw(v3::kRawSimpleView, session_.saved());
-        const std::string text = p.serialize();
-        if (text != hooks_.loadText()) { hooks_.saveText(text); }
+        const std::string before = hooks_.loadText();
+        const std::string text = withSimpleChoice(before, simple);   // the one writer of the saved entry (simple_view_choice.hpp), shared with the first-run setup
+        if (text != before) { hooks_.saveText(text); }
     }
     if (!simple && wasUp_) {
         release(true);

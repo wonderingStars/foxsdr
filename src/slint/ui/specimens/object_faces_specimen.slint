@@ -1,0 +1,50 @@
+// The object faces' specimen sheet (tests/test_slint_object_faces.cpp, lane OB1, 0.99.121): the six Simple-mode faces one above the other at the width the window is
+// given (the test sets 320, 472 and 900), each at its own natural height, in whatever skin the test puts in the Theme. `simple` false draws the same six kinds as the
+// Expert readouts (the old faces for kinds 1 and 2, the generic readout for the four new kinds): the proof that the switch changes the look and nothing else.
+//   face 0 PAGER (1)   face 1 TELEPRINTER (2)   face 2 COUNTER (9)   face 3 RADIO (10)   face 4 MORSE (11)   face 5 STRIP_CHART (12)
+// Each face's y and height are out properties (y0..y5, h0..h5), the sheet's own layout, so the test never guesses where a face is.
+import { Theme, Skin, Workbench, NightWatch, GlassCockpit, DaylightLab, FieldRadio, HighContrast } from "../theme.slint";
+import { InstrumentFace, InstrumentState } from "../instruments.slint";
+export { Theme, Skin, Workbench, NightWatch, GlassCockpit, DaylightLab, FieldRadio, HighContrast, InstrumentState }
+
+export component ObjectFacesSpecimen inherits Window {
+    width: root.face-w;
+    height: 2400px;
+    background: Theme.bg;
+    in property <[InstrumentState]> states;
+    in property <length> face-w: 472px;   // the width every face is given (the test sets 320, 472 and 900)
+    in property <bool> simple: true;
+    // the probe face: any kind with any state, below the six (the test draws kind 99 beside a new kind to prove an older program's generic readout is what it gets)
+    in property <int> probe-kind: 99;
+    in property <string> probe-title;
+    in property <InstrumentState> probe-state;
+    in property <string> newest;
+    in property <string> previous;
+    out property <length> y0: f0.y;
+    out property <length> y1: f1.y;
+    out property <length> y2: f2.y;
+    out property <length> y3: f3.y;
+    out property <length> y4: f4.y;
+    out property <length> y5: f5.y;
+    out property <length> h0: f0.height;
+    out property <length> h1: f1.height;
+    out property <length> h2: f2.height;
+    out property <length> h3: f3.height;
+    out property <length> h4: f4.height;
+    out property <length> h5: f5.height;
+    out property <length> y6: f6.y;
+    out property <length> h6: f6.height;
+    out property <length> total: f6.y + f6.height + 8px;
+    VerticalLayout {
+        alignment: start;
+        spacing: 8px;
+        padding-top: 8px;
+        f0 := InstrumentFace { kind: 1; simple: root.simple; title: "POCSAG Pager Decoder"; state: root.states[0]; height: self.preferred-height; }
+        f1 := InstrumentFace { kind: 2; simple: root.simple; title: "RTTY Teleprinter Decoder"; state: root.states[1]; paper-newest: root.newest; paper-previous: root.previous; height: self.preferred-height; }
+        f2 := InstrumentFace { kind: 9; simple: root.simple; title: "Frequency Counter"; state: root.states[2]; height: self.preferred-height; }
+        f3 := InstrumentFace { kind: 10; simple: root.simple; title: "DAB / DAB+ Radio"; state: root.states[3]; height: self.preferred-height; }
+        f4 := InstrumentFace { kind: 11; simple: root.simple; title: "Morse (CW) Decoder"; state: root.states[4]; height: self.preferred-height; }
+        f5 := InstrumentFace { kind: 12; simple: root.simple; title: "SID Monitor"; state: root.states[5]; height: self.preferred-height; }
+        f6 := InstrumentFace { kind: root.probe-kind; simple: root.simple; title: root.probe-title; state: root.probe-state; height: self.preferred-height; }
+    }
+}

@@ -1,6 +1,7 @@
 // kit_publish.cpp - the plugin kit's publisher (kit_publish.hpp): the kit's state as the window's models, the window's gestures as the
 // kit's commands. SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "kit_publish.hpp"
+#include "object_faces_slint.hpp"
 #include "user_wait.hpp"
 #include "land_logic.hpp"
 #include "safe_text.hpp"
@@ -876,6 +877,7 @@ void KitPublisher::fillInstrument(const Page& p, PageTab& t, std::string& sig) {
         s.lock = in->have && (in->state.flags & CASCADE_INSTRUMENT_FLAG_LOCK) != 0u;
         s.low_batt = in->have && (in->state.flags & CASCADE_INSTRUMENT_FLAG_LOW_BATT) != 0u;
         s.seq = static_cast<int>(in->state.seq);
+        fillFigures(s, in->state.values, [](const std::string& x) { return ss(x); });   // the GENERIC readout shows these, not the float copy below
         for (int i = 0; i < 8; ++i) { values[static_cast<std::size_t>(i)] = static_cast<float>(in->state.values[i]); texts[static_cast<std::size_t>(i)] = ss(std::string(in->state.text[i], ::strnlen(in->state.text[i], CASCADE_INSTRUMENT_TEXT_CHARS))); }
         // NEW: the event arrived while the page was not showing; the page marks it seen as it draws (the chip of a closed page keeps saying NEW)
         const std::string key = windowKey("instrument", p.plugin, p.title);
@@ -890,6 +892,30 @@ void KitPublisher::fillInstrument(const Page& p, PageTab& t, std::string& sig) {
         for (const std::string& c : in->headings) { cols.push_back(ss(c)); sig += c; }
         t.columns = model(std::move(cols));
         t.rows = model(tableRows(in->rows, in->headings.size(), r != nullptr ? r->commands : kNone, sig));
+        // THE OBJECT FACES (Simple mode, ui/object_faces.slint): the nine tubes, the Morse tape, the strip chart's pens and the tuner's bars are worked out here from the slots
+        // (object_faces_logic) so the faces only draw. The strip chart's history lives in stripHistory_ and is cleared the moment the plugin stops or has nothing to say.
+        if (in->kind >= CASCADE_INSTRUMENT_COUNTER && in->kind <= CASCADE_INSTRUMENT_STRIP_CHART) {
+            FaceInput fi;
+            fi.kind = static_cast<int>(in->kind);
+            fi.have = in->have;
+            fi.lock = (in->state.flags & CASCADE_INSTRUMENT_FLAG_LOCK) != 0u;
+            for (std::size_t i = 0; i < 8u; ++i) {
+                fi.values[i] = in->state.values[i];
+                fi.texts[i] = std::string(in->state.text[i], ::strnlen(in->state.text[i], CASCADE_INSTRUMENT_TEXT_CHARS));
+            }
+            StripHistory* hist = nullptr;
+            if (in->kind == CASCADE_INSTRUMENT_STRIP_CHART) {
+                hist = &stripHistory_[key];
+                if (!in->have || (r != nullptr && r->stopped)) { hist->clear(); fi.have = false; }
+                sig += "S" + std::to_string(nowMs_ / StripHistory::kSampleMs);   // the chart moves every sample (five seconds): a new picture then, and the sample itself is taken as it is drawn
+            }
+            fillObjectFace< ::InstrumentState, ::TapeMark, ::TapeLetter, ::StripPen>(s, fi, hist, nowMs_, [](const std::string& x) { return ss(x); });
+            if (in->kind == CASCADE_INSTRUMENT_RADIO) {
+                const cascade::core::HostImage* img = kit_.imageOf(p.plugin);   // the station's picture: the plugin's own image (the slideshow)
+                s.chart = pictureImage(p.plugin);
+                if (img != nullptr) { sig += "C" + std::to_string(img->revision); }
+            }
+        }
         if (in->kind == CASCADE_INSTRUMENT_TELEPRINTER && in->have) {
             // the paper is the memory rows, OLDEST FIRST: the newest print is the last row's last cell, the one before it the row above (gui/instrument_teleprinter.cpp printedLine)
             const std::size_t col = paperColumn(in->headings.size(), CASCADE_PANEL_MAX_COLUMNS);
@@ -1761,6 +1787,7 @@ PageTab KitPublisher::pageModel(const Page& p, const FoxReceiverState& state, st
     t.widths = model(std::vector<float>{});
     t.inst.values = model(std::vector<float>(8, 0.f));
     t.inst.texts = model(std::vector<slint::SharedString>(8));
+    t.inst.figures = model(std::vector<slint::SharedString>(8));
     t.map.targets = model(std::vector<MapTarget>{});
     t.map.legend = model(std::vector<LegendRow>{});
     t.map.list_columns = model(std::vector<slint::SharedString>{});

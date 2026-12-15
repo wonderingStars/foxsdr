@@ -56,6 +56,11 @@ cascade::core::setupcheck::ListenResult listenWith(EngineIo& io, int look);
 // The row of the n-th radio of `family` in the DEVICES list ("" when none): its SELECT_SOURCE text (the row's fact fact.source.id.<id>).
 std::string rowFor(EngineIo& io, const std::string& family, int nth);
 
+// THE CHOSEN SOUND OUTPUT, applied through the engine's own AUDIO_DEVICE command (0.99.121 join, from lane SW1's gap): the engine's list of sound outputs (FOXAPI_LIST_AUDIO_DEVICES) is read, the
+// device with exactly this name is found, and the number the engine gave it (value[0], what AUDIO_DEVICE takes) is sent. False, and nothing sent, for an empty name (the Windows default stands),
+// a name the engine does not list, or an engine with no list.
+bool selectOutputByName(EngineIo& io, const std::string& name);
+
 cascade::core::setupcheck::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt);
 
 // The real sound port: the setup's test tune on a named output (PortAudio; FOXSDR_CI_NULL_AUDIO=1 makes it silent). setup_win_sound.cpp.

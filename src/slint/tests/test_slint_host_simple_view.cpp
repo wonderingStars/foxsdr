@@ -3,6 +3,7 @@
 // person's own units. No window, no engine.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "simple_view_logic.hpp"
+#include "simple_view_choice.hpp"
 #include "view3d_prefs.hpp"
 #include "core/plugin_abi.h"
 #include "test_check.hpp"
@@ -374,10 +375,36 @@ void savedEntry() {
     CHECK(!simpleOfSaved(v3::ViewPrefs::parse("radar:on=1").raw(v3::kRawSimpleView)));
 }
 
+// THE ONE WRITER OF THE SAVED CHOICE, usable before the window exists (0.99.121 join): the first-run setup writes the person's look BEFORE the main window and its Simple view are made, so the
+// write cannot go through SimpleViewPublisher::setSimple; both use withSimpleChoice.
+void writeChoice() {
+    namespace v3 = foxsdr::slintview3d;
+    const std::string on = withSimpleChoice("", true);
+    CHECK(simpleOfSaved(v3::ViewPrefs::parse(on).raw(v3::kRawSimpleView)));
+    // other entries of the same text stay
+    v3::ViewPrefs q = v3::ViewPrefs::parse(on);
+    q.setRaw(v3::kRawWorkspace, "r=1");
+    v3::ViewState cam;
+    cam.on = true;
+    q.set("radar", cam);
+    const std::string busy = q.serialize();
+    const std::string off = withSimpleChoice(busy, false);
+    CHECK(!simpleOfSaved(v3::ViewPrefs::parse(off).raw(v3::kRawSimpleView)));
+    CHECK(v3::ViewPrefs::parse(off).raw(v3::kRawWorkspace) == "r=1");
+    CHECK(v3::ViewPrefs::parse(off).get("radar", v3::ViewState{}).on);
+    const std::string again = withSimpleChoice(busy, true);
+    CHECK(simpleOfSaved(v3::ViewPrefs::parse(again).raw(v3::kRawSimpleView)));
+    CHECK(v3::ViewPrefs::parse(again).raw(v3::kRawWorkspace) == "r=1");
+    // nothing to change: the very same text comes back (the caller saves only a change)
+    CHECK(withSimpleChoice(again, true) == again);
+    CHECK(withSimpleChoice(off, false) == off);
+}
+
 }  // namespace
 
 int main() {
     savedEntry();
+    writeChoice();
     saved();
     rail();
     faces();

@@ -12,6 +12,7 @@
 #include <regex>
 #include <sstream>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -91,5 +92,13 @@ int main(int argc, char** argv) {
     need("lamp-red", "bg", 4.5);
     need("trace-live", "well", 7.0);
     need("vfo", "well", 7.0);
+    // the device materials of the instrument faces (0.99.121)
+    for (const std::pair<const char*, const char*>& pair : std::initializer_list<std::pair<const char*, const char*>>{{"paper-ink", "paper"}, {"paper-ink-soft", "paper"}, {"plastic-ink", "plastic"}, {"metal-ink", "metal"}, {"charcoal-ink", "charcoal"}, {"lcd-ink", "lcd"},
+                                {"tube-lit", "tube-glass"}, {"display-ink", "display-glass"}, {"pen-1", "paper"}, {"pen-2", "paper"}, {"pen-3", "paper"}, {"pen-4", "paper"},
+                                {"plastic-edge", "plastic"}, {"metal-edge", "metal"}, {"charcoal-edge", "charcoal"}, {"paper-grid", "paper"}}) {
+        need(pair.first, pair.second, pair.first == std::string("paper-grid") ? 4.5 : 7.0);
+    }
+    need("display-dim", "display-glass", 4.5);   // the unlit segments recede
+    need("tube-unlit", "tube-glass", 4.5);
     return testSummary("test_slint_hc_palette");
 }

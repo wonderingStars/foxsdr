@@ -468,7 +468,7 @@ export component SetupWindow inherits Window {
                     spacing: 10px;
                     HorizontalLayout {
                         spacing: 16px;
-                        Text { text: root.plugin-count; color: Theme.accent; font-size: 48px; font-weight: 600; vertical-alignment: center; }
+                        // (the count is inside the title's own sentence now - "12 plugins work with your setup" - one translatable text, so the number no longer stands apart in its own large type; hand change f)
                         Text { text: root.setup-line; color: Theme.muted; font-size: 14px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
                     }
                     Rectangle {

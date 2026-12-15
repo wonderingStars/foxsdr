@@ -1,0 +1,829 @@
+// FoxSDR Slint front end - THE OBJECT FACES (lane OB1, 0.99.121): the instrument faces that are pieces of equipment rather than readouts. A plugin's screen is a real-life
+// object: a bench counter with nine nixie tubes, a Morse sounder with its paper tape, a strip-chart recorder with a pen for every carrier, a hi-fi tuner with a
+// display. This file holds the four NEW faces (COUNTER 9, MORSE 11, STRIP_CHART 12, RADIO 10) and the parts the restyled PAGER and TELEPRINTER share with them
+// (the lamp that reads on a light material, an engraved caption). The faces take PLAIN values, not the InstrumentState: instruments.slint maps the plugin's
+// slots onto them (and imports this file), so a face here can be put on a specimen sheet and driven by itself.
+//
+// WHAT EVERY FACE KEEPS (the owner's rulings of 9 Dec 2026, each pinned by tests/test_slint_object_faces.cpp):
+//   1. nothing on a face the plugin cannot supply: no lamp for a state nobody reports, no knob that does nothing; "no reading" is blank, dashes or the sheet's
+//      own words, never a zero;
+//   2. materials are Skin tokens (paper, plastic, metal, charcoal, lcd, tube, display, pens: theme.slint), never a colour in this file, so Night Watch stays red
+//      on black and High Contrast reads at 7:1 in every skin;
+//   3. a face stretches from 320 to 900 px wide and reports its own natural height (`Heights` in instruments.slint, built from OfLayout below, the one
+//      place the sizes live); a word that does not fit is elided, never clipped mid-glyph or allowed to widen the face;
+//   4. the host's words go through @tr and fit in German at 320 px; the plugin's own words (a station, a call sign, a carrier's name) arrive as they are
+//      and may be any script;
+//   5. the fonts are the two the program bundles: Inter for engraving, JetBrains Mono for figures. (The mock-ups' VT323 and Courier Prime are not
+//      bundled, and a face never asks for a font that is not.)
+//
+// DEVIATIONS FROM THE MOCK-UPS (Counter / MorseTape / StripChart / DabTuner .dc.html), each for a reason a person can check:
+//   - no GATE, PEN or POWER lamp: the interface reports no such state (the gate time is printed as the number it is); the plugin's own plate keys stay on the page;
+//   - the Morse sounder stands on charcoal, not walnut, and its dial is metal, not brass: the six skins have no wood or brass token and a material is a token;
+//   - the tubes and displays have no glow (the software renderer draws no blur), the lit digit is the tube's own colour on its own glass.
+import { Theme } from "theme.slint";
+import { LampState } from "chips.slint";
+import { Caption } from "keys.slint";
+
+export struct TapeMark { x: length, w: length }
+export struct TapeLetter { x: length, text: string }
+export struct StripPen { name: string, path: string, level: string, snr: string, change: string, step: bool }
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Every size an object face is laid out from, in one place: the faces use these, `Heights` in instruments.slint quotes them.
+export global OfLayout {
+    // the device's width: it fills the face up to `max`, with 12 px of the page either side
+    pure public function body-w(w: length, max: length) -> length { return Math.min(max, Math.max(0px, w - 24px)); }
+    pure public function body-x(w: length, max: length) -> length { return (w - OfLayout.body-w(w, max)) / 2; }
+
+    // PAGER: the belt pager, 320 px at most; TELEPRINTER: paper over the machine, 560 px at most, the machine stacks its windows below 420 px
+    pure public function pager-bw(w: length) -> length { return OfLayout.body-w(w, 320px); }
+    pure public function pager(w: length) -> length { return 8px + 316px + 8px; }
+    pure public function tele-bw(w: length) -> length { return OfLayout.body-w(w, 560px); }
+    pure public function tele-narrow(w: length) -> bool { return OfLayout.tele-bw(w) < 420px; }
+    pure public function teleprinter(w: length) -> length { return OfLayout.tele-narrow(w) ? 8px + 122px + 174px + 8px : 8px + 122px + 142px + 8px; }
+
+    // COUNTER: nine tubes, two spacers for the decimal points, the unit; six readouts in 6, 3 or 2 columns
+    pure public function counter-bw(w: length) -> length { return OfLayout.body-w(w, 700px); }
+    pure public function tube-w(w: length) -> length { return Math.min(44px, Math.max(14px, Math.floor((OfLayout.counter-bw(w) - 28px - 104px) / 9px) * 1px)); }
+    pure public function tube-h(w: length) -> length { return Math.round(OfLayout.tube-w(w) / 1px * 1.73) * 1px; }
+    pure public function counter-cols(w: length) -> int { return OfLayout.counter-bw(w) >= 560px ? 6 : (OfLayout.counter-bw(w) >= 380px ? 3 : 2); }
+    pure public function counter-grid-h(w: length) -> length { return (6 / OfLayout.counter-cols(w)) * 44px + (6 / OfLayout.counter-cols(w) - 1) * 8px; }
+    pure public function counter(w: length) -> length {
+        // 8 + body (14 + 14 header + 10 + tubes case + 6 + 16 status + 8 + grid + 14) + 8
+        return 8px + 14px + 14px + 10px + (OfLayout.tube-h(w) + 20px) + 6px + 16px + 8px + OfLayout.counter-grid-h(w) + 14px + 8px;
+    }
+
+    // MORSE: the tape, then the base with the dial and three rows
+    pure public function morse-bw(w: length) -> length { return OfLayout.body-w(w, 700px); }
+    pure public function morse(w: length) -> length { return 8px + 12px + 70px + 12px + 98px + 14px + 8px; }
+
+    // STRIP_CHART: the chart and the cards side by side from 560 px, stacked below; one card is 52 px (a named pen only)
+    pure public function strip-bw(w: length) -> length { return OfLayout.body-w(w, 760px); }
+    pure public function strip-wide(w: length) -> bool { return OfLayout.strip-bw(w) >= 560px; }
+    pure public function strip-chart-w(w: length) -> length { return OfLayout.strip-wide(w) ? OfLayout.strip-bw(w) - 28px - 18px - 232px : OfLayout.strip-bw(w) - 28px; }
+    pure public function strip-col-h() -> length { return 8px + 190px + 8px + 4px + 14px + 6px + 28px; }   // the well (pad, paper), the axis, the note
+    pure public function strip(w: length, pens: int) -> length {
+        return OfLayout.strip-wide(w) ? 8px + 14px + Math.max(OfLayout.strip-col-h(), Math.max(1, pens) * 52px + 8px) + 14px + 8px
+                                      : 8px + 14px + OfLayout.strip-col-h() + 12px + Math.max(1, pens) * 52px + 14px + 8px;
+    }
+
+    // RADIO: the metal body, the display with its picture, its text, the SIGNAL METER row (the label, twenty segments, the level in large figures) and the block / mode /
+    // bit-rate line under it. The meter row is 28 px tall and its figure is 22 px, the line under it 12 px: the level is the biggest thing on the display after the station.
+    pure public function radio-bw(w: length) -> length { return OfLayout.body-w(w, 700px); }
+    pure public function radio-pic(w: length) -> length { return OfLayout.radio-bw(w) < 420px ? 56px : 84px; }
+    pure public function radio-display(w: length) -> length { return 12px + Math.max(OfLayout.radio-pic(w), 70px) + 8px + 28px + 4px + 16px + 12px; }
+    pure public function radio(w: length) -> length { return 8px + 14px + 14px + 10px + OfLayout.radio-display(w) + 14px + 8px; }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// DeviceLamp: a lamp that reads on a LIGHT or DARK material: its caption is engraved in the device's own ink (the shared Lamp's captions are tuned for the dark
+// page). The dot is the same: off = lamp-off with a ring, lit = the lamp's colour with a soft ring of itself round it.
+export component DeviceLamp inherits Rectangle {
+    in property <string> caption;
+    in property <LampState> state: LampState.off;
+    in property <color> ink;
+    property <bool> lit: root.state != LampState.off;
+    property <color> tint: root.state == LampState.green ? Theme.lamp-green
+                         : root.state == LampState.amber ? Theme.lamp-amber
+                         : root.state == LampState.red ? Theme.lamp-red
+                         : root.state == LampState.yellow ? Theme.lamp-yellow
+                         : Theme.lamp-off;
+    width: 9px + 6px + cap.preferred-width;
+    height: 13px;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.caption;
+    if root.lit && Theme.lamp-glow : Rectangle {
+        x: -3px; y: 2px; width: 15px; height: 15px; border-radius: 7.5px;
+        background: root.tint.with-alpha(0.3);
+    }
+    Rectangle {
+        x: 0px; y: 2px; width: 9px; height: 9px; border-radius: 4.5px;
+        background: root.tint;
+        border-width: 1px;
+        border-color: root.lit ? root.tint.darker(0.35) : Theme.lamp-ring;
+    }
+    cap := Text {
+        x: 15px;
+        y: 0px;
+        height: parent.height;
+        text: root.caption;
+        color: root.ink;
+        font-family: Theme.font-ui;
+        font-size: Theme.font-cap;
+        font-weight: Theme.weight-semibold;
+        letter-spacing: 1px;
+        vertical-alignment: center;
+    }
+}
+
+// The device body: a rounded slab of one material with a lit upper edge (the gradient is two tokens of the same skin).
+component Slab inherits Rectangle {
+    in property <color> top;
+    in property <color> bottom;
+    in property <color> edge;
+    in property <length> radius: 12px;
+    background: @linear-gradient(180deg, root.top 0%, root.bottom 100%);
+    border-width: 1px;
+    border-color: root.edge;
+    border-radius: root.radius;
+}
+
+// PlateDrums: cream mechanical drums, one character each, the text RIGHT-aligned so its last character stands in the last drum (a longer text keeps its low
+// end, as a drum would). Dark (`ghost`): the same drums with nothing showing. One Text, letter-spaced to the drum pitch (a mono glyph is 0.6 em wide).
+component PlateDrums inherits Rectangle {
+    in property <string> text;
+    in property <int> cells: 7;
+    in property <bool> ghost;
+    in property <length> cell-w: 30px;
+    in property <length> cell-h: 38px;
+    in property <length> gap: 4px;
+    property <length> pitch: root.cell-w + root.gap;
+    property <length> font-size: 20px;
+    property <length> advance: root.font-size * 0.6;
+    property <string> shown: root.ghost ? "" : root.text;
+    width: root.cells * root.pitch - root.gap;
+    height: root.cell-h;
+    accessible-role: AccessibleRole.text;
+    accessible-label: root.shown;
+    for i in root.cells : Rectangle {
+        x: i * root.pitch; y: 0px; width: root.cell-w; height: root.cell-h;
+        background: root.ghost ? Theme.plastic.mix(Theme.charcoal, 0.55) : @linear-gradient(180deg, Theme.plastic 0%, Theme.plastic.mix(Theme.plastic-edge, 0.5) 50%, Theme.plastic 100%);
+        border-width: 1px; border-color: Theme.plastic-edge; border-radius: 4px;
+    }
+    Rectangle {
+        width: root.width; height: root.height; clip: true;
+        Text {
+            x: (root.cells - root.shown.character-count) * root.pitch + (root.cell-w - root.advance) / 2;
+            height: root.cell-h;
+            text: root.shown;
+            color: Theme.plastic-ink;
+            font-family: Theme.font-mono; font-size: root.font-size; font-weight: Theme.weight-semibold;
+            letter-spacing: root.pitch - root.advance;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// C10 COUNTER (kind 9): the bench frequency counter. Nine nixie tubes (a dark tube shows its unlit "8" ghost), the decimal groups, the unit, the LOCK lamp, the gate
+// time as a number and six readouts. A refusal (`reason`) says why the tubes are dark. Slots: see CASCADE_INSTRUMENT_COUNTER in plugin_abi.h; the host
+// has already turned them into strings (object_faces_logic.cpp), so this face does no arithmetic of its own beyond the layout.
+export component CounterFace inherits Rectangle {
+    in property <string> title;
+    in property <bool> have;
+    in property <bool> lock;
+    in property <[string]> digits;        // nine: "0".."9" or "" (dark)
+    in property <string> unit;
+    in property <[string]> readouts;      // six: "" = no figure
+    in property <string> gate;            // "1 s" or ""
+    in property <string> reason;          // text[0]: why there is no reading
+    property <length> bw: OfLayout.counter-bw(root.width);
+    property <length> bx: OfLayout.body-x(root.width, 700px);
+    property <length> tw: OfLayout.tube-w(root.width);
+    property <length> th: OfLayout.tube-h(root.width);
+    property <int> cols: OfLayout.counter-cols(root.width);
+    property <length> case-y: 14px + 14px + 10px;
+    property <length> status-y: root.case-y + root.th + 20px + 6px;
+    property <length> grid-y: root.status-y + 16px + 8px;
+    property <bool> lit: root.have && root.lock && root.digits[2] != "";
+    property <length> cell-w: (root.bw - 28px - (root.cols - 1) * 8px) / root.cols;
+    property <[string]> labels: [@tr("PRECISION"), @tr("SCATTER"), "C/N", @tr("Level"), @tr("DRIFT"), @tr("Clock")];   // not-translated: C/N is radio vocabulary
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    Slab {
+        x: root.bx; y: 8px; width: root.bw; height: root.height - 16px;
+        top: Theme.charcoal.mix(Theme.charcoal-edge, 0.86); bottom: Theme.charcoal; edge: Theme.charcoal-edge;
+        // the plate: the plugin's own title, and what the counter reports about itself
+        Text {
+            x: 14px; y: 14px; width: max(0px, root.bw - 28px - lamp.width - (root.gate == "" ? 0px : gate-text.preferred-width + 12px) - 12px); height: 14px;
+            text: root.title.to-uppercase();
+            color: Theme.charcoal-ink;
+            font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: 2px;
+            vertical-alignment: center; overflow: elide;
+        }
+        lamp := DeviceLamp {
+            x: root.bw - 14px - self.width; y: 14px;
+            caption: @tr("LOCK");
+            state: root.have && root.lock ? LampState.green : LampState.off;
+            ink: Theme.charcoal-ink;
+        }
+        gate-text := Text {
+            visible: root.have && root.gate != "";
+            x: lamp.x - 12px - self.preferred-width; y: 14px; height: 14px;
+            text: @tr("GATE {}", root.gate);
+            color: Theme.charcoal-ink;
+            font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: 1px;
+            vertical-alignment: center;
+        }
+        // the tubes
+        Rectangle {
+            x: 14px; y: root.case-y; width: root.bw - 28px; height: root.th + 20px;
+            background: Theme.tube-glass;
+            border-width: 1px; border-color: Theme.charcoal-edge; border-radius: 8px;
+            accessible-role: AccessibleRole.text;
+            accessible-label: root.lit ? root.digits[0] + root.digits[1] + root.digits[2] + root.digits[3] + root.digits[4] + root.digits[5] + root.digits[6] + root.digits[7] + root.digits[8] + " " + root.unit : "";
+            for i in 9 : tube := Rectangle {
+                property <bool> on: root.lit && root.digits[i] != "";
+                x: 10px + i * (root.tw + 3px) + (i >= 3 ? 10px : 0px) + (i >= 6 ? 10px : 0px);
+                y: 10px; width: root.tw; height: root.th;
+                border-radius: root.tw / 2.4;
+                background: Theme.tube-glass;
+                border-width: 1px; border-color: Theme.tube-unlit;
+                Text {
+                    width: parent.width; height: parent.height;
+                    text: tube.on ? root.digits[i] : "8";   // not-translated: the tube's unlit ghost figure
+                    color: tube.on ? Theme.tube-lit : Theme.tube-unlit;
+                    font-family: Theme.font-mono;
+                    font-size: root.th * 0.6;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+            for g in 2 : Rectangle {
+                x: 10px + (g == 0 ? 3 : 6) * (root.tw + 3px) + (g == 0 ? 0px : 10px) - 9px - 1px; y: 10px + root.th - 14px; width: 5px; height: 5px; border-radius: 2.5px;
+                background: root.lit ? Theme.tube-lit : Theme.tube-unlit;
+            }
+            Text {
+                x: 10px + 8 * (root.tw + 3px) + 20px + root.tw + 10px; y: 10px; width: max(0px, parent.width - self.x - 8px); height: root.th;
+                text: root.lit ? root.unit : "";
+                color: Theme.tube-lit;
+                font-family: Theme.font-mono; font-size: root.tw > 30px ? 18px : 13px; font-weight: Theme.weight-semibold;
+                vertical-alignment: center; overflow: elide;
+            }
+        }
+        // what the counter says about itself while it shows nothing
+        Text {
+            x: 14px; y: root.status-y; width: root.bw - 28px; height: 16px;
+            text: !root.have ? @tr("NO READING") : (!root.lock ? root.reason : "");
+            color: Theme.charcoal-ink;
+            font-family: Theme.font-mono; font-size: Theme.font-small;
+            vertical-alignment: center; overflow: elide;
+        }
+        // the six readouts
+        for k in 6 : cell := Rectangle {
+            x: 14px + Math.mod(k, root.cols) * (root.cell-w + 8px);
+            y: root.grid-y + Math.floor(k / root.cols) * 52px;
+            width: root.cell-w; height: 44px;
+            background: Theme.display-glass;
+            border-radius: 6px; border-width: 1px; border-color: Theme.charcoal-edge;
+            property <string> figure: root.have && root.lock && root.readouts[k] != "" ? root.readouts[k]
+                : (k == 5 && root.have && root.lock ? @tr("NOT STATED") : "- - -");   // not-translated: the placeholder for a figure nobody gave
+            Caption { x: 10px; y: 6px; width: parent.width - 20px; height: 12px; label: root.labels[k]; color: Theme.charcoal-ink; }
+            Text {
+                x: 10px; y: 21px; width: parent.width - 20px; height: 18px;
+                text: cell.figure;
+                color: root.have && root.lock && root.readouts[k] != "" ? Theme.display-ink : Theme.display-dim;
+                font-family: Theme.font-mono; font-size: 14px; font-weight: Theme.weight-semibold;
+                vertical-alignment: center; overflow: elide;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// C11 MORSE (kind 11): the Morse sounder's paper tape (every decoded letter under its own dots and dashes, the newest at the right edge), the dial that reads the
+// speed, the last text, the call sign heard and the signal-to-noise bar. The tape is drawn from the text the plugin sends; with nothing decoded it runs blank.
+export component MorseFace inherits Rectangle {
+    in property <string> title;
+    in property <bool> have;
+    in property <bool> lock;
+    in property <string> text;
+    in property <string> heard;
+    in property <float> wpm;
+    in property <float> snr;
+    in property <[TapeMark]> marks;
+    in property <[TapeLetter]> letters;
+    property <length> bw: OfLayout.morse-bw(root.width);
+    property <length> bx: OfLayout.body-x(root.width, 700px);
+    property <bool> has-wpm: root.have && root.wpm > 0 && root.wpm < 1000;
+    property <float> wpm-pos: Math.min(1.0, Math.max(0.0, (root.wpm - 5) / 35));
+    property <angle> needle: -120deg + root.wpm-pos * 240deg;
+    property <length> col-x: 14px + 76px + 16px;
+    property <length> col-w: max(0px, root.bw - root.col-x - 14px);
+    property <float> snr-frac: root.have && root.lock && root.snr > 0 ? Math.min(1.0, root.snr / 30) : 0.0;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    Slab {
+        x: root.bx; y: 8px; width: root.bw; height: root.height - 16px;
+        top: Theme.charcoal.mix(Theme.charcoal-edge, 0.86); bottom: Theme.charcoal; edge: Theme.charcoal-edge;
+        // the paper tape
+        Rectangle {
+            x: 12px; y: 12px; width: root.bw - 24px; height: 70px;
+            background: Theme.paper;
+            border-radius: 2px;
+            clip: true;
+            Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.paper-grid; }
+            Rectangle { x: 0px; y: parent.height - 1px; width: parent.width; height: 1px; background: Theme.paper-grid; }
+            for m in root.marks : Rectangle {
+                x: parent.width - 18px + m.x; y: 20px; width: m.w; height: 7px; border-radius: 3.5px;
+                background: Theme.pen-1;
+            }
+            for l in root.letters : Text {
+                x: parent.width - 18px + l.x - 10px; y: 36px; width: 20px; height: 18px;
+                text: l.text;
+                color: Theme.paper-ink-soft;
+                font-family: Theme.font-mono; font-size: 13px; font-weight: Theme.weight-semibold;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            Text {
+                visible: !root.have;
+                x: 12px; y: 0px; width: parent.width - 24px; height: parent.height;
+                text: @tr("NO READING");
+                color: Theme.paper-ink-soft;
+                font-family: Theme.font-mono; font-size: Theme.font-small;
+                vertical-alignment: center; overflow: elide;
+            }
+        }
+        // the dial: the speed, engraved 5 to 40 words a minute
+        Rectangle {
+            x: 14px; y: 94px + 11px; width: 76px; height: 76px; border-radius: 38px;
+            background: Theme.metal; border-width: 2px; border-color: Theme.metal-edge;
+            for t in 8 : Path {
+                x: 0px; y: 0px; width: 72px; height: 72px; viewbox-width: 72; viewbox-height: 72;
+                stroke: Theme.metal-ink; stroke-width: 1px; fill: transparent;
+                MoveTo { x: (36px + 30px * Math.sin(-120deg + t * 240deg / 7)) / 1px; y: (36px - 30px * Math.cos(-120deg + t * 240deg / 7)) / 1px; }
+                LineTo { x: (36px + 34px * Math.sin(-120deg + t * 240deg / 7)) / 1px; y: (36px - 34px * Math.cos(-120deg + t * 240deg / 7)) / 1px; }
+            }
+            if root.has-wpm : Path {
+                x: 0px; y: 0px; width: 72px; height: 72px; viewbox-width: 72; viewbox-height: 72;
+                stroke: Theme.metal-ink; stroke-width: 2px; stroke-line-cap: round; fill: transparent;
+                MoveTo { x: 36; y: 36; }
+                LineTo { x: (36px + 24px * Math.sin(root.needle)) / 1px; y: (36px - 24px * Math.cos(root.needle)) / 1px; }
+            }
+            Text {
+                x: 0px; y: 38px; width: 72px; height: 16px;
+                text: root.has-wpm ? "" + Math.round(root.wpm) : "- -";   // not-translated: a speed nobody read
+                color: Theme.metal-ink;
+                font-family: Theme.font-mono; font-size: 14px; font-weight: Theme.weight-semibold;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            Text {
+                x: 0px; y: 54px; width: 72px; height: 10px;
+                text: "WPM";   // not-translated: the unit
+                color: Theme.metal-ink;
+                font-family: Theme.font-ui; font-size: Theme.font-micro; font-weight: Theme.weight-semibold; letter-spacing: 1px;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+        // the right column: last text, call heard, SNR
+        Caption { x: root.col-x; y: 94px; width: max(0px, root.col-w - lamp.width - 8px); height: 13px; label: @tr("LAST TEXT"); color: Theme.charcoal-ink; }
+        lamp := DeviceLamp {
+            x: root.col-x + root.col-w - self.width; y: 94px;
+            caption: @tr("LOCK");
+            state: root.have && root.lock ? LampState.green : LampState.off;
+            ink: Theme.charcoal-ink;
+        }
+        Rectangle {
+            x: root.col-x; y: 94px + 14px; width: root.col-w; height: 22px;
+            background: Theme.display-glass; border-radius: 4px; border-width: 1px; border-color: Theme.charcoal-edge;
+            Text {
+                x: 8px; width: parent.width - 16px; height: parent.height;
+                text: root.have ? root.text : "";
+                color: Theme.display-ink;
+                font-family: Theme.font-mono; font-size: Theme.font-small;
+                vertical-alignment: center; overflow: elide;
+            }
+        }
+        Caption { x: root.col-x; y: 94px + 42px; width: root.col-w; height: 13px; label: @tr("CALL HEARD"); color: Theme.charcoal-ink; }
+        Rectangle {
+            x: root.col-x; y: 94px + 56px; width: root.col-w; height: 22px;
+            background: Theme.display-glass; border-radius: 4px; border-width: 1px; border-color: Theme.charcoal-edge;
+            Text {
+                x: 8px; width: parent.width - 16px; height: parent.height;
+                text: root.have ? root.heard : "";
+                color: Theme.display-ink;
+                font-family: Theme.font-mono; font-size: Theme.font-small; font-weight: Theme.weight-semibold;
+                vertical-alignment: center; overflow: elide;
+            }
+        }
+        Text { x: root.col-x; y: 94px + 84px; width: 30px; height: 14px; text: "SNR"; color: Theme.charcoal-ink; font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: 1px; vertical-alignment: center; }   // not-translated: radio vocabulary
+        Rectangle {
+            x: root.col-x + 34px; y: 94px + 84px + 2px; width: max(0px, root.col-w - 34px - 58px); height: 10px;
+            background: Theme.display-glass; border-radius: 5px; border-width: 1px; border-color: Theme.charcoal-edge;
+            Rectangle { x: 1px; y: 1px; width: max(0px, (parent.width - 2px) * root.snr-frac); height: parent.height - 2px; border-radius: 4px; background: Theme.tube-lit; }
+        }
+        Text {
+            x: root.col-x + root.col-w - 54px; y: 94px + 84px; width: 54px; height: 14px;
+            text: root.have && root.lock && root.snr != 0 ? Math.round(root.snr) + " dB" : "- -";   // not-translated: a unit and a placeholder
+            color: root.have && root.lock && root.snr != 0 ? Theme.display-ink : Theme.display-dim;
+            font-family: Theme.font-mono; font-size: Theme.font-small; font-weight: Theme.weight-semibold;
+            horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// C12 STRIP_CHART (kind 12): the strip-chart recorder. The paper (an hour, the newest at the right edge) with one pen for every named carrier, and a card for
+// each: its level, its SNR and its change over the last five minutes, with a STEP chip when the HOST judged a jump of 3 dB or more. The history is the host's
+// (object_faces_logic.cpp StripHistory): the plugin hands one level per carrier and no picture. The numbers are uncalibrated and the face says so.
+export component StripFace inherits Rectangle {
+    in property <string> title;
+    in property <bool> have;
+    in property <[StripPen]> pens;
+    property <length> bw: OfLayout.strip-bw(root.width);
+    property <length> bx: OfLayout.body-x(root.width, 760px);
+    property <bool> wide: OfLayout.strip-wide(root.width);
+    property <length> cw: OfLayout.strip-chart-w(root.width);
+    property <length> card-x: root.wide ? 14px + root.cw + 18px : 14px;
+    property <length> card-y: root.wide ? 14px : 14px + OfLayout.strip-col-h() + 12px;
+    property <length> card-w: root.wide ? 232px : root.bw - 28px;
+    property <int> n-named: (root.pens[0].name != "" ? 1 : 0) + (root.pens[1].name != "" ? 1 : 0) + (root.pens[2].name != "" ? 1 : 0) + (root.pens[3].name != "" ? 1 : 0);
+    property <[color]> inks: [Theme.pen-1, Theme.pen-2, Theme.pen-3, Theme.pen-4];
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    Slab {
+        x: root.bx; y: 8px; width: root.bw; height: root.height - 16px;
+        top: Theme.charcoal.mix(Theme.charcoal-edge, 0.86); bottom: Theme.charcoal; edge: Theme.charcoal-edge;
+        // the chart: a well, the paper, the pens
+        Rectangle {
+            x: 14px; y: 14px; width: root.cw; height: 8px + 190px + 8px;
+            background: Theme.tube-glass; border-radius: 6px;
+            Rectangle {
+                x: 8px; y: 8px; width: root.cw - 16px; height: 190px;
+                background: Theme.paper; border-radius: 2px; clip: true;
+                for i in 11 : Rectangle { x: i * (parent.width - 1px) / 10; y: 0px; width: 1px; height: parent.height; background: Theme.paper-grid; }
+                for j in 5 : Rectangle { x: 0px; y: j * (parent.height - 1px) / 4; width: parent.width; height: 1px; background: Theme.paper-grid; }
+                for p[k] in root.pens : Path {
+                    visible: p.path != "";
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    viewbox-width: 1000; viewbox-height: 300;
+                    commands: p.path;
+                    stroke: root.inks[k]; stroke-width: 1.5px; stroke-line-join: round; fill: transparent;
+                }
+                Rectangle { x: parent.width - 2px; y: 0px; width: 2px; height: parent.height; background: Theme.paper-ink; }
+                Text {
+                    visible: !root.have;
+                    x: 12px; width: parent.width - 24px; height: parent.height;
+                    text: @tr("NO READING");
+                    color: Theme.paper-ink-soft;
+                    font-family: Theme.font-mono; font-size: Theme.font-small;
+                    vertical-alignment: center; overflow: elide;
+                }
+            }
+        }
+        Text { x: 14px + 8px; y: 14px + 206px + 4px; width: root.cw / 3; height: 14px; text: @tr("{} min ago", 60); color: Theme.charcoal-ink; font-family: Theme.font-mono; font-size: Theme.font-cap; vertical-alignment: center; overflow: elide; }
+        Text { x: 14px + root.cw / 2 - root.cw / 6; y: 14px + 206px + 4px; width: root.cw / 3; height: 14px; text: @tr("{} min ago", 30); color: Theme.charcoal-ink; font-family: Theme.font-mono; font-size: Theme.font-cap; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+        Text { x: 14px + root.cw - 8px - root.cw / 3; y: 14px + 206px + 4px; width: root.cw / 3; height: 14px; text: @tr("now"); color: Theme.charcoal-ink; font-family: Theme.font-mono; font-size: Theme.font-cap; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+        Text {
+            x: 14px; y: 14px + 206px + 4px + 14px + 6px; width: root.cw; height: 28px;
+            text: @tr("Uncalibrated: a step means something, the number does not.");
+            color: Theme.charcoal-ink;
+            font-family: Theme.font-ui; font-size: Theme.font-cap;
+            wrap: word-wrap; overflow: elide;
+        }
+        // the cards: one for every named pen, in order
+        for p[k] in root.pens : Rectangle {
+            property <int> rank: (k > 0 && root.pens[0].name != "" ? 1 : 0) + (k > 1 && root.pens[1].name != "" ? 1 : 0) + (k > 2 && root.pens[2].name != "" ? 1 : 0);
+            visible: p.name != "";
+            x: root.card-x; y: root.card-y + self.rank * 52px; width: root.card-w; height: 46px;
+            background: Theme.display-glass; border-radius: 6px; border-width: 1px; border-color: Theme.charcoal-edge;
+            Rectangle { x: 8px; y: 9px; width: 26px; height: 10px; border-radius: 5px; background: Theme.paper;   // the pen's ink on its own paper: the pens are drawn for paper, not for the dark card
+                Rectangle { x: 4px; y: 3px; width: 18px; height: 4px; border-radius: 2px; background: root.inks[k]; } }
+            Text {
+                x: 36px; y: 6px; width: max(0px, parent.width - 36px - 10px - (p.step ? chip.width + 8px : 0px)); height: 16px;
+                text: p.name;
+                color: Theme.display-ink;
+                font-family: Theme.font-ui; font-size: Theme.font-body; font-weight: Theme.weight-semibold;
+                vertical-alignment: center; overflow: elide;
+            }
+            chip := Rectangle {
+                visible: p.step;
+                x: parent.width - 10px - self.width; y: 5px; width: step-text.preferred-width + 14px; height: 18px; border-radius: 9px;
+                background: Theme.chip-warn-bg; border-width: 1px; border-color: Theme.chip-line;
+                step-text := Text {
+                    x: 7px; height: parent.height;
+                    text: @tr("Step").to-uppercase();
+                    color: Theme.chip-warn-fg;
+                    font-family: Theme.font-ui; font-size: Theme.font-tiny; font-weight: Theme.weight-semibold; letter-spacing: 0.8px;
+                    vertical-alignment: center;
+                }
+            }
+            Text {
+                x: 10px; y: 26px; width: (parent.width - 20px) * 0.4; height: 14px;
+                text: p.level != "" ? p.level : "- - -";   // not-translated: the placeholder for a level not heard yet
+                color: p.level != "" ? Theme.display-ink : Theme.display-dim;
+                font-family: Theme.font-mono; font-size: Theme.font-small; font-weight: Theme.weight-semibold; vertical-alignment: center; overflow: elide;
+            }
+            Text {
+                x: 10px + (parent.width - 20px) * 0.4; y: 26px; width: (parent.width - 20px) * 0.3; height: 14px;
+                text: p.snr != "" ? p.snr : "- - -";   // not-translated: the placeholder for an SNR not measured
+                color: p.snr != "" ? Theme.display-ink : Theme.display-dim;
+                font-family: Theme.font-mono; font-size: Theme.font-small; font-weight: Theme.weight-semibold; vertical-alignment: center; overflow: elide;
+            }
+            Text {
+                x: 10px + (parent.width - 20px) * 0.7; y: 26px; width: (parent.width - 20px) * 0.3; height: 14px;
+                text: p.change != "" ? p.change : "- - -";   // not-translated: the placeholder for a change that has no five minutes of trace yet
+                color: p.step ? Theme.chip-warn-fg : (p.change != "" ? Theme.display-ink : Theme.display-dim);
+                font-family: Theme.font-mono; font-size: Theme.font-small; font-weight: Theme.weight-semibold; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// C13 RADIO (kind 10): the hi-fi tuner. Brushed metal, a display (the slideshow's picture, the ensemble, the station, the scrolling text, the block / mode / bit
+// rate, the signal bars), the SOUND lamp (the plugin's own sound is playing through the host: never worded "muted") and the LOCK lamp. The plugin's own plate
+// keys (PREVIOUS, NEXT, SCAN) are the page's, under the face.
+export component RadioFace inherits Rectangle {
+    in property <string> title;
+    in property <bool> have;
+    in property <bool> lock;
+    in property <bool> sound;
+    in property <string> station;
+    in property <string> radio-text;
+    in property <string> ensemble;
+    in property <string> radio-line;
+    in property <int> bars;                 // -1 = no level, else 0..20 segments lit (-70 to -10 dBFS)
+    in property <string> signal;            // the level, "-31 dBFS"; "" = not measured
+    in property <string> signal-note;       // "SNR 22 dB": only once locked, never made up
+    in property <image> picture;
+    property <length> bw: OfLayout.radio-bw(root.width);
+    property <length> bx: OfLayout.body-x(root.width, 700px);
+    property <length> pic: OfLayout.radio-pic(root.width);
+    property <length> disp-y: 14px + 14px + 10px;
+    property <length> text-x: 12px + root.pic + 14px;
+    property <length> text-w: max(0px, root.bw - 28px - 24px - root.pic - 14px);
+    property <length> scroll-w: max(0px, root.text-w);
+    property <length> overflow: max(0px, ticker.preferred-width - root.scroll-w);
+    property <bool> scrolls: root.have && root.overflow > 0px;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    Slab {
+        x: root.bx; y: 8px; width: root.bw; height: root.height - 16px;
+        top: Theme.metal; bottom: Theme.metal.mix(Theme.metal-edge, 0.65); edge: Theme.metal-edge;
+        Text {
+            x: 14px; y: 14px; width: 60px; height: 14px; text: "FOXSDR";   // not-translated: the maker's name
+            color: Theme.metal-ink; font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: 3px; vertical-alignment: center;
+        }
+        Text {
+            x: 80px; y: 14px; width: max(0px, root.bw - 80px - 14px - lamps.width - 12px); height: 14px;
+            text: root.bw < 420px ? "" : @tr("DIGITAL RADIO TUNER");   // narrow: the maker's name and the two lamps are all the header has room for
+            color: Theme.metal-ink; font-family: Theme.font-ui; font-size: Theme.font-cap; letter-spacing: 1.4px; vertical-alignment: center; overflow: elide;
+        }
+        lamps := Rectangle {
+            x: root.bw - 14px - self.width; y: 14px; width: sound-lamp.width + 12px + lock-lamp.width; height: 13px;
+            sound-lamp := DeviceLamp { x: 0px; caption: @tr("SOUND"); state: root.have && root.sound ? LampState.green : LampState.off; ink: Theme.metal-ink; }
+            lock-lamp := DeviceLamp { x: sound-lamp.width + 12px; caption: @tr("LOCK"); state: root.have && root.lock ? LampState.green : LampState.off; ink: Theme.metal-ink; }
+        }
+        // the display
+        Rectangle {
+            x: 14px; y: root.disp-y; width: root.bw - 28px; height: OfLayout.radio-display(root.width);
+            background: Theme.display-glass; border-radius: 4px; border-width: 1px; border-color: Theme.charcoal-edge;
+            // the slideshow
+            Rectangle {
+                x: 12px; y: 12px; width: root.pic; height: root.pic;
+                border-width: 1px; border-color: Theme.display-dim; clip: true;
+                if root.picture.width > 0 : Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: root.picture; image-fit: contain; }
+                if root.picture.width == 0 : Text {
+                    width: parent.width; height: parent.height;
+                    text: @tr("NO PICTURE");
+                    color: Theme.display-dim;
+                    font-family: Theme.font-ui; font-size: Theme.font-tiny; letter-spacing: 0.8px;
+                    horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap; overflow: elide;
+                }
+            }
+            Text {
+                x: root.text-x; y: 10px; width: root.text-w; height: 14px;
+                text: root.have ? root.ensemble : "";
+                color: Theme.display-dim; font-family: Theme.font-mono; font-size: Theme.font-cap; vertical-alignment: center; overflow: elide;
+            }
+            Text {
+                x: root.text-x; y: 10px + 14px + 2px; width: root.text-w; height: 30px;
+                text: root.have ? root.station : @tr("NO READING");
+                color: root.have ? Theme.display-ink : Theme.display-dim;
+                font-family: Theme.font-mono; font-size: root.bw < 420px ? 20px : 24px; font-weight: Theme.weight-semibold; vertical-alignment: center; overflow: elide;
+            }
+            // the scrolling text: it runs when it is longer than the window, on the frame clock (nothing runs while it fits)
+            Rectangle {
+                x: root.text-x; y: 10px + 14px + 2px + 30px + 2px; width: root.text-w; height: 20px; clip: true;
+                ticker := Text {
+                    property <duration> t: root.scrolls ? animation-tick() : 0ms;
+                    property <length> span: self.preferred-width + 40px;
+                    x: root.scrolls ? -Math.mod(self.t / 1ms * 0.03px, self.span) : 0px;
+                    height: parent.height;
+                    text: root.have ? root.radio-text : "";
+                    color: Theme.display-ink;
+                    font-family: Theme.font-mono; font-size: Theme.font-body; vertical-alignment: center;
+                }
+                if root.scrolls : Text {
+                    x: ticker.x + ticker.span; height: parent.height;
+                    text: root.radio-text;
+                    color: Theme.display-ink;
+                    font-family: Theme.font-mono; font-size: Theme.font-body; vertical-alignment: center;
+                }
+            }
+            // THE SIGNAL METER (owner, 9 Dec 2026: "make it prominent"): a labelled bar of twenty segments and the level in dBFS in large figures. It shows the level the plugin
+            // measured whether or not it has locked (a search needs it most); "--" when the plugin has not measured one.
+            Text {
+                x: 12px; y: 12px + Math.max(root.pic, 70px) + 8px; width: root.bw < 420px ? 50px : 62px; height: 28px;
+                text: @tr("SIGNAL");
+                color: Theme.display-dim; font-family: Theme.font-mono; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: 1px; vertical-alignment: center; overflow: elide;
+            }
+            meter := Rectangle {
+                property <length> fig-w: root.bw < 420px ? 100px : 124px;
+                x: 12px + (root.bw < 420px ? 50px : 62px) + 6px; y: 12px + Math.max(root.pic, 70px) + 8px;
+                width: max(0px, parent.width - 24px - (root.bw < 420px ? 50px : 62px) - 6px - 8px - self.fig-w); height: 28px;
+                property <length> pitch: self.width / 20;
+                for b in 20 : Rectangle {
+                    x: b * meter.pitch; y: parent.height - (8px + b * 0.9px) - 4px; width: max(1px, meter.pitch - 2px); height: 8px + b * 0.9px;
+                    background: root.have && root.bars > b ? Theme.display-ink : Theme.display-dim.with-alpha(0.35);
+                }
+            }
+            Text {
+                x: parent.width - 12px - meter.fig-w; y: 12px + Math.max(root.pic, 70px) + 8px; width: meter.fig-w; height: 28px;
+                text: root.have && root.signal != "" ? root.signal : "--";
+                color: root.have && root.signal != "" ? Theme.display-ink : Theme.display-dim;
+                font-family: Theme.font-mono; font-size: root.bw < 420px ? 18px : 22px; font-weight: Theme.weight-semibold; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+            }
+            // the block, the mode and the bit rate (small), and the SNR note once locked
+            Text {
+                x: 12px; y: parent.height - 12px - 16px; width: max(0px, parent.width - 24px - (root.signal-note != "" ? 96px + 8px : 0px)); height: 16px;
+                text: root.have ? root.radio-line : "";
+                color: Theme.display-dim; font-family: Theme.font-mono; font-size: Theme.font-small; vertical-alignment: center; overflow: elide;
+            }
+            Text {
+                x: parent.width - 12px - 96px; y: parent.height - 12px - 16px; width: 96px; height: 16px;
+                text: root.have ? root.signal-note : "";
+                color: Theme.display-dim; font-family: Theme.font-mono; font-size: Theme.font-small; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// C2 PAGER, the belt pager (kind 1, Simple mode): charcoal plastic, a 4 x 20 grey-green LCD (time, type and the unread envelope on its top line, the message
+// wrapped at twenty columns with the "more" arrow when it runs past the fourth row), the capcode on seven drums, the lamps and a ribbed grip. Slots as the
+// readout face: text0 message, text1 capcode, text2 time, text3 type, values0 unread. NEW holds four seconds (the host's rule); SYNC is the LOCK flag.
+export component PagerObject inherits Rectangle {
+    in property <string> title;
+    in property <bool> have;
+    in property <string> message;
+    in property <string> capcode;
+    in property <string> time;
+    in property <string> kind;
+    in property <int> unread: -1;
+    in property <bool> alert-on;
+    in property <bool> new-on;
+    in property <bool> sync-on;
+    in property <bool> batt-on;
+    property <length> bw: OfLayout.pager-bw(root.width);
+    property <length> bx: OfLayout.body-x(root.width, 320px);
+    property <length> lcd-w: root.bw - 44px - 16px;
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    Slab {
+        x: root.bx; y: 8px; width: root.bw; height: 316px; radius: 28px;
+        top: Theme.charcoal.mix(Theme.charcoal-edge, 0.86); bottom: Theme.charcoal; edge: Theme.charcoal-edge;
+        Text {
+            x: 22px; y: 18px; width: max(0px, root.bw - 44px - nlamp.width - 8px); height: 14px;
+            text: @tr("FOXSDR / ALPHANUMERIC PAGER");
+            color: Theme.charcoal-ink; font-family: Theme.font-ui; font-size: Theme.font-tiny; font-weight: Theme.weight-semibold; letter-spacing: 1.4px;
+            vertical-alignment: center; overflow: elide;
+        }
+        nlamp := DeviceLamp {
+            x: root.bw - 22px - self.width; y: 18px;
+            caption: @tr("NEW"); state: root.have && root.new-on ? LampState.amber : LampState.off; ink: Theme.charcoal-ink;
+        }
+        // the bezel and the LCD
+        Rectangle {
+            x: 22px; y: 42px; width: root.bw - 44px; height: 130px;
+            background: Theme.tube-glass; border-radius: 10px;
+            Rectangle {
+                x: 8px; y: 8px; width: root.lcd-w; height: 114px;
+                background: Theme.lcd; border-radius: 4px; border-width: 1px; border-color: Theme.lcd-ink.with-alpha(0.35); clip: true;
+                Text { x: 12px; y: 6px; width: 60px; height: 14px; text: root.have ? root.time : ""; color: Theme.lcd-ink; font-family: Theme.font-mono; font-size: Theme.font-small; font-weight: Theme.weight-semibold; vertical-alignment: center; overflow: elide; }
+                Text { x: 72px; y: 6px; width: max(0px, root.lcd-w - 72px - 12px - 52px); height: 14px; text: root.have ? root.kind : ""; color: Theme.lcd-ink; font-family: Theme.font-mono; font-size: Theme.font-small; font-weight: Theme.weight-semibold; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                if root.have && root.unread >= 0 : Image {
+                    x: root.lcd-w - 12px - 48px; y: 8px; width: 18px; height: 12px; source: @image-url("icons/instrument-envelope.svg"); colorize: Theme.lcd-ink;
+                }
+                Text { visible: root.have && root.unread >= 0; x: root.lcd-w - 12px - 26px; y: 6px; width: 26px; height: 14px; text: "" + root.unread; color: Theme.lcd-ink; font-family: Theme.font-mono; font-size: Theme.font-small; font-weight: Theme.weight-semibold; horizontal-alignment: right; vertical-alignment: center; }
+                Rectangle {
+                    x: 12px; y: 26px; width: min(180px, root.lcd-w - 24px); height: 80px; clip: true;
+                    msg := Text {
+                        x: 0px; y: 0px; width: parent.width;
+                        text: root.have ? root.message : "";
+                        color: Theme.lcd-ink; font-family: Theme.font-mono; font-size: 15px; font-weight: Theme.weight-semibold; wrap: word-wrap;
+                    }
+                }
+                Text {
+                    visible: !root.have;
+                    x: 12px; y: 26px; width: min(180px, root.lcd-w - 24px); height: 40px;
+                    text: @tr("NO PAGE RECEIVED");
+                    color: Theme.lcd-ink.with-alpha(0.6); font-family: Theme.font-mono; font-size: 15px; wrap: word-wrap; overflow: elide;
+                }
+                if msg.preferred-height > 80.5px : Text {
+                    x: root.lcd-w - 12px - 12px; y: 114px - 20px; width: 12px; height: 14px;
+                    text: "▼"; color: Theme.lcd-ink; font-family: Theme.font-mono; font-size: Theme.font-cap; horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+        }
+        Caption { x: 22px; y: 184px; width: root.bw - 44px; height: 13px; label: @tr("Capcode"); color: Theme.charcoal-ink; }
+        PlateDrums { x: 22px; y: 203px; cells: 7; text: root.have ? root.capcode : ""; ghost: !root.have || root.capcode == ""; }
+        DeviceLamp { x: 22px; y: 253px; caption: @tr("ALERT"); state: root.alert-on ? LampState.red : LampState.off; ink: Theme.charcoal-ink; }
+        DeviceLamp { x: 22px + 82px; y: 253px; caption: @tr("SYNC"); state: root.have && root.sync-on ? LampState.green : LampState.off; ink: Theme.charcoal-ink; }
+        DeviceLamp { x: 22px + 164px; y: 253px; caption: @tr("BATT"); state: root.have && root.batt-on ? LampState.amber : LampState.off; ink: Theme.charcoal-ink; }
+        // the grip
+        Rectangle {
+            x: 22px; y: 280px; width: root.bw - 44px; height: 20px; border-radius: 8px; clip: true;
+            background: Theme.charcoal; border-width: 1px; border-color: Theme.charcoal-edge;
+            for r in Math.floor((root.bw - 44px) / 6px) : Rectangle { x: r * 6px + 1px; y: 0px; width: 3px; height: parent.height; background: Theme.charcoal-edge; }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// C3 TELEPRINTER (kind 2, Simple mode): cream paper rising out of a plastic machine. The paper carries the heading (REG FLT LBL BLK from the plugin's own
+// slots), the last two printed lines and, while nothing is printed, the machine's own words;. The machine has a
+// MODE window (the plugin's text3: baud, shift, code), a LINES window (values0, dashes while the plugin has no count), and the NEW and ALERT lamps. PAPER and
+// READY are not drawn: the interface reports neither.
+export component TeleprinterObject inherits Rectangle {
+    in property <string> title;
+    in property <bool> have;
+    in property <string> heading;
+    in property <string> newest;
+    in property <string> previous;
+    in property <string> mode;
+    in property <int> lines: -1;
+    in property <bool> alert-on;
+    in property <bool> new-on;
+    property <length> bw: OfLayout.tele-bw(root.width);
+    property <length> bx: OfLayout.body-x(root.width, 560px);
+    property <bool> narrow: OfLayout.tele-narrow(root.width);
+    property <length> pw: min(420px, root.bw - 40px);
+    property <length> px: root.bx + (root.bw - root.pw) / 2;
+    property <length> machine-y: 8px + 122px;
+    property <length> text-w: max(0px, root.pw - 40px);
+    property <bool> printed: root.have && (root.heading != "" || root.newest != "" || root.previous != "");
+    accessible-role: groupbox;
+    accessible-label: root.title;
+    // the paper, behind the machine
+    Rectangle {
+        x: root.px; y: 8px; width: root.pw; height: 122px;
+        background: Theme.paper; border-width: 1px; border-color: Theme.paper-grid; clip: true;
+        // the printed lines stand on the paper's foot and the older ones rise out of sight at its top (the paper clips); no motion is drawn: Slint cannot restart a
+        // one-shot animation from a changed-callback without a Timer, and a Timer in a face risks the 1.18.1 freed-callback crash
+        VerticalLayout {
+            x: 20px; width: root.text-w; height: 122px - 20px; alignment: end; spacing: 3px;
+            Text {
+                text: root.have ? root.previous : ""; visible: root.have && root.previous != "";
+                color: Theme.paper-ink-soft; font-family: Theme.font-mono; font-size: 13px; wrap: word-wrap; overflow: clip;
+            }
+            Text {
+                text: root.have ? root.heading : ""; visible: root.have && root.heading != "";
+                color: Theme.paper-ink-soft; font-family: Theme.font-mono; font-size: 13px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: clip;
+            }
+            Text {
+                text: root.have ? root.newest : ""; visible: root.have && root.newest != "";
+                color: Theme.paper-ink; font-family: Theme.font-mono; font-size: 13px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: clip;
+            }
+        }
+        Text {
+            visible: !root.printed;
+            x: 20px; y: 122px - 20px - 18px; width: root.text-w; height: 18px;
+            text: root.have ? @tr("NO MESSAGE PRINTED") : @tr("PRINTER IDLE");
+            color: Theme.paper-ink-soft; font-family: Theme.font-mono; font-size: Theme.font-small; vertical-alignment: center; overflow: elide;
+        }
+    }
+    // the machine
+    Slab {
+        x: root.bx; y: root.machine-y; width: root.bw; height: root.height - root.machine-y - 8px;
+        top: Theme.plastic; bottom: Theme.plastic.mix(Theme.plastic-edge, 0.75); edge: Theme.plastic-edge; radius: 14px;
+        Rectangle { x: 22px; y: 16px; width: root.bw - 44px; height: 18px; border-radius: 9px; background: Theme.charcoal; border-width: 1px; border-color: Theme.charcoal-edge; }
+        Rectangle {
+            x: 22px; y: 16px + 18px + 14px; width: root.narrow ? root.bw - 44px : root.bw - 44px - 108px - 16px; height: 50px;
+            background: Theme.tube-glass; border-radius: 8px;
+            Caption { x: 14px; y: 8px; width: parent.width - 28px; height: 12px; label: @tr("Mode"); color: Theme.charcoal-ink; }
+            Text {
+                x: 14px; y: 24px; width: parent.width - 28px; height: 20px;
+                text: root.have && root.mode != "" ? root.mode : "- - -";   // not-translated: a mode the plugin did not give
+                color: root.have && root.mode != "" ? Theme.tube-lit : Theme.tube-unlit;
+                font-family: Theme.font-mono; font-size: 14px; font-weight: Theme.weight-semibold; vertical-alignment: center; overflow: elide;
+            }
+        }
+        Rectangle {
+            x: root.narrow ? 22px : root.bw - 22px - 108px; y: root.narrow ? 16px + 18px + 14px + 50px + 10px : 16px + 18px + 14px; width: 108px; height: 50px;
+            background: Theme.tube-glass; border-radius: 8px;
+            Caption { x: 12px; y: 8px; width: parent.width - 24px; height: 12px; label: @tr("LINES"); color: Theme.charcoal-ink; }
+            Text {
+                x: 12px; y: 22px; width: parent.width - 24px; height: 24px;
+                text: root.have && root.lines >= 0 ? (root.lines < 10 ? "000" : root.lines < 100 ? "00" : root.lines < 1000 ? "0" : "") + root.lines : "----";   // not-translated: a digit counter and its dashes
+                color: root.have && root.lines >= 0 ? Theme.tube-lit : Theme.tube-unlit;
+                font-family: Theme.font-mono; font-size: 22px; font-weight: Theme.weight-semibold; vertical-alignment: center;
+            }
+        }
+        DeviceLamp {
+            x: root.narrow ? 22px + 108px + 20px : 22px; y: root.narrow ? 16px + 18px + 14px + 50px + 10px + 18px : 16px + 18px + 14px + 50px + 14px;
+            caption: @tr("NEW"); state: root.have && root.new-on ? LampState.amber : LampState.off; ink: Theme.plastic-ink;
+        }
+        DeviceLamp {
+            x: root.narrow ? 22px + 108px + 20px + 62px : 22px + 82px; y: root.narrow ? 16px + 18px + 14px + 50px + 10px + 18px : 16px + 18px + 14px + 50px + 14px;
+            caption: @tr("ALERT"); state: root.alert-on ? LampState.red : LampState.off; ink: Theme.plastic-ink;
+        }
+        Text {
+            visible: !root.narrow;
+            x: root.bw - 22px - 200px; y: 16px + 18px + 14px + 50px + 14px; width: 200px; height: 13px;
+            text: root.title.to-uppercase();
+            color: Theme.plastic-ink; font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: 2px;
+            horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+        }
+    }
+}

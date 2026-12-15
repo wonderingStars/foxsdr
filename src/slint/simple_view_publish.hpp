@@ -31,7 +31,7 @@ struct Hooks {
     std::function<std::int32_t(std::uint64_t, FoxSpectrumInfo&, float*, std::uint32_t)> spectrum;   // read_spectrum's contract
     std::function<void()> lookAgain;                                    // the first run's FM look, started again (core/first_sound_host.hpp)
     std::function<bool()> looking;                                      // ...and whether it is running
-    std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (before lane SM1's entry lands, the Standard view's position entry)
+    std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (the setup's own country-and-town entry; the Standard view's position entry only when no window could be made)
     cascade::core::firstsound::Band band;                               // the FM band of this country
 };
 

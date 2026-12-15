@@ -1132,6 +1132,52 @@ typedef struct CascadePanelApi {
  *   zero there means that sensor does not measure humidity, not 0% RH.
  *   rows: readings log, newest first. */
 #define CASCADE_INSTRUMENT_WEATHER_CONSOLE 8u
+/* COUNTER (0.99.121): a bench frequency counter with nine digit tubes. A plugin fills a value slot ONLY for a reading it
+ * has; a slot it did not fill (zero) is drawn as dashes, never as a zero. With LOCK clear the tubes are blank.
+ *   values[0] frequency in Hz (the tubes: nine digits, ten above 1 GHz)
+ *   values[1] fit precision in Hz, one sigma, the phase fit ONLY (it does not include the radio's clock error)
+ *   values[2] scatter between readings in Hz, the standard deviation (0 until the third reading)
+ *   values[3] carrier to noise in dB   values[4] level in dBFS   values[5] drift in Hz per second (signed)
+ *   values[6] the radio-clock tolerance the user STATED, in ppm (0 = none stated; the face then says so, because
+ *             one ppm is hundreds of hertz at VHF)
+ *   values[7] gate time in seconds
+ *   text[0]   why there is no reading ("" while there is one): the words the plugin's own table says
+ *   flags LOCK while a reading is held and valid   seq advances on every new reading
+ *   rows: optional memory (the plugin's quantities table), drawn beneath the face. */
+#define CASCADE_INSTRUMENT_COUNTER 9u
+/* RADIO (0.99.121): a digital radio (DAB / DAB+). Drawn around the plugin's own IMAGE (the slideshow) when it has one.
+ *   text[0] station (the service now playing)   text[1] the dynamic label (scrolling text), at most 63 bytes
+ *   text[2] mode, "DAB" or "DAB+"   text[3] block (Band III block name, e.g. "12B")   text[4] ensemble name
+ *   values[0] bit rate in kbit/s of that service (0 = none selected)
+ *   values[1] signal-to-noise ratio in dB while locked (the face engraves 0 to 30 dB onto its bars: an engraving,
+ *             not a measurement)
+ *   values[2] 1 while the PLUGIN'S OWN SOUND is being played by the host ("has the sound"), else 0. The face never
+ *             says "muted" for it.
+ *   values[3] the received LEVEL in dBFS, measured from the raw samples before any lock (0 = not measured). It is
+ *             power, not an SNR: the face draws it as the signal meter (-70 to -10 dBFS over twenty segments, an
+ *             engraving) and prints it, searching or locked. A host older than 0.99.121 ignores it.
+ *   flags LOCK while the ensemble is locked   seq advances when the station or the text changes
+ *   rows: the ensemble's service list, beneath the face. */
+#define CASCADE_INSTRUMENT_RADIO 10u
+/* MORSE (0.99.121): a paper-tape Morse sounder. The host draws the tape's dots and dashes from text[0] itself (the
+ * International Morse table; a character not in it is drawn as its letter alone).
+ *   text[0] the last decoded text, the tail of it, at most 63 bytes ("" while the plugin hides it)
+ *   text[1] the callsign heard most recently ("" when none, or hidden)
+ *   values[0] speed in words per minute (0 = not read yet)
+ *   values[1] signal-to-noise ratio in dB, meaningful ONLY while LOCK is set
+ *   flags LOCK while a keyed signal is present (or held, as the plugin holds its last over)
+ *   seq advances on every newly decoded word or over. */
+#define CASCADE_INSTRUMENT_MORSE 11u
+/* STRIP_CHART (0.99.121): a paper strip-chart recorder, up to four pens. THE HOST KEEPS THE HISTORY: the plugin hands
+ * only the CURRENT numbers; the host samples them against its own clock into a bounded trace (one hour at most),
+ * clears it when the plugin stops or the carrier set changes, and judges a STEP (a move of 3 dB or more over five
+ * minutes) from that trace.
+ *   text[0..3]   the name of pen n (carrier n): a pen with an empty name is not drawn
+ *   values[0..3] level in dBFS of pen n (0 = no reading for it yet; the scale is uncalibrated: a step means
+ *                something, the number does not)
+ *   values[4..7] signal-to-noise ratio in dB of pen n (0 = not measured)
+ *   rows: optional memory (the plugin's own table), drawn beneath the face. */
+#define CASCADE_INSTRUMENT_STRIP_CHART 12u
 
 /* State flags. */
 #define CASCADE_INSTRUMENT_FLAG_ALERT 0x00000001u /* something is ringing */

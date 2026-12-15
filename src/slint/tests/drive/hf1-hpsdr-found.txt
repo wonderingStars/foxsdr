@@ -1,7 +1,10 @@
-#! frames=1000 size=1600x6000 bank=4 sections=4:19,20 hl2sim=127.0.0.3:41993
+#! frames=1000 size=1600x6000 bank=4 sections=4:19,20 hl2sim=127.0.0.3:41993 FOXSDR_SCAN_ON_START=1
 # hf1-hpsdr-found (lane HF1): the local-network search has found a radio (a stand-in on loopback), and the page where an address is typed says so. The radio has a line and a key there. A typed address that nothing answers is followed by "a radio was found", on the screen only: the engine's own sentence, which the log and a report carry, is the same as before. The key opens that radio's setup screen, and Open runs it with nothing typed.
 10 state running == 1
-wait 1500
+# CHANGED 2026-12-14 (0.99.121 join, lane KM1): the engine no longer searches the local network by itself at start; it searches when the Source list is opened. A real window
+# opens the list by itself 1.5 s after it starts; a bounded run does not unless FOXSDR_SCAN_ON_START=1 (the header line), which is that same request. The search then takes its
+# own window to answer, so the wait is 1.5 s + the search window + margin (it was 1.5 s when the search began at once).
+wait 4000
 state fact.net.radios contains "127.0.0.3"
 click "HPSDR protocol 1 (including Hermes-Lite 2)"
 wait 600

@@ -106,6 +106,7 @@
 #include "transmit_publish.hpp"
 #include "scope_publish.hpp"
 #include "view3d_publish.hpp"
+#include "simple_view_choice.hpp"
 #include "simple_view_publish.hpp"
 #include "mode_switch_publish.hpp"
 #include "core/window_mode.hpp"
@@ -416,6 +417,10 @@ int main(int argc, char** argv) {
     // "Your radio is not working. Fix it now?" sheet (RK1's rules: once a day, never while a radio works). Closing it means "open FoxSDR anyway"; nothing is sent. Not in a bounded (scripted) run.
     bool newSetupShown = false;
     std::unique_ptr<foxsdr::setupwin::SetupSession> rerunSetup;
+    std::unique_ptr<foxsdr::setupwin::SetupSession> placeSession;   // the place entry on its own, opened by the Simple view's "Tell FoxSDR where you are" (SV1's placeOpen)
+    // THE SAVED SIMPLE CHOICE, as the setup writes it (the join of SV1 and SW1): once the Simple view exists, through it (the face on screen and the saved entry change together); before that - the
+    // first-run setup runs BEFORE the main window and the Simple view are made - through the same one writer of the entry (simple_view_choice.hpp) over the interface half's view3d text.
+    std::function<void(bool)> simpleChoiceLive;   // set where the Simple view is made, below
     const auto setupInputs = [&] {
         foxsdr::setupwin::RunInputs ri;
         ri.api = api;
@@ -430,8 +435,16 @@ int main(int argc, char** argv) {
             const foxsdr::slintfonts::Registered faces = foxsdr::slintfonts::registerForLanguage(w.window(), inForce);
             w.global<Theme>().set_cjk_family(ss(faces.family));
         };
-        // SV1's one writer of the saved Simple / Standard choice binds here at the merge (simple_view_publish.cpp); until then only the answers file and the window choice are kept.
-        ri.saveViewChoice = {};
+        // SV1's saved Simple / Standard choice (store 2 of the chosen look, core/setup_look.hpp): told Simple (on) or Standard (off) by the one rule (windowmode::setMode); never told Classic.
+        ri.saveViewChoice = [&](cascade::core::setup::Look look) {
+            const bool simple = look == cascade::core::setup::Look::Simple;
+            if (simpleChoiceLive) { simpleChoiceLive(simple); return true; }
+            cascade::core::AppConfig half = duties.interfaceHalf();
+            const std::string text = foxsdr::simpleview::withSimpleChoice(half.view3d, simple);
+            if (text == half.view3d) { return true; }
+            half.view3d = text;
+            return duties.saveInterfaceHalf(half);
+        };
         return ri;
     };
     if (boot.frames < 0 && !bounded.bounded() && !configPath.empty()) {
@@ -1153,9 +1166,15 @@ int main(int argc, char** argv) {
         firstSound = std::make_unique<cascade::core::firstsound::FirstSoundHost>(std::move(io), cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry()));
     };
     simpleHooks.looking = [&] { return firstSound && !firstSound->finished(); };
-    // "Tell FoxSDR where you are": until lane SM1's country and town entry is joined, leave for the Standard view's Radar fold (TOOLS), where the receiver's position is entered today
-    simpleHooks.placeOpen = [&] { simpleBank->setSimple(false); bankIndex = 2; ui->set_bank_index(2); };
+    // "Tell FoxSDR where you are": the setup's own country-and-town entry, on its own (setup_win_run.hpp openPlaceEntry; non-modal, held here while it is up). Only when no window could be made does
+    // it fall back to the Standard view's Radar fold (TOOLS), where the receiver's position is entered by hand, so the key never does nothing.
+    simpleHooks.placeOpen = [&] {
+        if (placeSession && placeSession->active()) { return; }
+        placeSession = foxsdr::setupwin::openPlaceEntry(setupInputs(), [](bool) {});
+        if (!placeSession) { simpleBank->setSimple(false); bankIndex = 2; ui->set_bank_index(2); }
+    };
     simpleBank = std::make_unique<foxsdr::simpleview::SimpleViewPublisher>(*ui, publisher, kit, std::move(simpleHooks));
+    simpleChoiceLive = [&](bool simple) { simpleBank->setSimple(simple); };
     simpleBank->wire();
     if (const char* sv = std::getenv("FOXSDR_SLINT_SIMPLE"); sv != nullptr && bounded.bounded()) { simpleBank->setSimple(std::string(sv) != "0"); }   // a bounded run's self-capture (scratch profile only; never set in a release)
 
@@ -1752,8 +1771,8 @@ int main(int argc, char** argv) {
     // THE MODE CONTROL (0.99.121, lane MS1; mode_switch_publish.hpp): the key at the top left of the title bar. Simple <-> Standard is SV1's own switch (nothing restarts, no engine act, no second writer of the
     // saved choice); Legacy is the hand-over above, with its question and its sentence. A window the hand-over started from Legacy opens in the view that was chosen there (the mark's `view`).
     // THE MODE'S THREE STORES (core/window_mode_store.hpp): ONE function, windowmode::setMode, over this window's three ports. SV1's view switch is the one writer of "simpleview"; the settings
-    // word AppConfig::uiLook goes through the interface half like the other small choices above; the window-choice file is the hand-over's own writer. The merge folds this and lane SW1's
-    // setLook into one.
+    // word AppConfig::uiLook goes through the interface half like the other small choices above; the window-choice file is the hand-over's own writer. Lane SW1's setLook (the first-run
+    // setup's Look step) is folded into it: setLook is a thin call into this same function (core/setup_look.cpp), so the two callers cannot differ.
     const auto modePorts = [&] {
         cascade::core::windowmode::StorePorts p;
         p.setSimple = [&](bool simple) { simpleBank->setSimple(simple); };
