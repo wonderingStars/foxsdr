@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "dsp/demod.hpp"
 #include "source/hpsdr2_protocol.hpp"
 #include "source/hpsdr2_source.hpp"
 #include "hpsdr_discovery_decoy.hpp"
@@ -168,8 +169,9 @@ void testDdcPacket() {
     std::vector<Cx> out;
     h2::decodeDdcSamples(p, out);
     CHECK(out.size() == 2);
-    CHECK(out[0].real() == 1193046.0f / 8388608.0f && out[0].imag() == -74566.0f / 8388608.0f);   // 0x123456, 0xFEDCBA
-    CHECK(out[1].real() == -1.0f && out[1].imag() == 8388607.0f / 8388608.0f);                    // 0x800000, 0x7FFFFF
+    // HS1 (0.99.121): the FIRST 24-bit group is the IMAGINARY part, the SECOND the REAL part (piHPSDR and Thetis hand protocol 2 on exactly as protocol 1; see hpsdr1_frames.hpp)
+    CHECK(out[0].imag() == 1193046.0f / 8388608.0f && out[0].real() == -74566.0f / 8388608.0f);   // 0x123456, 0xFEDCBA
+    CHECK(out[1].imag() == -1.0f && out[1].real() == 8388607.0f / 8388608.0f);                    // 0x800000, 0x7FFFFF
     // refusals
     CHECK(h2::parseDdcPacket(b.data(), 15, p) == h2::DdcVerdict::WrongLength);
     CHECK(h2::parseDdcPacket(nullptr, 0, p) == h2::DdcVerdict::WrongLength);
@@ -204,8 +206,8 @@ void testDdcPacket() {
         h2::decodeDdcSamples(q, o);
         bool same = static_cast<int>(o.size()) == n;
         for (int i = 0; same && i < n; ++i) {
-            same = o[static_cast<std::size_t>(i)].real() == static_cast<float>(iq[static_cast<std::size_t>(2 * i)]) / 8388608.0f &&
-                   o[static_cast<std::size_t>(i)].imag() == static_cast<float>(iq[static_cast<std::size_t>(2 * i + 1)]) / 8388608.0f;
+            same = o[static_cast<std::size_t>(i)].imag() == static_cast<float>(iq[static_cast<std::size_t>(2 * i)]) / 8388608.0f &&
+                   o[static_cast<std::size_t>(i)].real() == static_cast<float>(iq[static_cast<std::size_t>(2 * i + 1)]) / 8388608.0f;
         }
         CHECK(same);
     }
@@ -213,6 +215,45 @@ void testDdcPacket() {
     CHECK(h2::buildDdcPacket(0, iq.data(), 1000).size() == 1444);  // capped at 238
     CHECK(h2::buildDdcPacket(0, iq.data(), -3).size() == 16);
 }
+// HS1 (0.99.121): protocol 2 sidebands. The evidence for protocol 2 is INDIRECT: piHPSDR new_protocol.c process_iq_data and Thetis network.c hand the first
+// 24-bit group of a DDC sample to the same chain slot as their protocol-1 readers do, with no swap and no per-protocol correction (the protocol-1 readers are the
+// ones SDR++ and Quisk read the other way round). A tone ABOVE the tuned frequency is the sine first, the cosine second on the wire. UNVERIFIED ON A REAL RADIO.
+void testDdcSidebands() {
+    const double kTwoPi = 6.283185307179586;
+    const double rate = 48000.0;
+    for (const double hz : {1000.0, -1000.0}) {
+        std::vector<Cx> iqOut;
+        double phase = 0.0;
+        for (std::uint32_t pk = 0; pk < 40; ++pk) {
+            std::vector<std::int32_t> iq(2 * 238);
+            for (int i = 0; i < 238; ++i) {
+                iq[static_cast<std::size_t>(2 * i)] = static_cast<std::int32_t>(std::lround(0.5 * std::sin(phase) * 8388607.0));
+                iq[static_cast<std::size_t>(2 * i + 1)] = static_cast<std::int32_t>(std::lround(0.5 * std::cos(phase) * 8388607.0));
+                phase += kTwoPi * hz / rate;
+            }
+            const auto bytes = h2::buildDdcPacket(pk, iq.data(), 238);
+            h2::DdcPacket p;
+            CHECK(h2::parseDdcPacket(bytes.data(), bytes.size(), p) == h2::DdcVerdict::Ok);
+            h2::decodeDdcSamples(p, iqOut);
+        }
+        std::complex<double> acc(0, 0);
+        for (std::size_t i = 1; i < iqOut.size(); ++i) { acc += std::complex<double>(iqOut[i]) * std::conj(std::complex<double>(iqOut[i - 1])); }
+        CHECK_NEAR(std::atan2(acc.imag(), acc.real()) * rate / kTwoPi, hz, 2.0);
+        for (const cascade::dsp::DemodMode mode : {cascade::dsp::DemodMode::USB, cascade::dsp::DemodMode::LSB}) {
+            cascade::dsp::Demodulator d(rate);
+            d.setMode(mode);
+            std::vector<float> audio(iqOut.size());
+            d.process(iqOut.data(), iqOut.size(), audio.data());
+            std::complex<double> g(0, 0);
+            const std::size_t from = 2048;
+            for (std::size_t i = from; i < audio.size(); ++i) { g += static_cast<double>(audio[i]) * std::polar(1.0, -kTwoPi * 1000.0 * static_cast<double>(i - from) / rate); }
+            const double heard = 2.0 * std::abs(g) / static_cast<double>(audio.size() - from);
+            const bool wanted = (mode == cascade::dsp::DemodMode::USB) == (hz > 0.0);
+            if (wanted) { CHECK(heard > 0.2); } else { CHECK(heard < 0.01); }
+        }
+    }
+}
+
 
 void testStatusBytes() {
     Bytes b(60, 0);
@@ -453,8 +494,8 @@ private:
                     const double a = amplitude.load() * 8388607.0;
                     const double ni = noise.load() * 8388607.0;
                     auto clip = [](double v) { return static_cast<std::int32_t>(std::max(-8388608.0, std::min(8388607.0, std::round(v)))); };
-                    iq[2 * i] = clip(a * std::cos(phase) + ni * gauss());
-                    iq[2 * i + 1] = clip(a * std::sin(phase) + ni * gauss());
+                    iq[2 * i] = clip(a * std::sin(phase) + ni * gauss());   // WIRE ORDER (HS1): the first group is the sine, the second the cosine
+                    iq[2 * i + 1] = clip(a * std::cos(phase) + ni * gauss());
                 }
                 const std::uint32_t seq = seq_.fetch_add(1);
                 Bytes p = h2::buildDdcPacket(seq, iq, 238);
@@ -855,6 +896,7 @@ int main() {
     std::fprintf(stderr, "testSpecificAndHighPriority\n"); testSpecificAndHighPriority();
     std::fprintf(stderr, "testFrequencyWord\n");          testFrequencyWord();
     std::fprintf(stderr, "testDdcPacket\n");              testDdcPacket();
+    std::fprintf(stderr, "testDdcSidebands\n");           testDdcSidebands();
     std::fprintf(stderr, "testStatusBytes\n");            testStatusBytes();
     std::fprintf(stderr, "testReceive\n");                testReceive();
     std::fprintf(stderr, "testStatusFlags\n");            testStatusFlags();

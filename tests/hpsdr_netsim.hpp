@@ -204,8 +204,10 @@ private:
                     if (a == 0) { f[7] = 0x46; }
                     for (int k = 0; k < 63; ++k) {
                         std::uint8_t* b = f + 8 + 8 * k;
-                        const std::int32_t I = static_cast<std::int32_t>(std::lround(0.5 * std::cos(phase) * 8388607.0));
-                        const std::int32_t Q = static_cast<std::int32_t>(std::lround(0.5 * std::sin(phase) * 8388607.0));
+                        // WIRE ORDER of a real protocol-1 radio (HS1, 0.99.121): the FIRST 24-bit group carries the sine (the imaginary part of the
+                        // standard re + j im sample: a tone ABOVE the tuned frequency) and the SECOND the cosine, as SDR++ hermes_source and Quisk read it.
+                        const std::int32_t I = static_cast<std::int32_t>(std::lround(0.5 * std::sin(phase) * 8388607.0));
+                        const std::int32_t Q = static_cast<std::int32_t>(std::lround(0.5 * std::cos(phase) * 8388607.0));
                         phase += dphi;
                         if (phase > 6.283185307179586) { phase -= 6.283185307179586; }
                         b[0] = static_cast<std::uint8_t>(I >> 16); b[1] = static_cast<std::uint8_t>(I >> 8); b[2] = static_cast<std::uint8_t>(I);

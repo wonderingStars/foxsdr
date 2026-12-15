@@ -38,6 +38,13 @@
 //     address 9: C1 = Hermes drive level (always 0 here).
 //     address 10: C4[4:0] = ADC1 input attenuator 0..31 dB, C4[5] = Hermes/Angelia attenuator enable.
 //
+// SENSE OF I AND Q (HS1, 0.99.121; UNVERIFIED ON A REAL RADIO). The document names the groups "I" then "Q" and says nothing readable here about which
+// sideband that makes of a signal above the tuned frequency. Receivers that use the usual complex sample (real part first, a signal above the centre
+// at a positive frequency) read the groups the other way round: SDR++ source_modules/hermes_source/src/hermes.cpp (bytes 0-2 -> imaginary, bytes 3-5 ->
+// real, comment "IQ swapped for some reason") and Quisk quisk.c read_rx_udp10 (xi = first group, xr = second, sample = xr + xi*I); piHPSDR also swaps
+// the SoapySDR samples (soapy_iqswap = 1, soapy_protocol.c process_rx_buffer) before the call that takes the unswapped openHPSDR groups, so its chain
+// wants the openHPSDR order and the usual one needs the swap. Reading them straight (first = real) mirrored the spectrum: LSB and USB changed places.
+//
 // WHAT THE DOCUMENT DOES NOT SAY, so is a HYPOTHESIS (UNVERIFIED on hardware): that duplex = 1 is needed for
 // the receiver frequencies to be independent of the transmitter frequency (it is set, and the transmitter
 // frequency is set to receiver 1's, so either reading gives the right result); how often the command
@@ -105,7 +112,10 @@ inline bool decodeRxFrame(const std::uint8_t* f, std::size_t n, int receivers,
     for (int k = 0; k < sets; ++k) {
         const std::uint8_t* b = f + kHeaderBytes + k * stride;
         for (int r = 0; r < receivers; ++r) {
-            perReceiver[static_cast<std::size_t>(r)].emplace_back(s24be(b + 6 * r), s24be(b + 6 * r + 3));
+            // HS1 (0.99.121): the FIRST 24-bit group is the IMAGINARY part and the SECOND the REAL part of the complex sample (re + j im, a signal
+            // ABOVE the tuned frequency at a POSITIVE frequency, as from every other source). 0.99.120 read them the other way round and a tester's
+            // openHPSDR radio had LSB and USB swapped. See the header's "SENSE OF I AND Q".
+            perReceiver[static_cast<std::size_t>(r)].emplace_back(s24be(b + 6 * r + 3), s24be(b + 6 * r));
         }
     }
     return true;
