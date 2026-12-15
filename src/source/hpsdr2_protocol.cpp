@@ -170,7 +170,10 @@ inline float s24(const std::uint8_t* p) {
 
 void decodeDdcSamples(const DdcPacket& p, std::vector<std::complex<float>>& out) {
     const std::uint8_t* s = p.data;
-    for (unsigned i = 0; i < p.samples; ++i, s += 6) { out.emplace_back(s24(s), s24(s + 3)); }
+    // HS1 (0.99.121): first group = IMAGINARY part, second = REAL part, as for protocol 1 (hpsdr1_frames.hpp, "SENSE OF I AND Q"). The evidence for
+    // protocol 2 is INDIRECT: piHPSDR new_protocol.c process_iq_data and Thetis network.c hand the groups to the same chain slots as their protocol-1
+    // readers, with no swap and no per-protocol sideband correction. UNVERIFIED ON A REAL RADIO.
+    for (unsigned i = 0; i < p.samples; ++i, s += 6) { out.emplace_back(s24(s + 3), s24(s)); }
 }
 
 std::vector<std::uint8_t> buildDdcPacket(std::uint32_t seq, const std::int32_t* iq, int count) {

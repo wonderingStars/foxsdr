@@ -23,6 +23,8 @@
 #include <thread>
 #include <vector>
 
+#include "dsp/demod.hpp"
+#include "dsp/iq_correct.hpp"
 #include "source/hpsdr1_frames.hpp"
 #include "source/hpsdr1_source.hpp"
 #include "src_test_net.hpp"
@@ -182,7 +184,9 @@ private:
                             const double im = 0.5 * std::sin(phase) + nz();
                             phase += dphi;
                             if (phase > 2 * kPi) { phase -= 2 * kPi; }
-                            const std::int32_t I = static_cast<std::int32_t>(std::lround(re * 8388607.0)), Q = static_cast<std::int32_t>(std::lround(im * 8388607.0));
+                            // WIRE ORDER of a real protocol-1 radio (HS1, 0.99.121): the FIRST 24-bit group carries the sine (the imaginary part of the
+                            // standard re + j im sample: a tone ABOVE the tuned frequency) and the SECOND the cosine, as SDR++ hermes_source and Quisk read it.
+                            const std::int32_t I = static_cast<std::int32_t>(std::lround(im * 8388607.0)), Q = static_cast<std::int32_t>(std::lround(re * 8388607.0));
                             b[0] = static_cast<std::uint8_t>(I >> 16); b[1] = static_cast<std::uint8_t>(I >> 8); b[2] = static_cast<std::uint8_t>(I);
                             b[3] = static_cast<std::uint8_t>(Q >> 16); b[4] = static_cast<std::uint8_t>(Q >> 8); b[5] = static_cast<std::uint8_t>(Q);
                             b[6] = static_cast<std::uint8_t>(rng.next());  // a microphone sample that must never reach the output
@@ -313,7 +317,8 @@ std::complex<double> refSample(const Bytes& f, int n, int k, int r) {
         if (v >= 0x800000) { v -= 0x1000000; }
         return static_cast<double>(v) / 8388608.0;
     };
-    return {s24(base), s24(base + 3)};
+    // the FIRST group is the imaginary part, the SECOND the real part (HS1: see src/source/hpsdr1_frames.hpp)
+    return {s24(base + 3), s24(base)};
 }
 
 void testDecode() {
@@ -329,10 +334,11 @@ void testDecode() {
         h1::FrameStatus st;
         CHECK(h1::decodeRxFrame(f.data(), f.size(), 1, out, st));
         CHECK(out.size() == 1 && out[0].size() == 63);
-        CHECK_NEAR(out[0][0].real(), 8388607.0 / 8388608.0, 1e-7);
-        CHECK_NEAR(out[0][0].imag(), -1.0, 1e-7);
-        CHECK_NEAR(out[0][1].real(), 1.0 / 8388608.0, 1e-9);
-        CHECK_NEAR(out[0][1].imag(), -1.0 / 8388608.0, 1e-9);
+        // first group (0x7FFFFF, then 1) is the IMAGINARY part, second group (0x800000, then -1) the REAL part
+        CHECK_NEAR(out[0][0].imag(), 8388607.0 / 8388608.0, 1e-7);
+        CHECK_NEAR(out[0][0].real(), -1.0, 1e-7);
+        CHECK_NEAR(out[0][1].imag(), 1.0 / 8388608.0, 1e-9);
+        CHECK_NEAR(out[0][1].real(), -1.0 / 8388608.0, 1e-9);
         CHECK(st.address() == 4 && st.c1 == 1 && st.c4 == 0x2A && !st.adcOverload());
     }
     // overflow bit and version only on address 0
@@ -381,6 +387,90 @@ void testDecode() {
             CHECK(!h1::decodeRxFrame(g.data(), 512, 1, out, st));
         }
         CHECK(out.empty() || out[0].empty());
+    }
+}
+
+// HS1 (0.99.121, the 0.99.120 field report "LSB and USB are swapped" on an openHPSDR radio): THE SIDEBAND TEST.
+// The frames here are built from the layout of the document (<7F7F7F><C0..C4> then I-group, Q-group, mic bytes per set) by explicit loops, with
+// the byte ORDER a real radio uses as two other receivers read it: SDR++ hermes_source (first 24-bit group -> imaginary part, second -> real
+// part, "IQ swapped for some reason") and Quisk read_rx_udp10 (xi = first group, xr = second, sample = xr + xi*I). A signal ABOVE the tuned
+// frequency is the anticlockwise phasor cos + j sin, so such a radio sends the SINE first and the COSINE second.
+// The stand-in used elsewhere in this file once wrote cos first and sin second - the very order the reader assumed - so the two agreed with each
+// other and proved nothing about a radio. This test is fixed to the radio's order, not to the reader's. UNVERIFIED ON A REAL RADIO.
+Bytes sidebandFrames(double toneHz, double rate, int nFrames) {
+    Bytes all;
+    double phase = 0.0;
+    const double dphi = 2.0 * kPi * toneHz / rate;
+    for (int fr = 0; fr < nFrames; ++fr) {
+        Bytes f(512, 0);
+        f[0] = f[1] = f[2] = 0x7F;
+        for (int k = 0; k < 63; ++k) {  // one receiver: 63 sets of <I2 I1 I0 Q2 Q1 Q0 M1 M0>
+            const std::int32_t first = static_cast<std::int32_t>(std::lround(0.5 * std::sin(phase) * 8388607.0));
+            const std::int32_t second = static_cast<std::int32_t>(std::lround(0.5 * std::cos(phase) * 8388607.0));
+            std::uint8_t* b = &f[static_cast<std::size_t>(8 + 8 * k)];
+            b[0] = static_cast<std::uint8_t>(first >> 16); b[1] = static_cast<std::uint8_t>(first >> 8); b[2] = static_cast<std::uint8_t>(first);
+            b[3] = static_cast<std::uint8_t>(second >> 16); b[4] = static_cast<std::uint8_t>(second >> 8); b[5] = static_cast<std::uint8_t>(second);
+            phase += dphi;
+        }
+        all.insert(all.end(), f.begin(), f.end());
+    }
+    return all;
+}
+
+double goertzelAmp(const std::vector<float>& x, std::size_t from, double hz, double rate) {
+    std::complex<double> acc(0, 0);
+    const std::size_t n = x.size() - from;
+    for (std::size_t i = 0; i < n; ++i) { acc += static_cast<double>(x[from + i]) * std::polar(1.0, -2.0 * kPi * hz * static_cast<double>(i) / rate); }
+    return 2.0 * std::abs(acc) / static_cast<double>(n);
+}
+
+void testSidebands() {
+    const double rate = 48000.0;
+    for (const double hz : {1000.0, -1000.0}) {
+        const Bytes wire = sidebandFrames(hz, rate, 120);
+        std::vector<std::complex<float>> iq;
+        for (std::size_t o = 0; o + 512 <= wire.size(); o += 512) {
+            std::vector<std::vector<std::complex<float>>> out;
+            h1::FrameStatus st;
+            CHECK(h1::decodeRxFrame(&wire[o], 512, 1, out, st));
+            iq.insert(iq.end(), out[0].begin(), out[0].end());
+        }
+        CHECK(iq.size() == 120u * 63u);
+        // (a) the tone is at +1 kHz (-1 kHz) in the samples the source hands on, with the same rule as the other tone checks
+        std::complex<double> acc(0, 0);
+        for (std::size_t i = 1; i < iq.size(); ++i) { acc += std::complex<double>(iq[i]) * std::conj(std::complex<double>(iq[i - 1])); }
+        CHECK_NEAR(std::atan2(acc.imag(), acc.real()) * rate / (2.0 * kPi), hz, 2.0);
+        // (b), (c) heard in the right sideband and not in the other, through the real demodulator at the 48 kHz channel rate
+        for (const cascade::dsp::DemodMode mode : {cascade::dsp::DemodMode::USB, cascade::dsp::DemodMode::LSB}) {
+            cascade::dsp::Demodulator d(rate);
+            d.setMode(mode);
+            std::vector<float> audio(iq.size());
+            d.process(iq.data(), iq.size(), audio.data());
+            const double heard = goertzelAmp(audio, 2048, 1000.0, rate);
+            const bool wanted = (mode == cascade::dsp::DemodMode::USB) == (hz > 0.0);
+            if (wanted) { CHECK(heard > 0.2); } else { CHECK(heard < 0.01); }
+        }
+    }
+    // The user's own work-around, FoxSDR's "Swap I and Q (any source)" (the I/Q correction bit 4, dsp/iq_correct.hpp), keeps its meaning after the fix: OFF the
+    // tone above the centre stays above, ON it is mirrored. (A user who ticked it to cure this very fault must untick it after updating.)
+    {
+        const Bytes wire = sidebandFrames(1000.0, rate, 120);
+        std::vector<std::complex<float>> iq;
+        for (std::size_t o = 0; o + 512 <= wire.size(); o += 512) {
+            std::vector<std::vector<std::complex<float>>> out;
+            h1::FrameStatus st;
+            CHECK(h1::decodeRxFrame(&wire[o], 512, 1, out, st));
+            iq.insert(iq.end(), out[0].begin(), out[0].end());
+        }
+        for (const bool swapOn : {false, true}) {
+            cascade::dsp::IqCorrector c(rate);
+            c.setSwap(swapOn);
+            std::vector<std::complex<float>> y = iq;
+            c.process(y.data(), y.size());
+            std::complex<double> acc(0, 0);
+            for (std::size_t i = y.size() / 2; i < y.size(); ++i) { acc += std::complex<double>(y[i]) * std::conj(std::complex<double>(y[i - 1])); }  // after the crossfade
+            CHECK_NEAR(std::atan2(acc.imag(), acc.real()) * rate / (2.0 * kPi), swapOn ? -1000.0 : 1000.0, 2.0);
+        }
     }
 }
 
@@ -602,6 +692,7 @@ int main() {
     testDocumentTables();
     testCommandFrames();
     testDecode();
+    testSidebands();
     testFuzz();
     testOpenAndStream("generic", 192000, true);
     testOpenAndStream("generic", 48000, true);
