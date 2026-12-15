@@ -78,6 +78,12 @@ export component SpectrumSpecimen inherits Window {
     in-out property <float> wheel-x: -2;
     in-out property <int> wheel-notches;
     in-out property <bool> wheel-shift;
+    in-out property <[AxisTick]> freq-ticks: [
+        { pos: 0.0, label: "144.6" }, { pos: 0.1, label: "144.8" }, { pos: 0.2, label: "145.0" },
+        { pos: 0.3, label: "145.2" }, { pos: 0.4, label: "145.4" }, { pos: 0.5, label: "145.6" },
+        { pos: 0.6, label: "145.8" }, { pos: 0.7, label: "146.0" }, { pos: 0.8, label: "146.2" },
+        { pos: 0.9, label: "146.4" },
+    ];
     in-out property <float> vfo-pos: 0.456122;   // the tuned band's place: a test moves it as the host does after a click that tunes
     out property <int> zone: view.pointer-zone;
     out property <string> tip: view.active-tooltip;
@@ -104,12 +110,7 @@ export component SpectrumSpecimen inherits Window {
             { pos: 0.0, label: "0" }, { pos: 0.2, label: "-20" }, { pos: 0.4, label: "-40" },
             { pos: 0.6, label: "-60" }, { pos: 0.8, label: "-80" }, { pos: 1.0, label: "-100" },
         ];
-        freq-ticks: [
-            { pos: 0.0, label: "144.6" }, { pos: 0.1, label: "144.8" }, { pos: 0.2, label: "145.0" },
-            { pos: 0.3, label: "145.2" }, { pos: 0.4, label: "145.4" }, { pos: 0.5, label: "145.6" },
-            { pos: 0.6, label: "145.8" }, { pos: 0.7, label: "146.0" }, { pos: 0.8, label: "146.2" },
-            { pos: 0.9, label: "146.4" },
-        ];
+        freq-ticks: root.freq-ticks;
         ribbon-size: root.ribbon-size;
         bands: root.bands;
         bookmarks: [

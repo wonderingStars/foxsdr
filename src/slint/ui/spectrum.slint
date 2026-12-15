@@ -409,9 +409,11 @@ export component SpectrumView inherits Rectangle {
         color: Theme.axis-fg;
     }
 
-    // the frequency axis: centred under each tick in the axis band, kept inside the well
+    // the frequency axis: centred under each tick in the axis band, kept inside the well - and left of the unit where the unit stands at the right (0.99.122: a tick at the end of the
+    // axis had its label drawn over "MHz")
+    unit-measure := Text { x: 0px; y: 0px; visible: false; text: root.axis-unit; font-family: Theme.font-ui; font-size: Theme.font-cap; accessible-role: none; }
     for t in root.freq-ticks : Text {
-        x: Math.clamp(root.gutter-w + root.snap(root.plot-w * t.pos) - self.width / 2, 2px, root.width - self.width - 2px);
+        x: Math.clamp(root.gutter-w + root.snap(root.plot-w * t.pos) - self.width / 2, 2px, root.width - self.width - (root.axis-unit != "" && !root.compact ? unit-measure.preferred-width + 8px : 2px));
         y: root.height - root.axis-h + 3px;
         height: 14px;
         text: t.label;
