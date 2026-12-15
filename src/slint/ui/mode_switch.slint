@@ -7,8 +7,8 @@
 // reads the face in front from the view switch every tick - so a hand-over that did not happen leaves the key showing the face that really is in front.
 //
 // KEYBOARD AND SCREEN READER: the key is the library's Key (Tab reaches it, Space or Enter opens it, it names itself with the face in front); the list takes the focus when it opens, each row is
-// a button that Tab reaches and Space or Enter presses, announced by its name and its line, the one in front as checked; Escape closes the list and gives the focus back to nobody in particular
-// (the host's own focus rules). A narrow window keeps the key to the icon and the name (it elides before it pushes anything out of the title bar).
+// a button that Tab reaches and Space or Enter presses, announced by its name and its line, the one in front as checked; Escape (or a row chosen) closes the list and gives the focus back to the key, as any list that closes does
+// (0.99.121, the main session's ruling on lane INT3's finding: before, the focus was nobody's and it took two Tabs to get back onto the key). A narrow window keeps the key to the icon and the name (it elides before it pushes anything out of the title bar).
 import { Theme } from "theme.slint";
 import { Key } from "keys.slint";
 
@@ -32,6 +32,9 @@ export component ModeSwitchKey inherits Rectangle {
     preferred-width: key.preferred-width;
     max-width: root.roomy ? 150px : key.preferred-width;
     height: key.height;
+    // THE LIST CLOSED: the focus goes back to this key. The list is an `if` that is gone when it closes, and with it the focus scope that held the focus, so without this nothing has it.
+    property <bool> list-open: ModeSwitch.open;
+    changed list-open => { if (!root.list-open) { key.focus(); } }
     key := Key {
         x: 0px;
         y: 0px;

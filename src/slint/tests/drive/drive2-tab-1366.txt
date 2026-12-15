@@ -4,24 +4,22 @@
 10 state running == 1
 # CHANGED 2026-12-14 (main session's ruling): the mode key (lane MS1: Simple / Standard / Legacy, top left of every window) sits first on screen, so it is the FIRST stop of the Tab ring and
 # the search box is the second. Every later stop is where it was. The key is also worked from the keyboard here: Enter opens its list, Escape closes it, Space opens it, Escape closes it.
-# (Escape closes the list and gives the focus to nobody in particular - ui/mode_switch.slint says so - and it takes TWO Tabs to get back onto the mode key; the first one lands
-# on a stop that names nothing. Seen in this run, 2026-12-14; reported to the main session as a finding about lane MS1, not changed here.)
+# CHANGED 2026-12-15 (main session's ruling on lane INT3's finding): Escape, and a row chosen, give the focus BACK TO THE MODE KEY (as any list that closes does), so Enter or Space
+# on the very next press opens the list again and one Tab goes on to the search box. Before, the focus was nobody's after Escape and it took two Tabs to get back onto the key.
 +2 key tab
 state focus.place == "key:Standard"
 +2 key enter
 +8 state mode.state contains "open=1"
 +2 key escape
 +8 state mode.state contains "open=0"
-+2 key tab
-+2 key tab
-state focus.place == "key:Standard"
++2 key enter
++8 state mode.state contains "open=1"
++2 key escape
++8 state mode.state contains "open=0"
 +2 key space
 +8 state mode.state contains "open=1"
 +2 key escape
 +8 state mode.state contains "open=0"
-+2 key tab
-+2 key tab
-state focus.place == "key:Standard"
 +2 key tab
 state focus.place == search
 +2 key tab
