@@ -56,6 +56,7 @@ function Invoke-Git {
 function Invoke-Exe {
     param($File, $Arguments, $Env, $WorkDir, $TimeoutSec, $InputFile, $Label, $HeartbeatSec, [switch]$NoLog)
     [void]$script:ExeCalls.Add(($File + ' ' + ($Arguments -join ' ')))
+    if ($null -ne $script:ExeHook) { $hooked = & $script:ExeHook $File $Arguments; if ($null -ne $hooked) { return $hooked } }
     if ($Arguments -contains 'rev-parse') { return @{ ExitCode = 0; StdOut = "0123456789abcdef0123456789abcdef01234567`n"; Output = ''; TimedOut = $false } }
     return @{ ExitCode = 1; StdOut = ''; Output = 'unexpected process'; TimedOut = $false }
 }
@@ -119,6 +120,7 @@ function Initialize-Case([string]$CaseRoot, [string]$NotesText) {
     $script:CiRunLookups = 0; $script:CiJobLookups = 0; $script:CiRunMode = 'ok'
     $script:Done = ''; $script:DoneOutputs = $null
     $script:RequireGate = $false; $script:NoCiWait = $false
+    $script:ExeHook = $null
     return $script:RC
 }
 function New-WindowsCase { return (Initialize-Case $caseRoot (New-NotesText $titleWindows (New-Blocks @($installer) @('TBD')))) }
@@ -127,6 +129,7 @@ function Try-Step([scriptblock]$Body) { try { $null = & $Body; return '' } catch
 function Add-GateRecord { $script:Force = $false; $e = Try-Step { Step-GateHash }; if ($e) { throw ('could not record: ' + $e) } }
 
 $AllowDirty = $false
+$script:ExeHook = $null
 $Force = $false
 $CiRunId = ''
 $CiTimeoutMinutes = 1
@@ -311,6 +314,67 @@ $tests['msix-refuses-changed-binary'] = {
     return ''
 }
 
+
+# ---- msix: the package carries the new window (0.99.121) ------------------------------------------------------------------
+# The Store package holds foxsdr-slint.exe + slint_cpp.dll beside cascade.exe, and build-msix.ps1 REFUSES a package without them (it defaults
+# -SlintDir to a folder a release run never has). So the msix step must pass -SlintDir <BuildDir>\src\slint\Release and must check that both
+# files inside the package are the built ones. The fake process runner stands in for build-msix.ps1: it writes a package (a zip) the step then reads.
+function Initialize-MsixCase([string]$SlintBytesInPackage) {
+    $rc = New-WindowsCase
+    $script:StoreIdentityName = 'fake.Identity'; $script:StoreIdentityPublisher = 'CN=Fake'; $script:StorePublisherDisplayName = 'fake'
+    Put-Bytes (Join-Path $rc.MsixIn 'cascade.exe') 'cascade bytes'
+    Put-Bytes (Join-Path $rc.MsixIn 'SoapySDR.dll') 'soapy bytes'
+    Put-Bytes (Join-Path $rc.MsixIn 'softgl\opengl32.dll') 'opengl bytes'
+    Put-Bytes (Join-Path $rc.MsixIn 'softgl\libgallium_wgl.dll') 'gallium bytes'
+    $slintExe = Join-Path $script:BuildDir 'src\slint\Release\foxsdr-slint.exe'
+    $slintDll = Join-Path $script:BuildDir 'src\slint\Release\slint_cpp.dll'
+    $info = @{ exeSha256 = (Get-Sha256 (Join-Path $rc.MsixIn 'cascade.exe')); dllSha256 = (Get-Sha256 (Join-Path $rc.MsixIn 'SoapySDR.dll'))
+               softglOpengl32Sha256 = (Get-Sha256 (Join-Path $rc.MsixIn 'softgl\opengl32.dll')); softglGalliumSha256 = (Get-Sha256 (Join-Path $rc.MsixIn 'softgl\libgallium_wgl.dll'))
+               slintExeSha256 = (Get-Sha256 $slintExe); slintDllSha256 = (Get-Sha256 $slintDll) }
+    New-Item -ItemType Directory -Path $rc.ReleaseDir -Force | Out-Null
+    Write-JsonFile $rc.StatePath @{ version = $rc.Version; head = $rc.Head; steps = @{ build = @{ done = 'x'; head = $rc.Head; outputs = @{}; info = $info } } }
+    $script:SlintInPackage = $SlintBytesInPackage
+    $script:ExeHook = {
+        param($File, $Arguments)
+        if (-not ($Arguments -contains '-SlintDir')) { return @{ ExitCode = 1; StdOut = ''; Output = 'build-msix: foxsdr-slint.exe not found (no -SlintDir)'; TimedOut = $false } }
+        $out = Join-Path $script:RC.Repo ('installer\msix\Output\' + $script:RC.MsixName)
+        New-Item -ItemType Directory -Path ([IO.Path]::GetDirectoryName($out)) -Force | Out-Null
+        if (Test-Path -LiteralPath $out) { Remove-Item -LiteralPath $out }
+        Add-Type -AssemblyName System.IO.Compression
+        $zip = [IO.Compression.ZipFile]::Open($out, 'Create')
+        try {
+            $add = { param($name, $text) $e = $zip.CreateEntry($name); $sw = New-Object IO.StreamWriter($e.Open(), (New-Object Text.UTF8Encoding($false))); $sw.Write($text); $sw.Dispose() }
+            & $add 'AppxManifest.xml' ('<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"><Identity Name="' + $script:StoreIdentityName + '" Publisher="' + $script:StoreIdentityPublisher + '" Version="' + (Get-MsixVersion $script:RC.Version) + '"/></Package>')
+            & $add 'cascade.exe' 'cascade bytes'
+            & $add 'softgl/opengl32.dll' 'opengl bytes'
+            & $add 'softgl/libgallium_wgl.dll' 'gallium bytes'
+            & $add 'foxsdr-slint.exe' $script:SlintInPackage
+            & $add 'slint_cpp.dll' ('bytes of ' + 'src\slint\Release\slint_cpp.dll')
+        } finally { $zip.Dispose() }
+        return @{ ExitCode = 0; StdOut = ''; Output = 'ok'; TimedOut = $false }
+    }
+    return $rc
+}
+$tests['msix-passes-slintdir'] = {
+    $null = Initialize-MsixCase ('bytes of ' + 'src\slint\Release\foxsdr-slint.exe')
+    $e = Try-Step { Step-Msix }
+    if ($e) { return ('the msix step stopped: ' + $e) }
+    $call = @($script:ExeCalls | Where-Object { $_ -like '*build-msix.ps1*' })
+    if ($call.Count -ne 1) { return ('expected one build-msix.ps1 call, saw ' + $call.Count) }
+    $want = '-SlintDir ' + (Join-Path $script:BuildDir 'src\slint\Release')
+    if ($call[0] -notlike ('*' + $want + '*')) { return ('build-msix.ps1 was not given ' + $want + ': ' + $call[0]) }
+    if ($script:Done -ne 'msix') { return 'the step did not record itself done' }
+    return ''
+}
+$tests['msix-refuses-wrong-slint-in-package'] = {
+    $null = Initialize-MsixCase 'some other foxsdr-slint.exe'
+    $e = Try-Step { Step-Msix }
+    if ($e -notlike 'RELEASE-FAIL:*') { return ('a package holding a foxsdr-slint.exe that is not the built one was accepted: ' + $e) }
+    if (-not (Has-Message 'FAIL*foxsdr-slint.exe*')) { return 'the FAIL line does not name foxsdr-slint.exe' }
+    if ($script:Done -eq 'msix') { return 'the step recorded itself done over a wrong file' }
+    return ''
+}
+
 # ---- ci: -NoCiWait ----------------------------------------------------------------------------------------------------
 $tests['ci-nowait-real'] = {
     $rc = New-WindowsCase
@@ -416,6 +480,7 @@ foreach ($name in $names) {
     $script:Messages = New-Object Collections.ArrayList
     $script:ExeCalls = New-Object Collections.ArrayList
     $script:Done = ''; $script:DoneOutputs = $null
+    $script:ExeHook = $null
     $script:CiRunLookups = 0; $script:CiJobLookups = 0
     $problem = ''
     try { $problem = [string](@(& $tests[$name]) | Select-Object -Last 1) } catch { $problem = 'the case itself threw: ' + $_.Exception.Message }

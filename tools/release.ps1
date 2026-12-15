@@ -1016,7 +1016,7 @@ function Step-Msix {
     }
     $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $msixArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', (Join-Path $RC.Repo 'installer\msix\build-msix.ps1'),
-        '-BuildDir', $RC.MsixIn, '-VcCrtDir', $VcCrtDir,
+        '-BuildDir', $RC.MsixIn, '-SlintDir', (Join-Path $RC.BuildDir 'src\slint\Release'), '-VcCrtDir', $VcCrtDir,
         '-IdentityName', $script:StoreIdentityName, '-IdentityPublisher', $script:StoreIdentityPublisher,
         '-PublisherDisplayName', $script:StorePublisherDisplayName, '-Force')
     $r = Invoke-Planned -What 'build-msix' -File $psExe -Arguments $msixArgs -TimeoutSec 900 -WorkDir $RC.Repo
@@ -1048,6 +1048,12 @@ function Step-Msix {
         $inner = Get-ZipEntrySha256 $zip 'cascade.exe'
         $builtSha = (Get-StepInfo 'build')['exeSha256']
         Assert-Check ($inner -eq $builtSha) 'cascade.exe inside the package' $inner ('the built exe is ' + $builtSha)
+        # 0.99.121: the package carries the new window too (installer\msix\README.md section 14): both files inside are the built ones.
+        foreach ($pair in @(@('foxsdr-slint.exe', 'slintExeSha256'), @('slint_cpp.dll', 'slintDllSha256'))) {
+            $wantSlint = (Get-StepInfo 'build')[$pair[1]]
+            $innerSlint = Get-ZipEntrySha256 $zip $pair[0]
+            Assert-Check ($innerSlint -eq $wantSlint) ($pair[0] + ' inside the package') $innerSlint ('the built one is ' + $wantSlint)
+        }
         foreach ($pair in @(@('opengl32.dll', 'softglOpengl32Sha256'), @('libgallium_wgl.dll', 'softglGalliumSha256'))) {
             $want = (Get-StepInfo 'build')[$pair[1]]
             $innerSoft = Get-ZipEntrySha256 $zip ('softgl/' + $pair[0])
