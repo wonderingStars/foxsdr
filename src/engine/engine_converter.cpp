@@ -233,14 +233,14 @@ double Engine::converterRadioCentreHz() {
 }
 
 std::string Engine::converterTuneNote(double requestAirHz, bool refused, double answeredAirHz,
-                                         bool isPluginPreset) {
+                                         bool isPluginPreset, double userShiftHz) {
     const cc::ConverterSetting conv = rx().pipeline_.converter();
     if (!cc::converterActive(conv)) { return {}; }
     double rLo = 0.0;
     double rHi = 0.0;
     const bool hasRange = rx().device_ != nullptr && rx().device_->frequencyRangeHz(rLo, rHi);
     const std::string name = converterName(conv);
-    const std::string air = cc::converterHzText(requestAirHz);
+    const std::string air = cc::converterHzText(requestAirHz + userShiftHz);   // (KM2: the dial's figure)
     const double radioHz = cc::radioFromAir(conv, requestAirHz);
 
     std::string msg;
@@ -266,7 +266,7 @@ std::string Engine::converterTuneNote(double requestAirHz, bool refused, double 
         cascade::core::formatUtf8(
             msg, tr("This radio cannot tune to %s through the %s (%s at the radio) - it answered %s."),
             air.c_str(), name.c_str(), cc::converterHzText(radioHz).c_str(),
-            cc::converterHzText(answeredAirHz).c_str());
+            cc::converterHzText(answeredAirHz + userShiftHz).c_str());
     }
     // WHAT IS REACHABLE, in air terms: the radio's range seen through the
     // converter (or the converter's own limit when the radio publishes none).
@@ -276,11 +276,11 @@ std::string Engine::converterTuneNote(double requestAirHz, bool refused, double 
         std::string range;
         if (std::isinf(aHi)) {
             cascade::core::formatUtf8(range, tr("Through the converter this radio reaches %s and up."),
-                                      cc::converterHzText(aLo).c_str());
+                                      cc::converterHzText(aLo + userShiftHz).c_str());
         } else {
             cascade::core::formatUtf8(range, tr("Through the converter this radio reaches %s to %s."),
-                                      cc::converterHzText(aLo).c_str(),
-                                      cc::converterHzText(aHi).c_str());
+                                      cc::converterHzText(aLo + userShiftHz).c_str(),
+                                      cc::converterHzText(aHi + userShiftHz).c_str());
         }
         appendSentence(msg, range);
     }
@@ -352,9 +352,9 @@ void Engine::changeConverter(const cc::ConverterSetting& s) {
             converterHeldAir_ = ConverterHeldAir{key, airHz, radioNowHz};
             rx().tuneMismatchNote_ =
                 cc::converterActive(eff)
-                    ? converterTuneNote(airHz, /*refused=*/true, 0.0, /*isPluginPreset=*/false)
+                    ? converterTuneNote(airHz, /*refused=*/true, 0.0, /*isPluginPreset=*/false, rx().pipeline_.vfoOffsetHz())
                     : cascade::gui::tuneRefusedMessage(airHz, hasRange, rLo, rHi,
-                                                       /*isPluginPreset=*/false);
+                                                       /*isPluginPreset=*/false, rx().pipeline_.vfoOffsetHz());
             // Where it fell, never the frequency (PRIVACY.md).
             cascade::core::diagLogf("source: converter change: the %s cannot follow the air "
                                     "frequency (%s); it stays where it was",

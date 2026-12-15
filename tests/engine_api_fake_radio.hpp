@@ -79,6 +79,11 @@ inline std::atomic<bool>& fakeRadioRefuses() {
     static std::atomic<bool> n{false};
     return n;
 }
+// KM2: a driver that takes a tune and lands somewhere else (a B200 asked for 7 MHz landed at 30.8 MHz): the centre it lands on, in Hz; 0 = it lands where it was asked.
+inline std::atomic<double>& fakeRadioLandsAt() {
+    static std::atomic<double> n{0.0};
+    return n;
+}
 // CF3: how long the fake driver takes over a gain write (a slow driver other than the SDRplay one).
 inline std::atomic<int>& fakeRadioGainDelayMs() {
     static std::atomic<int> n{0};
@@ -181,6 +186,10 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(delay));
         }
         if (fakeRadioRefuses().load()) { return false; }
+        if (const double lands = fakeRadioLandsAt().load(); lands > 0.0) {
+            centre_ = lands;
+            return true;
+        }
         centre_ = hz;
         return true;
     }

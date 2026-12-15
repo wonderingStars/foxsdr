@@ -445,6 +445,53 @@ void testNoBroadcastWithoutASavedRadio() {
     }
 }
 
+// N7 (lane KM2, 0.99.121, row 120 for the NEW window): the window's own search for radios, 1.5 s after it starts, is not the person looking
+void testTheWindowsOwnScanIsNotThePersonLooking() {
+    std::printf("N7: the window's own scan at start lists the radios but sends no search; the person's scan still does\n");
+    NetSim sim;
+    CHECK(sim.start());
+    const FoxCommand own = cascade::core::cmd::makeScanOnStart();   // what the Slint window sends by itself (the same op as the Source list opening, marked)
+    {
+        // no radio of this kind saved: the window's own scan sends nothing, however often it is sent
+        Rig r(scratch("n7a"), true, targets({&sim}));
+        const std::uint64_t counted = hp::networkDatagramsSent();
+        CHECK(r.send(own) == FOXAPI_OK);
+        r.passPastASearch();
+        CHECK(sim.discoveries() == 0 && hp::networkDatagramsSent() == counted && r.netRowCount() == 0);
+        // and a person's request, in the same run, still looks (the Source list opening of the Classic window sends the unmarked form)
+        CHECK(r.send(testing::cmd(FOXAPP_OP_SCAN_DEVICES_ON_OPEN, 0.0, 0)) == FOXAPI_OK);
+        CHECK(r.until([&] { return sim.discoveries() == 1; }));
+        CHECK(r.collected());
+        CHECK(r.netRowCount() == 1);
+        // the key "Look for radios again" and the Refresh key (FOXAPI_OP_SCAN_DEVICES) still look
+        CHECK(r.scan() == FOXAPI_OK);
+        CHECK(r.until([&] { return sim.discoveries() == 2; }));
+        CHECK(r.collected());
+    }
+    {
+        // a saved openHPSDR radio: the engine looks at start by itself (row 120's own condition); the window's scan adds nothing and takes nothing away
+        Rig r(scratch("n7b"), true, targets({&sim}), true);
+        const int seen = sim.discoveries();
+        CHECK(r.until([&] { return sim.discoveries() == seen + 1; }));
+        CHECK(r.collected());
+        CHECK(r.send(own) == FOXAPI_OK);
+        r.passPastASearch();
+        CHECK(sim.discoveries() == seen + 2 || sim.discoveries() == seen + 1);   // a saved radio may be looked for again; never more than one datagram for it
+    }
+    {
+        // the off switch wins over everything, the window's scan and the person's alike
+        const fs::path dir = scratch("n7c");
+        { Rig r(dir, true, targets({&sim})); CHECK(r.setSwitch(false) == FOXAPI_OK); }
+        const int seen = sim.discoveries();
+        const std::uint64_t counted = hp::networkDatagramsSent();
+        Rig r(dir, true, targets({&sim}), true);
+        CHECK(r.send(own) == FOXAPI_OK);
+        CHECK(r.send(testing::cmd(FOXAPP_OP_SCAN_DEVICES_ON_OPEN, 0.0, 0)) == FOXAPI_OK);
+        r.passPastASearch();
+        CHECK(sim.discoveries() == seen && hp::networkDatagramsSent() == counted);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -460,5 +507,6 @@ int main() {
     testTypedAddressIsTheSameRow();
     testSetupScreenIdCarriesTheRate();
     testNoBroadcastWithoutASavedRadio();
+    testTheWindowsOwnScanIsNotThePersonLooking();
     return check::finish("test_engine_api_net_radios");
 }

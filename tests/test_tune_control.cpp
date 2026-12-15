@@ -1998,5 +1998,45 @@ int main() {
         CHECK(!fileTuneMissed(true, 99.9e6, 0.0, 0.0));                 // a preset with no frequency asks for nothing
     }
 
+    // LANE KM2 (0.99.121): THE FIGURES ARE THE DIAL'S. The radio is told the centre; the person typed the dial, which is the centre plus the program's tuning offset
+    // (7.100 MHz typed with the offset at 0.300 MHz is 6.800 MHz at the radio). On the owner's RTL-SDR the refusal read "cannot tune to 6.800 MHz" for a typed 7.1, 20 of 20.
+    {
+        using cascade::gui::tuneGapMessage;
+        using cascade::gui::tuneMismatchMessage;
+        using cascade::gui::tuneRefusedMessage;
+        constexpr double kOff = 0.3e6;
+        // refused, below the range: the request, the range's two ends and the nearest edge are all the dial's; the judgment is still the centre's
+        const std::string r = tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, false, kOff);
+        CHECK(r == "This radio cannot tune to 7.100 MHz - it stayed where it was. Its range is 24.300 MHz to 1.766 GHz. The nearest it can tune is 24.300 MHz.");
+        CHECK(r.find("6.800") == std::string::npos);
+        // judged on the centre: a dial of 7.1 whose centre IS inside is no refusal, and a dial inside the range whose centre falls out of it IS one
+        CHECK(tuneRefusedMessage(100.0e6, true, 24.0e6, 1766.0e6, false, kOff).empty());
+        CHECK(tuneRefusedMessage(23.9e6, true, 24.0e6, 1766.0e6, false, kOff).find("cannot tune to 24.200 MHz") != std::string::npos);   // a dial of 24.2 is above the range's 24.0 but its centre 23.9 is not
+        // above the range: the top edge, shifted
+        const std::string up = tuneRefusedMessage(1800.0e6, true, 24.0e6, 1766.0e6, false, kOff);
+        CHECK(up.find("cannot tune to 1.800 GHz") != std::string::npos);
+        CHECK(up.find("The nearest it can tune is 1.766 GHz.") != std::string::npos);
+        // a negative offset (the VFO below the centre) shifts the other way
+        CHECK(tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, false, -kOff).find("cannot tune to 6.500 MHz - it stayed where it was. Its range is 23.700 MHz to ") != std::string::npos);
+        // no offset: the sentence is exactly what it was
+        CHECK(tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, false) == tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, false, 0.0));
+        CHECK(tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, false).find("cannot tune to 6.800 MHz") != std::string::npos);
+        // the plugin preset sentence still follows
+        CHECK(tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, true, kOff).find("The nearest it can tune is 24.300 MHz. This preset needs") != std::string::npos);
+
+        // answered somewhere else: both figures and the range are the dial's; the tolerance is judged on the centre
+        const std::string m = tuneMismatchMessage(6.8e6, 30.0e6, true, 24.0e6, 1766.0e6, false, kOff);
+        CHECK(m == "This radio cannot tune to 7.100 MHz - it answered 30.300 MHz. Its range is 24.300 MHz to 1.766 GHz.");
+        CHECK(tuneMismatchMessage(100.0e6, 100.0001e6, true, 24.0e6, 1766.0e6, false, kOff).empty());   // within tolerance: silent whatever the offset
+        CHECK(tuneMismatchMessage(6.8e6, 30.0e6, false, 0.0, 0.0, false, kOff) == "This radio cannot tune to 7.100 MHz - it answered 30.300 MHz.");
+        CHECK(tuneMismatchMessage(6.8e6, 30.0e6, true, 24.0e6, 1766.0e6, false).find("cannot tune to 6.800 MHz - it answered 30.000 MHz") != std::string::npos);   // no offset: as before
+
+        // a gap in the range (the E4000's 1.09 GHz request, 0.3 MHz offset)
+        const std::string g = tuneGapMessage(1090.0e6, true, 975.0e6, 1300.0e6, false, kOff);
+        CHECK(g == "This radio cannot tune to 1.090 GHz - it stayed where it was. Its tuner has a gap from 975.300 MHz to 1.300 GHz. The nearest it can tune is 975.300 MHz.");
+        CHECK(tuneGapMessage(1000.0e6, true, 975.0e6, 1300.0e6, false, kOff).find("cannot tune to 1.000 GHz") != std::string::npos);
+        CHECK(tuneGapMessage(975.0e6, true, 975.0e6, 1300.0e6, false, kOff).empty());   // an edge is tunable
+    }
+
     return testSummary("test_tune_control");
 }

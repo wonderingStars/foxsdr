@@ -434,6 +434,60 @@ inline std::string withUsbB200Type(const std::string& args, const std::vector<Us
     return args;
 }
 
+// ---------------------------------------------------------------------------
+// A SAVED B200 THAT UHD SAYS IT CANNOT FIND: BUSY OR NOT PLUGGED IN? (lane KM2, 0.99.121; fault ledger row 12 and the real-B200 check of 14 December)
+// ---------------------------------------------------------------------------
+//
+// UHD answers both cases with the same exception ("LookupError: KeyError: No devices found for -----> Device Address: ..."): a second copy of FoxSDR
+// streaming from the board, and a board that is not plugged in. Both reached the person as one sentence filed "vendor", 20 of 20 starts each, where an
+// RTL-SDR is told apart (the first is "in use by another program" with its retries and its hand-off, the second "not plugged in" with the wait for its arrival).
+// The USB listing the program already takes tells them apart AFTER UHD's call has returned (never beside UHD's own search: libusb issue 1793): a B200-family
+// device with the saved serial on the bus is a board UHD could not open - the busy case - and no such device on the bus is the absent case.
+enum class UhdNoDevicesVerdict {
+    NotApplicable,   // not a UHD "No devices found" for a row this rule is about (another driver or error, a network radio, a type that is not b200): nothing is said
+    OnTheBus,        // a B200-family device with the row's serial is on the bus: UHD found no device to open, and the board is there - held by another program
+    NotOnTheBus,     // the row is positively a USB B200 and the answered listing holds no B200-family device with its serial: not plugged in
+    Unknown,         // the listing did not answer, or holds a B200 whose serial could not be read, or the row has no type: no claim either way
+};
+
+// UHD's own words for "nothing found", wherever they sit in the error text (the open wraps them as "open failed: LookupError: KeyError: No devices found ...").
+inline bool uhdErrorSaysNoDevices(const std::string& error) {
+    std::string e;
+    e.reserve(error.size());
+    for (char c : error) { e.push_back((c >= 'A' && c <= 'Z') ? static_cast<char>(c - 'A' + 'a') : c); }
+    return e.find("no devices found") != std::string::npos;
+}
+
+// `args` is the saved row as the open was given it; `listingAnswered` is false when the bus listing timed out or threw (a listing that answered with nothing
+// is true and an empty `present`). Only a row with a serial and no network or PCIe key is judged: UHD finds a network USRP with no USB device at all, so the
+// bus says nothing about it. A row that is positively a USB B200 (type=b200, the shape the program writes) can be NotOnTheBus; a row with no type can only be
+// OnTheBus (its serial IS a B200 here), never absent (it may name a radio on the network).
+inline UhdNoDevicesVerdict uhdNoDevicesVerdict(const std::string& args, const std::string& error, bool listingAnswered, const std::vector<UsbVidPidSerial>& present) {
+    if (!uhdErrorSaysNoDevices(error)) { return UhdNoDevicesVerdict::NotApplicable; }
+    if (detail::driverOf(args) != "uhd") { return UhdNoDevicesVerdict::NotApplicable; }
+    for (const char* netKey : {"addr", "second_addr", "mgmt_addr", "resource"}) {
+        bool hasKey = false;
+        detail::argOf(args, netKey, &hasKey);
+        if (hasKey) { return UhdNoDevicesVerdict::NotApplicable; }
+    }
+    bool hasType = false;
+    const std::string type = detail::argOf(args, "type", &hasType);
+    if (hasType && type != "b200") { return UhdNoDevicesVerdict::NotApplicable; }
+    bool hasSerial = false;
+    const std::string serial = detail::rawArgOf(args, "serial", &hasSerial);
+    if (!hasSerial || serial.empty()) { return UhdNoDevicesVerdict::NotApplicable; }
+    if (!listingAnswered) { return UhdNoDevicesVerdict::Unknown; }
+    bool unreadableSerialOnBus = false;
+    for (const UsbVidPidSerial& d : present) {
+        if (!isB200FamilyUsbId(d.vid, d.pid)) { continue; }
+        // The same reading of "no serial" as withUsbB200Type: a bus-generated instance id names no radio. It MAY be this one, so it blocks an "absent" claim.
+        if (d.serial.empty() || d.serial.find('&') != std::string::npos) { unreadableSerialOnBus = true; continue; }
+        if (d.serial == serial) { return UhdNoDevicesVerdict::OnTheBus; }
+    }
+    if (unreadableSerialOnBus || !hasType) { return UhdNoDevicesVerdict::Unknown; }
+    return UhdNoDevicesVerdict::NotOnTheBus;
+}
+
 // Which SoapySDR drivers this scan should not ask, because nothing of theirs
 // can be here. Today at most {"uhd"}, which is left out unless ANY of:
 //

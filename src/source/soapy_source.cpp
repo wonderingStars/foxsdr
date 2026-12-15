@@ -237,10 +237,12 @@ std::vector<cascade::gui::UsbVidPidSerial> listB200FamilyUsb() {
     return out;
 }
 
-// What Device::make is given for `args` (already through reducedMakeArgs): `args` itself unless the row is a typeless uhd row whose serial is a B200 on the bus now.
-std::string makeArgsWithUsbType(const std::string& args) {
+// THE B200-FAMILY USB LISTING, bounded: on a thread of its own, waited for at most the lookup wait. False when it did not answer in time or threw (`devices` is then
+// empty and means nothing); true when it answered, with the devices it listed (possibly none). Read-only; nothing is opened. Used by the typeless row's open (before
+// Device::make) and by the failed open's look at the bus (after it, KM2).
+bool readB200UsbListing(std::vector<cascade::gui::UsbVidPidSerial>& devices) {
+    devices.clear();
     try {
-        if (!cascade::gui::isTypelessUhdRowWithSerial(args)) { return args; }
         SoapySource::UsbSerialLister lister;
         std::chrono::milliseconds wait;
         {
@@ -253,26 +255,40 @@ std::string makeArgsWithUsbType(const std::string& args) {
             std::mutex m;
             std::condition_variable cv;
             bool done = false;
+            bool ok = false;
             std::vector<cascade::gui::UsbVidPidSerial> devices;
         };
         const auto answer = std::make_shared<Answer>();
         // Owned by the thread (shared_ptr and a copy of the function), so a listing that answers after the open gave up touches nothing of ours.
         std::thread([answer, lister]() noexcept {
-            std::vector<cascade::gui::UsbVidPidSerial> devices;
-            try { devices = lister(); } catch (...) { devices.clear(); }
+            std::vector<cascade::gui::UsbVidPidSerial> found;
+            bool ok = true;
+            try { found = lister(); } catch (...) { found.clear(); ok = false; }
             {
                 std::lock_guard<std::mutex> lk(answer->m);
-                answer->devices = std::move(devices);
+                answer->devices = std::move(found);
+                answer->ok = ok;
                 answer->done = true;
             }
             answer->cv.notify_all();
         }).detach();
+        std::unique_lock<std::mutex> lk(answer->m);
+        if (!answer->cv.wait_for(lk, wait, [&answer] { return answer->done; })) { return false; }
+        if (!answer->ok) { return false; }
+        devices = answer->devices;
+        return true;
+    } catch (...) {
+        devices.clear();
+        return false;
+    }
+}
+
+// What Device::make is given for `args` (already through reducedMakeArgs): `args` itself unless the row is a typeless uhd row whose serial is a B200 on the bus now.
+std::string makeArgsWithUsbType(const std::string& args) {
+    try {
+        if (!cascade::gui::isTypelessUhdRowWithSerial(args)) { return args; }
         std::vector<cascade::gui::UsbVidPidSerial> devices;
-        {
-            std::unique_lock<std::mutex> lk(answer->m);
-            if (!answer->cv.wait_for(lk, wait, [&answer] { return answer->done; })) { return args; }
-            devices = answer->devices;
-        }
+        if (!readB200UsbListing(devices)) { return args; }
         const std::string typed = cascade::gui::withUsbB200Type(args, devices);
         if (typed != args) {
             // No serial, no address: the line says only what was decided.
@@ -282,6 +298,36 @@ std::string makeArgsWithUsbType(const std::string& args) {
     } catch (...) {
         return args;
     }
+}
+
+// A SAVED B200 THAT UHD "CANNOT FIND": THE SENTENCE THAT SAYS WHICH (lane KM2, 0.99.121; core/device_scan_plan.hpp uhdNoDevicesVerdict has the rule and the reason).
+//
+// Taken AFTER Device::make has thrown, never beside it: UHD's own search and open list the USB bus through libusb, and a second listing in the same process while they
+// run is libusb issue 1793 (the B200 start-up crash, fixed in libusb 1.0.30). This listing is the program's own read-only walk (SetupAPI / sysfs), bounded by the same
+// wait as the typeless row's, and only taken for the one shape the rule judges (UHD's "No devices found" for a saved row with a serial, no network key and type b200 or
+// none), so every other failure costs no listing.
+//   - a B200-family device with the saved serial IS on the bus: UHD found nothing to open on a board that is there, which is what another program holding it looks like
+//     (a driver or firmware state can look the same: UHD's own words follow the sentence, so the person still reads them). It is the usb layer's "in use by another
+//     program" sentence, the one the RTL-SDR gets, so the engine files it busy, waits it out in its tries and offers the hand-off;
+//   - no such device on the bus (the listing answered): "no USRP B200 with serial <n> is connected", in the form the other native drivers use (airspy, hackrf, rx888...),
+//     which the engine files absent and waits for the board to be plugged in;
+//   - the listing did not answer, or no claim can be made (a B200 whose serial cannot be read, a row with no type that may be a network radio): nothing is added, and the
+//     failure is worded and filed exactly as before.
+std::string uhdNoDevicesSentence(const std::string& args, const std::string& error) {
+    try {
+        using cascade::gui::UhdNoDevicesVerdict;
+        if (cascade::gui::uhdNoDevicesVerdict(args, error, /*listingAnswered=*/true, {}) == UhdNoDevicesVerdict::NotApplicable) { return {}; }
+        std::vector<cascade::gui::UsbVidPidSerial> devices;
+        const bool answered = readB200UsbListing(devices);
+        switch (cascade::gui::uhdNoDevicesVerdict(args, error, answered, devices)) {
+            case UhdNoDevicesVerdict::OnTheBus: return usb::kInUseError;
+            case UhdNoDevicesVerdict::NotOnTheBus: return "no USRP B200 with serial " + cascade::gui::detail::rawArgOf(args, "serial") + " is connected";
+            case UhdNoDevicesVerdict::NotApplicable:
+            case UhdNoDevicesVerdict::Unknown: break;
+        }
+    } catch (...) {
+    }
+    return {};
 }
 
 // "2000000 S/s" - the rate as the user reads it on the counter, for the
@@ -1581,7 +1627,11 @@ bool SoapySource::open(const std::string& args) {
             return false;
         case Open::Result::Threw:
         default:
-            setError(o.threw + " (args: " + args + ")");
+            {
+                // (KM2) the sentence that tells a held board from one that is not there goes FIRST, so the engine's classifier and the person read it before UHD's words.
+                const std::string which = uhdNoDevicesSentence(args, o.threw);
+                setError((which.empty() ? std::string() : which + ". ") + o.threw + " (args: " + args + ")");
+            }
             teardownLocked();
             return false;
     }

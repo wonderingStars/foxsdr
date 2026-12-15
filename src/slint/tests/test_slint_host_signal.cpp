@@ -1347,7 +1347,9 @@ int main() {
         CHECK(c.valid && c.q.c.op == FOXAPI_OP_SCAN_DEVICES && c.q.c.op == 0x0301u);
         CHECK(c.q.c.ival[0] == 1);   // the Refresh key is the one scan that asks a crashed driver again (cmd::makeUserRefresh)
         c = opScanOnOpen();
-        CHECK(c.valid && c.q.c.op == FOXAPP_OP_SCAN_DEVICES_ON_OPEN);
+        CHECK(c.valid && c.q.c.op == FOXAPP_OP_SCAN_DEVICES_ON_OPEN && c.q.c.ival[0] == 0);   // a person's Source list opening
+        c = opScanAtStart();
+        CHECK(c.valid && c.q.c.op == FOXAPP_OP_SCAN_DEVICES_ON_OPEN && c.q.c.ival[0] == 1);   // KM2: the window's own search is marked, so the engine does not send the network search for it
         // the window's own first search (map-focus.md section 2): once, 1.5 s after the first publish, and not in a bounded run unless it opted in
         CHECK(!scanOnStartDue(false, false, false, 0) && !scanOnStartDue(false, false, false, 1499));   // not at once: a saved radio gets its start first
         CHECK(scanOnStartDue(false, false, false, 1500) && scanOnStartDue(false, false, false, 60000));

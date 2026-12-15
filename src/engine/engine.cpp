@@ -8834,17 +8834,21 @@ void Engine::noteTuneRefused(double requestHz, bool isPluginPreset) {
     // converter on, the sentence is the converter's, in air terms; without
     // one, air and radio are the same number and the plain sentence speaks.
     const cascade::core::ConverterSetting conv = rx().pipeline_.converter();
+    // THE FIGURES THE SENTENCE PRINTS ARE THE DIAL'S (lane KM2, 0.99.121): requestHz is the radio's centre (air terms with a converter), and the person typed the dial, which is the
+    // centre plus the tuning offset. 7.1 MHz typed with the program's 0.300 MHz offset is 6.800 MHz at the radio, and the sentence used to say 6.800 (20 of 20 on a real RTL-SDR).
+    // Only what is PRINTED is shifted; what is judged (the range, the gap, the tolerance) is still the centre's.
+    const double userShiftHz = rx().pipeline_.vfoOffsetHz();
     // A GAP IN THE RANGE (the E4000's, drivers finding 3 of the 0.99.118 review) is a fact about the radio like an out-of-range request, said the same way.
     double gapLoHz = 0.0;
     double gapHiHz = 0.0;
     const bool hasGap = rx().device_ != nullptr && rx().device_->frequencyGapHz(gapLoHz, gapHiHz);
     std::string note =
         cascade::core::converterActive(conv)
-            ? converterTuneNote(requestHz, /*refused=*/true, 0.0, isPluginPreset)
+            ? converterTuneNote(requestHz, /*refused=*/true, 0.0, isPluginPreset, userShiftHz)
             : cascade::gui::tuneRefusedMessage(requestHz, hasRange, rangeLoHz, rangeHiHz,
-                                               isPluginPreset);
+                                               isPluginPreset, userShiftHz);
     if (note.empty() && !cascade::core::converterActive(conv)) {
-        note = cascade::gui::tuneGapMessage(requestHz, hasGap, gapLoHz, gapHiHz, isPluginPreset);
+        note = cascade::gui::tuneGapMessage(requestHz, hasGap, gapLoHz, gapHiHz, isPluginPreset, userShiftHz);
     }
     if (note.empty()) { return; }
     rx().tuneMismatchNote_ = note;
@@ -8886,11 +8890,13 @@ void Engine::noteTuneMismatch(double requestHz, double answeredHz, bool isPlugin
     // Both figures are AIR frequencies; with a converter on the sentence says
     // so in the converter's terms (see noteTuneRefused).
     const cascade::core::ConverterSetting conv = rx().pipeline_.converter();
+    // The figures printed are the DIAL's, not the radio's centre (see noteTuneRefused, lane KM2).
+    const double userShiftHz = rx().pipeline_.vfoOffsetHz();
     rx().tuneMismatchNote_ =
         cascade::core::converterActive(conv)
-            ? converterTuneNote(requestHz, /*refused=*/false, answeredHz, isPluginPreset)
+            ? converterTuneNote(requestHz, /*refused=*/false, answeredHz, isPluginPreset, userShiftHz)
             : cascade::gui::tuneMismatchMessage(requestHz, answeredHz, hasRange, rangeLoHz,
-                                                rangeHiHz, isPluginPreset);
+                                                rangeHiHz, isPluginPreset, userShiftHz);
     if (rx().tuneMismatchNote_.empty()) { return; }
     // ONCE PER DISTINCT REQUEST. A repeated identical command (a user pressing
     // the same preset twice, or the scanner dwelling on a frequency the radio
@@ -10285,7 +10291,9 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // The Source list opening: the lazy first SoapySDR scan, or the
             // whole scan a partial one left owed.
             scanNative();
-            startNetworkRadioSearch(/*userAsked=*/true);   // lane F2
+            // KM2 (row 120, the Slint window): ival[0] = 1 is the window's OWN search at start (cmd::makeScanOnStart), not the person looking: it lists the radios, but the
+            // network broadcast goes out only where a radio of that kind is saved or open. Every other sender (ival[0] = 0) is a person opening the Source list.
+            startNetworkRadioSearch(/*userAsked=*/c.ival[0] != 1);   // lane F2
             if (!soapyScanned_ || (soapyScanPartial_ && !soapyScanGated())) { scanSoapy(); }
             return res;
         case FOXAPP_OP_SCAN_NATIVE_ONLY:
@@ -12362,6 +12370,9 @@ void Engine::exitCauseFinish(const cascade::core::ExitVerdict& v) {
 // the window keeps its view state (docs/engine-stage3.md). `cfg` is the
 // start-up state (core::startupState), not the file as saved.
 void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
+    // THE SAVED FREQUENCY THE RADIO REFUSED AT START-UP (lane KM2, 0.99.121): said below, once the saved tuning offset is applied, because the sentence names the DIAL (the
+    // centre plus that offset), which is what the person typed.
+    std::optional<double> savedTuneRefusedCentreHz;
     // ONE BUDGET FOR EVERY SAVED NETWORK RADIO this restore opens (openDeviceSync reads it), over from here until the function is left.
     struct RestoreBudget {
         Engine& e;
@@ -12882,7 +12893,7 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
             journalOpenOk(kind, args, cascade::core::radioreport::Trigger::StartupRestore, cfg.sampleRateHz, restoreOpenMs);
             journalSettingsAtOpen(kind, args);
             // The same sentence a typed frequency gets: what was asked, and the range (nothing for a refusal inside it, which is a busy driver).
-            if (!savedFrequencyTaken && cfg.centerHz > 0.0) { noteTuneRefused(cfg.centerHz, /*isPluginPreset=*/false); }
+            if (!savedFrequencyTaken && cfg.centerHz > 0.0) { savedTuneRefusedCentreHz = cfg.centerHz; }   // (KM2: said once the offset is applied, further down)
         } else {
             // THE SAVED RADIO WOULD NOT OPEN, counted anonymously (0.99.64,
             // core/health_events.hpp): the driver kind and a reason class,
@@ -13023,6 +13034,7 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
     off = (lim > 0.0) ? std::clamp(off, -lim, lim) : 0.0;
     rx().pipeline_.setVfoOffsetHz(off);
     rx().vfoOffsetKhz_ = static_cast<float>(off / 1000.0);
+    if (savedTuneRefusedCentreHz.has_value()) { noteTuneRefused(*savedTuneRefusedCentreHz, /*isPluginPreset=*/false); }
     // The context a report describes the session by is rendered NOW, with the config applied (the window used to render it
     // at the top of run(); from here the engine is the one writer).
     diagContextHave_ = false;

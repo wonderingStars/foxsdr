@@ -56,7 +56,7 @@
 #define FOXAPP_OP_SET_DISPLAY_MIN        0x8301u /* num[0]: dB; dbMax kept, dbMin yields to the minimum span */
 #define FOXAPP_OP_SET_DISPLAY_MAX        0x8302u /* num[0]: dB; dbMin kept, dbMax yields to the minimum span */
 // Source and device.
-#define FOXAPP_OP_SCAN_DEVICES_ON_OPEN   0x8401u /* the Source list opening: native always, SoapySDR if never (wholly) scanned */
+#define FOXAPP_OP_SCAN_DEVICES_ON_OPEN   0x8401u /* the Source list opening: native always, SoapySDR if never (wholly) scanned; ival[0] = 1: the window's own search at start, which is not a person's request for the network search (cmd::makeScanOnStart) */
 #define FOXAPP_OP_SET_NETWORK_USRP_SCAN  0x8402u /* ival[0]: 0/1 "Look for network USRPs"; on rescans SoapySDR */
 #define FOXAPP_OP_SET_GAIN_NO_READBACK   0x8403u /* text: stage; num[0]: dB. The radar scope's GAIN knob (no readback) */
 #define FOXAPP_OP_SET_CONVERTER          0x8404u /* ival[0]: 0 off 1 up 2 down; ival[1]: inverted; num[0]: LO Hz */
@@ -817,6 +817,16 @@ inline FoxCommand make(std::uint32_t op) {
 // "Check again", "Look for radios", the add-radio rescan - sends it with ival[0] = 0 and never spends a try (review of fb3b2a89, 5.2).
 inline FoxCommand makeUserRefresh() {
     FoxCommand c = make(FOXAPI_OP_SCAN_DEVICES);
+    c.ival[0] = 1;
+    return c;
+}
+
+// THE WINDOW'S OWN SEARCH AT START (KM2, row 120 for the Slint window): FOXAPP_OP_SCAN_DEVICES_ON_OPEN with ival[0] = 1. The new window has no "list opened" event, so it sends
+// this op by itself about 1.5 s after every real start. That is NOT a person asking for the network search: the engine lists the radios as usual but sends the openHPSDR
+// broadcast only when a radio of that kind is saved or open (the rule of the engine's own start-up and wake-up search). A person's scan - the same op with ival[0] = 0 (the Classic
+// window's Source list opening, the engine tests, every older sender), the Refresh key, "Look for radios again", the set-up's radio check - still searches.
+inline FoxCommand makeScanOnStart() {
+    FoxCommand c = make(FOXAPP_OP_SCAN_DEVICES_ON_OPEN);
     c.ival[0] = 1;
     return c;
 }

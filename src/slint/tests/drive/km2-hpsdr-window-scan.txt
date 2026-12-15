@@ -1,0 +1,8 @@
+#! frames=700 size=1600x900 bank=0 sections=0:1 hl2sim=127.0.0.3:41997 FOXSDR_SCAN_ON_START=1 hl2log=discoveries~0
+# km2-hpsdr-window-scan (lane KM2, 0.99.121, row 120 for the new window): the window's OWN search for radios, which it sends by itself 1.5 s after a real start (here opted in with
+# FOXSDR_SCAN_ON_START=1, as a bounded run must), lists the radios but does NOT send the openHPSDR search broadcast: no radio of that kind is saved or open, and nobody asked. The stand-in
+# radio (hl2sim, found only by that search) must have been sent NOTHING when the window has closed (hl2log=discoveries~0: "discoveries 0" in its log). Before the change the same
+# start sent one search ("discoveries 1"). km2-hpsdr-refresh-key proves the person's key still searches.
+10 state running == 1
+wait 4500
+state running == 1

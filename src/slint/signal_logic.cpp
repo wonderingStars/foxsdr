@@ -1599,6 +1599,7 @@ Command opDeviceSelected(TableReader& t, const SourceModel& m, int index) {
 }
 Command opRefresh() { return make(cmd::makeUserRefresh()); }   // the user's own Refresh: the only scan that asks a crashed driver again
 Command opScanOnOpen() { return make(cmd::make(FOXAPP_OP_SCAN_DEVICES_ON_OPEN)); }
+Command opScanAtStart() { return make(cmd::makeScanOnStart()); }   // KM2: not a person's request for the network search
 bool scanOnStartDue(bool alreadyAsked, bool bounded, bool optedIn, std::int64_t msSinceStart) {
     return !alreadyAsked && (!bounded || optedIn) && msSinceStart >= 1500;
 }

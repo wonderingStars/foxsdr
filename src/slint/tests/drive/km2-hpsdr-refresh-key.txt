@@ -1,0 +1,8 @@
+#! frames=700 size=1600x900 bank=0 sections=0:1 hl2sim=127.0.0.3:41998 FOXSDR_SCAN_ON_START=1 hl2log=discoveries~1
+# km2-hpsdr-refresh-key (lane KM2, 0.99.121, row 120 for the new window): the counterpart of km2-hpsdr-window-scan. The window's own search at start sends nothing to the stand-in radio, and
+# the person's Refresh key on the Source section does search: the radio is found (fact.net.radios) and the stand-in's log holds exactly one search ("discoveries 1").
+10 state running == 1
+wait 3000
+click "Refresh"
+wait 4000
+state fact.net.radios contains "127.0.0.3"
