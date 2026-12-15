@@ -23,7 +23,6 @@ namespace foxsdr::simpleview {
 namespace {
 
 slint::SharedString ss(const std::string& s, std::source_location loc = std::source_location::current()) { return foxsdr::slintsafe::shared(s, loc); }
-template <class T> std::shared_ptr<slint::Model<T>> model(std::vector<T> v) { return std::make_shared<slint::VectorModel<T>>(std::move(v)); }
 
 static_assert(kDemodWfm == FOXAPI_DEMOD_WFM, "the logic's WFM number is the engine's");
 
@@ -93,6 +92,10 @@ void SimpleViewPublisher::wire() {
     resume_ = !memory_.started.empty();
     auto& g = ui_.global<::SimpleView>();
     g.set_active(session_.simple());
+    g.set_rail(railRows_.model());
+    g.set_everything(moreRows_.model());
+    g.set_stations(chipRows_.model());
+    g.set_sel_facts(factRows_.model());
     g.on_show_all([this] { setSimple(false); });
     g.on_pick([this](slint::SharedString id) { pick(std::string(id)); });
     g.on_search([this](slint::SharedString typed) { typed_ = std::string(typed); sigs_.erase("more"); });
@@ -120,9 +123,9 @@ void SimpleViewPublisher::wire() {
         if (hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, 1))); }
     });
     g.on_station_picked([this](int i) {
-        const std::vector<Station> listed = stations_.listed();
-        if (i < 0 || i >= static_cast<int>(listed.size()) || !hooks_.act) { return; }
-        hooks_.act(actsForStation(radioIn(state_), stations_.band(), listed[static_cast<std::size_t>(i)].hz));
+        // the station the KEY shows, not the i-th of a list that may have grown since it was drawn
+        if (i < 0 || i >= static_cast<int>(chipStations_.size()) || !hooks_.act) { return; }
+        hooks_.act(actsForStation(radioIn(state_), stations_.band(), chipStations_[static_cast<std::size_t>(i)].hz));
     });
     g.on_quieter([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), -1)); } });
     g.on_louder([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), 1)); } });
@@ -223,7 +226,7 @@ void SimpleViewPublisher::publishMore() {
         x.running = r.running;
         rows.push_back(x);
     }
-    ui_.global<::SimpleView>().set_everything(model(std::move(rows)));
+    moreRows_.set(rows);
 }
 
 void SimpleViewPublisher::publishRail(const std::vector<RailItem>& rail) {
@@ -240,7 +243,7 @@ void SimpleViewPublisher::publishRail(const std::vector<RailItem>& rail) {
         x.running = r.running;
         rows.push_back(x);
     }
-    ui_.global<::SimpleView>().set_rail(model(std::move(rows)));
+    railRows_.set(rows);
 }
 
 void SimpleViewPublisher::feedStations(const FoxReceiverState& state) {
@@ -305,7 +308,8 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         c.on = static_cast<int>(i) == on;
         chips.push_back(c);
     }
-    g.set_stations(model(std::move(chips)));
+    chipRows_.set(chips);
+    chipStations_ = listed;
     g.set_stations_note(ss(looking ? cascade::i18n::tr("Looking for stations...") : cascade::i18n::tr("No stations found so far. Press Play, then choose Look for stations again.")));
     g.set_looking(looking);
 }
@@ -362,7 +366,7 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
         add(cascade::i18n::tr("Speed"), chosen->speed);
         add(cascade::i18n::tr("Distance"), chosen->distance);
         add(cascade::i18n::tr("Direction"), chosen->direction);
-        g.set_sel_facts(model(std::move(facts)));
+        factRows_.set(facts);
     }
     g.set_hint_text(ss(chosen != nullptr ? std::string() : std::string(cascade::i18n::tr("Choose an aircraft in the list to see its details."))));
 }

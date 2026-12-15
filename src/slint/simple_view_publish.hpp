@@ -20,6 +20,7 @@
 #include "main.h"
 #include "plugin_kit.hpp"
 #include "simple_view_logic.hpp"
+#include "simple_view_rows.hpp"
 
 namespace foxsdr::simpleview {
 
@@ -78,6 +79,12 @@ private:
     FoxReceiverState state_{};
     std::vector<RailItem> rail_;     // every activity
     std::vector<RailItem> shown_;    // the column as it is drawn (shortRailOf)
+    // every list on screen keeps one model and is updated in place, so that a press is not lost when something else changes (simple_view_rows.hpp)
+    SteadyRows<::SimpleRailRow> railRows_;
+    SteadyRows<::SimpleRailRow> moreRows_;
+    SteadyRows<::SimpleChip> chipRows_;
+    SteadyRows<::SimpleFact> factRows_;
+    std::vector<Station> chipStations_;   // the stations the keys on screen stand for, in their order
     Memory memory_;
     std::string memorySaved_;
     std::string typed_;              // the search box of "More"
