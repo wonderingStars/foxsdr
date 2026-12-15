@@ -146,6 +146,9 @@ public:
     int faceIndex(const std::string& file, foxsdr::slintkit::Section s);
     int faceOpen(const std::string& file, foxsdr::slintkit::Section s, bool nearestFirst);
     void faceRelease(bool leaving);
+    // How the Aircraft face's map opens (lane SV2, 0.99.122): with a saved position around it, without one around what has been heard, never closer than a few degrees; once per opening
+    // (faceRelease forgets). The owner's 0.99.121 screen opened on the whole world.
+    void faceFrameMap(const std::string& file, bool haveHome, double latDeg, double lonDeg);
     std::string faceSelectedId(const std::string& file);
     cascade::core::access::UnitSystem faceUnits(const std::string& file);   // the units the plugin's map page is set to (Automatic when it has none yet)
     // One key of a fitted plugin's plate (the keys its own page draws, a row-only command left out), pressed from anywhere: what pressing it on the plugin's page does.
@@ -342,6 +345,7 @@ private:
     std::set<std::string> faceOpened_;
     std::map<std::string, foxsdr::slintkit::Section> faceSection_;
     FaceSort faceSort_;
+    std::string faceFramed_;                              // the plugin whose map this opening has already framed
     std::shared_ptr<slint::VectorModel<PageTab>> pagesModel_;
     std::string pagesSig_;
     std::map<std::string, PictureBuffer> pictures_;

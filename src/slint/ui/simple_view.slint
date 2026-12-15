@@ -1,24 +1,30 @@
-// FoxSDR Slint front end - THE SIMPLE VIEW (0.99.121, lane SV1; owner, 11 Dec 2026: "a super simple ui for real beginners").
+// FoxSDR Slint front end - THE SIMPLE VIEW (0.99.121, lane SV1; owner, 11 Dec 2026: "a super simple ui for real beginners"; rebuilt for a FULL SET of plugins in 0.99.122, lane SV2,
+// after the owner pulled 0.99.121: with every plugin installed the buttons ran past their column and the list was unreadable).
 //
-// ANOTHER FACE ON THE SAME ENGINE AND THE SAME PLUGINS. It hides controls and never results: the Radio face has one play key, the frequency, the signal, the stations the FM look found and the
-// volume; the Aircraft face draws the ADS-B plugin's own map and list with two zoom keys; every other plugin's face draws the plugin's own page - its map, picture, numbers or text - at full size
-// with one start / stop key. Each face is a PageBody drawn `bare` (pages.slint) over the page the kit already keeps for that plugin, so the results are exactly the ones Standard draws.
+// ANOTHER FACE ON THE SAME ENGINE AND THE SAME PLUGINS. It hides controls and never results: the Radio face has one play key, the frequency and a box to type one, the signal, a live spectrum
+// of the tuned part of the band, the stations the FM look found and the volume; the Aircraft face draws the ADS-B plugin's own map and list with two zoom keys; every other plugin's face draws
+// the plugin's own page - its map, picture, numbers or text - at full size with one start / stop key. Each face is a PageBody drawn `bare` (pages.slint) over the page the kit already keeps for
+// that plugin, so the results are exactly the ones Standard draws. The column holds the radio, a SHORT LIST of what the person uses and "More", which opens everything with a search box.
 // "Show all controls" leaves to the Standard view at once; nothing is restarted and nothing is lost.
 //
 // The host (simple_view_publish.cpp, the rules in simple_view_logic.cpp) fills SimpleView; every key is a callback it turns into what the same key of the Standard view does. Sizes: no text under
-// 11 px, every key 44 px tall (the touch size), from 1024 x 700 up. Keys are the library's own Key, so each is reachable by Tab, has its focus ring and tells a screen reader its name.
+// 11 px, every key 44 px tall (the touch size), from 1024 x 700 up. NO TEXT IS EVER CUT BY A BOX: every text wraps or elides, and a key that elides says its whole name in its tooltip.
 import { Theme } from "theme.slint";
 import { Key } from "keys.slint";
 import { PageTab, PageBody } from "pages.slint";
+import { SpectrumView, DbTick, AxisTick } from "spectrum.slint";
+import { ScrollThumb } from "table.slint";
+import { TipTimer } from "tooltip.slint";
 
-export struct SimpleRailRow { id: string, label: string, selected: bool, running: bool }
+export struct SimpleRailRow { id: string, label: string, selected: bool, running: bool, full: string }
 export struct SimpleChip { label: string, on: bool, accessible: string }
 export struct SimpleFact { name: string, value: string }
 
-// What the host publishes and the keys it answers. `face`: 0 Radio, 1 Aircraft, 2 any other plugin, 3 the "tell FoxSDR where you are" card, 4 a plugin with nothing to show yet.
+// What the host publishes and the keys it answers. `face`: 0 Radio, 1 Aircraft, 2 any other plugin, 4 a plugin with nothing to show, 5 "More" (everything installed).
 export global SimpleView {
     in-out property <bool> active;
-    in property <[SimpleRailRow]> rail;
+    in property <[SimpleRailRow]> rail;              // the column: the radio, the short list, "More"
+    in property <[SimpleRailRow]> everything;        // the "More" face: every activity the search box lets through
     in property <int> face: 0;
     in property <string> title;
     in property <int> page-index: -1;                 // the face's page in MainWindow.pages, -1 until the kit has opened it
@@ -26,8 +32,10 @@ export global SimpleView {
     in property <bool> playing;
     in property <string> radio-line;                  // "Playing", "Stopped"
     in property <string> radio-note;                  // "" none; a plugin holds the sound, the radio is not ready: one sentence from the host
+    in property <string> sound-stop-label;            // "" none; "Stop ACARS and resume sound": the one key beside the note (never a box over the page)
     in property <string> freq-value;
     in property <string> freq-unit;
+    in property <string> freq-note;                   // "" none; what was typed is not a frequency
     in property <int> signal-bars;
     in property <int> signal-bar-count: 8;
     in property <string> signal-label;
@@ -49,13 +57,16 @@ export global SimpleView {
     in property <string> sel-type;
     in property <[SimpleFact]> sel-facts;
     in property <string> hint-text;                   // under the aircraft list: "Click an aircraft..."
-    // the card that asks where the receiver is
-    in property <string> place-title;
-    in property <string> place-body;
+    // the strip that asks where the receiver is (the Aircraft face only, and only with no saved position)
+    in property <string> place-body;                  // "" no strip
     in property <string> place-key;
+    // the Radio face's spectrum strip reports the size it really has, so the host paints for it
+    in-out property <length> plot-w: 700px;
+    in-out property <length> plot-h: 120px;
     // the keys
     callback show-all();
     callback pick(string);
+    callback search(string);
     callback play-toggled();
     callback previous-station();
     callback next-station();
@@ -63,6 +74,8 @@ export global SimpleView {
     callback louder();
     callback station-picked(int);
     callback look-again();
+    callback tune-typed(string);
+    callback sound-stop();
     callback face-toggled();
     callback zoom(int);
     callback place-open();
@@ -95,26 +108,241 @@ component SimpleBars inherits Rectangle {
     }
 }
 
+// ONE ACTIVITY'S KEY: a name of up to three lines, then an ellipsis; the whole name in the tooltip and for a screen reader. Its width is what it is GIVEN, never what its name asks for.
+component SimpleActivityKey inherits Rectangle {
+    in property <string> label;
+    in property <string> full;
+    in property <bool> on;
+    in property <bool> running;
+    callback clicked();
+    callback focused();                                // the keyboard came to it: the column scrolls it into view
+    height: 56px;
+    min-width: 0px;
+    preferred-width: 0px;
+    border-radius: Theme.radius;
+    border-width: Theme.hairline;
+    border-color: root.on ? Theme.accent : Theme.key-line;
+    background: root.on ? (area.has-hover ? Theme.accent-hover : Theme.accent) : area.has-hover ? Theme.menu-hot : Theme.key-bg;
+    forward-focus: fs;
+    accessible-role: button;
+    accessible-label: root.running ? @tr("{}, running", root.label) : root.label;
+    accessible-description: root.full;
+    accessible-action-default => { root.clicked(); }
+    name := Text {
+        x: 10px;
+        y: 2px;
+        width: max(0px, root.width - 20px - (root.running ? 8px : 0px));
+        height: root.height - 4px;
+        text: root.label;
+        color: root.on ? Theme.accent-ink : Theme.key-fg;
+        font-family: Theme.font-ui;
+        font-size: 13px;
+        font-weight: Theme.weight-medium;
+        wrap: word-wrap;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    // it runs: a dot at the right edge (the words "running" are in the accessible name)
+    if root.running : Rectangle {
+        x: root.width - 14px;
+        y: (root.height - 8px) / 2;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.on ? Theme.accent-ink : Theme.lamp-green;
+    }
+    if fs.has-focus : Rectangle {
+        x: -2px;
+        y: -2px;
+        width: root.width + 4px;
+        height: root.height + 4px;
+        border-width: 2px;
+        border-color: Theme.focus;
+        border-radius: Theme.radius + 2px;
+    }
+    fs := FocusScope {
+        x: 0px;
+        width: 0px;
+        key-pressed(event) => {
+            if (event.text == Key.Space || event.text == Key.Return) { root.clicked(); return accept; }
+            return reject;
+        }
+        changed has-focus => { if (self.has-focus) { root.focused(); } }
+    }
+    area := TouchArea {
+        mouse-cursor: MouseCursor.pointer;
+        clicked => { root.clicked(); }
+    }
+    TipTimer { x: 0px; y: 0px; hovered: area.has-hover; text: root.full != root.label ? root.full : name.preferred-width > 2 * name.width ? root.full : ""; anchor-h: root.height; }
+}
+
+// THE COLUMN: as wide as it is, never as wide as its longest name; it scrolls with the wheel and shows its bar when it is longer than the window; the keyboard brings the key it is on into view.
+component SimpleRail inherits Rectangle {
+    background: Theme.panel-alt;
+    fl := Flickable {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        viewport-width: self.width;
+        viewport-height: max(self.height, column.preferred-height);
+        column := VerticalLayout {
+            x: 0px;
+            y: 0px;
+            width: fl.width;
+            padding: 12px;
+            spacing: 8px;
+            alignment: start;
+            for item[i] in SimpleView.rail : SimpleActivityKey {
+                label: item.label;
+                full: item.full;
+                on: item.selected;
+                running: item.running;
+                clicked => { SimpleView.pick(item.id); }
+                focused => {
+                    if (self.y + fl.viewport-y < 0px) { fl.viewport-y = 8px - self.y; }
+                    else if (self.y + self.height + fl.viewport-y > fl.height) { fl.viewport-y = fl.height - self.y - self.height - 8px; }
+                }
+            }
+        }
+    }
+    if fl.viewport-height > fl.height : ScrollThumb {
+        x: 0px;
+        width: root.width;
+        height: root.height;
+        content-height: fl.viewport-height;
+        visible-height: fl.height;
+        content-y: fl.viewport-y;
+        scrolled(y) => { fl.viewport-y = y; }
+    }
+    Rectangle { x: parent.width - Theme.hairline; width: Theme.hairline; background: Theme.line; }
+}
+
+// "MORE": everything installed, in as many columns as fit, with a search box.
+component SimpleMoreFace inherits Rectangle {
+    background: Theme.bg;
+    property <int> cols: max(2, Math.floor((root.width - 32px) / 240px));
+    property <length> cell-w: (root.width - 32px - 12px - (root.cols - 1) * 10px) / root.cols;
+    Text {
+        x: 16px;
+        y: 16px;
+        width: max(0px, root.width - 32px);
+        text: @tr("All activities");
+        color: Theme.fg;
+        font-size: 18px;
+        font-weight: Theme.weight-semibold;
+        overflow: elide;
+    }
+    Rectangle {
+        x: 16px;
+        y: 48px;
+        width: min(420px, root.width - 32px);
+        height: 44px;
+        border-radius: Theme.radius;
+        border-width: Theme.hairline;
+        border-color: input.has-focus ? Theme.focus : Theme.line-strong;
+        background: Theme.field;
+        TouchArea { mouse-cursor: MouseCursor.text; clicked => { input.focus(); } }
+        if input.text == "" : Text { x: 10px; width: parent.width - 20px; height: parent.height; text: @tr("Search"); color: Theme.disabled; font-size: 14px; vertical-alignment: center; overflow: elide; accessible-role: none; }
+        input := TextInput {
+            x: 10px;
+            width: parent.width - 20px;
+            height: parent.height;
+            single-line: true;
+            color: Theme.fg;
+            font-size: 14px;
+            vertical-alignment: center;
+            accessible-label: @tr("Search");
+            edited => { SimpleView.search(self.text); }
+        }
+        init => { SimpleView.search(""); }
+    }
+    fl := Flickable {
+        x: 16px;
+        y: 104px;
+        width: max(0px, root.width - 32px);
+        height: max(0px, root.height - 112px);
+        viewport-width: self.width;
+        viewport-height: max(self.height, Math.ceil(SimpleView.everything.length / root.cols) * 62px);
+        for item[i] in SimpleView.everything : SimpleActivityKey {
+            x: Math.mod(i, root.cols) * (root.cell-w + 10px);
+            y: Math.floor(i / root.cols) * 62px + 2px;
+            width: root.cell-w;
+            label: item.label;
+            full: item.full;
+            on: item.selected;
+            running: item.running;
+            clicked => { SimpleView.pick(item.id); }
+            focused => {
+                if (self.y + fl.viewport-y < 0px) { fl.viewport-y = 4px - self.y; }
+                else if (self.y + self.height + fl.viewport-y > fl.height) { fl.viewport-y = fl.height - self.y - self.height - 4px; }
+            }
+        }
+    }
+    if fl.viewport-height > fl.height : ScrollThumb {
+        x: fl.x + fl.width - self.width;
+        y: fl.y;
+        width: 12px;
+        height: fl.height;
+        content-height: fl.viewport-height;
+        visible-height: fl.height;
+        content-y: fl.viewport-y;
+        scrolled(y) => { fl.viewport-y = y; }
+    }
+    if SimpleView.everything.length == 0 : Text { x: 16px; y: 112px; width: max(0px, root.width - 32px); text: @tr("Nothing matches that."); color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
+}
+
+// A plugin holds the sound, or the radio cannot play: one plain line in the page, with the key that brings the sound back when a plugin holds it. Never a box over the page.
+component SimpleSoundNote inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.radius-panel;
+    border-width: Theme.hairline;
+    border-color: Theme.chip-warn-fg;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: SimpleView.radio-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
+        }
+        if SimpleView.sound-stop-label != "" : VerticalLayout {
+            alignment: center;
+            Key { height: 44px; shrinkable: true; label: SimpleView.sound-stop-label; clicked => { SimpleView.sound-stop(); } }
+        }
+    }
+}
+
 component SimpleRadioFace inherits Rectangle {
+    in property <image> trace;
+    in property <[DbTick]> db-ticks;
+    in property <[AxisTick]> freq-ticks;
+    in property <string> axis-unit;
+    in property <float> vfo-pos;
+    in property <float> vfo-half;
+    in property <bool> show-vfo;
+    callback spectrum-clicked(float, bool);
+    property <int> chip-cols: max(3, Math.floor((root.width - 28px) / 150px));
     background: Theme.bg;
     VerticalLayout {
-        padding: 20px;
-        spacing: 14px;
-        alignment: start;
-        // the one play key, the frequency and the signal
+        padding: 14px;
+        spacing: 10px;
+        // the one play key, the frequency, the box to type one and the signal
         Rectangle {
-            height: 104px;
+            height: 92px;
             background: Theme.panel;
             border-radius: Theme.radius-panel;
             border-width: Theme.hairline;
             border-color: Theme.line;
             HorizontalLayout {
-                padding: 16px;
-                spacing: 18px;
+                padding: 12px;
+                spacing: 14px;
                 VerticalLayout {
                     alignment: center;
                     Key {
-                        width: 148px; height: 72px;
+                        width: 128px; height: 64px;
                         label: SimpleView.playing ? @tr("Stop") : @tr("Play");
                         tooltip: SimpleView.playing ? @tr("Stop the radio") : @tr("Start the radio");
                         on: SimpleView.playing;
@@ -124,56 +352,114 @@ component SimpleRadioFace inherits Rectangle {
                 VerticalLayout {
                     alignment: center;
                     horizontal-stretch: 1;
-                    Text { text: SimpleView.radio-line; color: Theme.muted; font-size: Theme.font-body; }
+                    Text { text: SimpleView.radio-line; color: Theme.muted; font-size: Theme.font-body; overflow: elide; }
                     HorizontalLayout {
-                        spacing: 8px;
+                        spacing: 6px;
                         alignment: start;
                         Text {
                             text: SimpleView.freq-value;
                             color: Theme.fg;
                             font-family: Theme.font-mono;
-                            font-size: 40px;
+                            font-size: 34px;
                             font-weight: Theme.weight-semibold;
                             accessible-role: text;
                             accessible-label: @tr("Tuned to {} {}", SimpleView.freq-value, SimpleView.freq-unit);
                         }
                         VerticalLayout {
                             alignment: end;
-                            padding-bottom: 6px;
-                            Text { text: SimpleView.freq-unit; color: Theme.muted; font-size: 16px; accessible-role: none; }
+                            padding-bottom: 5px;
+                            Text { text: SimpleView.freq-unit; color: Theme.muted; font-size: 15px; accessible-role: none; }
                         }
                     }
                 }
                 VerticalLayout {
                     alignment: center;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Rectangle {
+                            width: 124px;
+                            height: 44px;
+                            border-radius: Theme.radius;
+                            border-width: Theme.hairline;
+                            border-color: freq.has-focus ? Theme.focus : Theme.line-strong;
+                            background: Theme.field;
+                            TouchArea { mouse-cursor: MouseCursor.text; clicked => { freq.focus(); } }
+                            if freq.text == "" : Text { x: 8px; width: parent.width - 16px; height: parent.height; text: @tr("Frequency"); color: Theme.disabled; font-size: 13px; vertical-alignment: center; overflow: elide; accessible-role: none; }
+                            freq := TextInput {
+                                x: 8px;
+                                width: parent.width - 16px;
+                                height: parent.height;
+                                single-line: true;
+                                color: Theme.fg;
+                                font-family: Theme.font-mono;
+                                font-size: 15px;
+                                vertical-alignment: center;
+                                accessible-label: @tr("Type a frequency");
+                                accepted => { SimpleView.tune-typed(self.text); }
+                            }
+                        }
+                        Key { height: 44px; label: @tr("Tune"); tooltip: @tr("Tune to the typed frequency"); clicked => { SimpleView.tune-typed(freq.text); } }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
                     Text { text: @tr("Signal"); color: Theme.muted; font-size: Theme.font-small; }
-                    SimpleBars { count: SimpleView.signal-bar-count; lit: SimpleView.signal-bars; label: SimpleView.signal-label; }
+                    SimpleBars { count: SimpleView.signal-bar-count; lit: SimpleView.signal-bars; label: SimpleView.signal-label; bar-w: 8px; }
                 }
             }
         }
-        // a plugin holds the sound, or the radio cannot play: one plain line, never a silent screen
-        if SimpleView.radio-note != "" : Text { text: SimpleView.radio-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
+        if SimpleView.freq-note != "" : Text { text: SimpleView.freq-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
+        if SimpleView.radio-note != "" : SimpleSoundNote { }
+        // the live spectrum of the tuned part of the band: the same well and the same painted trace as the Standard view's; a click tunes, as there
+        Rectangle {
+            min-height: 90px;
+            preferred-height: 150px;
+            vertical-stretch: 1;
+            SpectrumView {
+                width: parent.width;
+                height: parent.height;
+                compact: true;
+                ribbon-size: 0;
+                init => { SimpleView.plot-w = self.plot-w; SimpleView.plot-h = self.plot-h; }
+                changed plot-w => { SimpleView.plot-w = self.plot-w; }
+                changed plot-h => { SimpleView.plot-h = self.plot-h; }
+                trace: root.trace;
+                db-ticks: root.db-ticks;
+                freq-ticks: root.freq-ticks;
+                axis-unit: root.axis-unit;
+                vfo-pos: root.vfo-pos;
+                vfo-half: root.vfo-half;
+                show-vfo: root.show-vfo;
+                show-peak: false;
+                clicked(x, shift) => { root.spectrum-clicked(x, shift); }
+            }
+        }
         // previous and next station, volume
         HorizontalLayout {
             spacing: 10px;
-            Key { height: 44px; min-w: 150px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { SimpleView.previous-station(); } }
-            Key { height: 44px; min-w: 150px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { SimpleView.next-station(); } }
+            Key { height: 44px; min-w: 140px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { SimpleView.previous-station(); } }
+            Key { height: 44px; min-w: 140px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { SimpleView.next-station(); } }
             Rectangle { horizontal-stretch: 1; }
             VerticalLayout { alignment: center; Text { text: @tr("Volume"); color: Theme.muted; font-size: Theme.font-body; } }
             Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Quieter"); tooltip: @tr("Turn the sound down a little"); clicked => { SimpleView.quieter(); } }
             VerticalLayout { alignment: center; SimpleBars { count: SimpleView.volume-step-count; lit: SimpleView.volume-steps; label: SimpleView.volume-label; bar-w: 8px; bar-h: 24px; } }
             Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
         }
-        // the stations the FM look found
-        Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; }
-        if SimpleView.stations.length > 0 : GridLayout {
-            spacing: 10px;
+        // the stations the FM look found, by the name the station sends when it has been heard
+        Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; overflow: elide; }
+        if SimpleView.stations.length > 0 : Rectangle {
+            property <length> chip-w: (self.width - (root.chip-cols - 1) * 8px) / root.chip-cols;
+            height: Math.ceil(SimpleView.stations.length / root.chip-cols) * 52px - 8px;
+            min-width: 0px;
             for chip[i] in SimpleView.stations : Key {
-                row: Math.floor(i / 4);
-                col: Math.mod(i, 4);
+                x: Math.mod(i, root.chip-cols) * (parent.chip-w + 8px);
+                y: Math.floor(i / root.chip-cols) * 52px;
+                width: parent.chip-w;
                 height: 44px;
+                shrinkable: true;
                 label: chip.label;
                 accessible-label: chip.accessible;
+                tooltip: chip.accessible;
                 on: chip.on;
                 clicked => { SimpleView.station-picked(i); }
             }
@@ -225,6 +511,28 @@ component SimpleStartKey inherits Key {
     clicked => { SimpleView.face-toggled(); }
 }
 
+// THE STRIP THAT ASKS WHERE THE RECEIVER IS: shown over the aircraft map while no position is saved; the map is still drawn around the aircraft heard.
+component SimplePlaceStrip inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.radius-panel;
+    border-width: Theme.hairline;
+    border-color: Theme.line-strong;
+    HorizontalLayout {
+        padding: 10px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text { text: SimpleView.place-body; color: Theme.fg; font-size: Theme.font-small; wrap: word-wrap; }
+        }
+        VerticalLayout {
+            alignment: center;
+            Key { height: 44px; shrinkable: true; label: SimpleView.place-key; on: true; clicked => { SimpleView.place-open(); } }
+        }
+    }
+}
+
 component SimpleAircraftFace inherits Rectangle {
     in property <[PageTab]> pages;
     background: Theme.bg;
@@ -233,13 +541,14 @@ component SimpleAircraftFace inherits Rectangle {
         spacing: 10px;
         HorizontalLayout {
             spacing: 12px;
-            VerticalLayout { alignment: center; Text { text: SimpleView.count-text; color: Theme.accent; font-size: 22px; font-weight: Theme.weight-semibold; } }
-            Rectangle { horizontal-stretch: 1; }
-            VerticalLayout { alignment: center; Text { text: SimpleView.farthest-text; color: Theme.muted; font-size: Theme.font-body; } }
+            VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.count-text; color: Theme.accent; font-size: 22px; font-weight: Theme.weight-semibold; overflow: elide; } }
+            VerticalLayout { alignment: center; Text { text: SimpleView.farthest-text; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
             Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Zoom the map in"); tooltip: @tr("Zoom the map in"); clicked => { SimpleView.zoom(1); } }
             Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Zoom the map out"); tooltip: @tr("Zoom the map out"); clicked => { SimpleView.zoom(-1); } }
             SimpleStartKey { }
         }
+        if SimpleView.radio-note != "" : SimpleSoundNote { }
+        if SimpleView.place-body != "" : SimplePlaceStrip { }
         // the aircraft that is chosen: what the plugin knows about it, in the person's own units
         if SimpleView.have-selected : Rectangle {
             height: 92px;
@@ -254,7 +563,7 @@ component SimpleAircraftFace inherits Rectangle {
                     spacing: 12px;
                     alignment: start;
                     Text { text: SimpleView.sel-flight; color: Theme.fg; font-family: Theme.font-mono; font-size: 20px; font-weight: Theme.weight-semibold; }
-                    VerticalLayout { alignment: center; Text { text: SimpleView.sel-type; color: Theme.muted; font-size: Theme.font-body; } }
+                    VerticalLayout { alignment: center; Text { text: SimpleView.sel-type; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
                 }
                 HorizontalLayout {
                     spacing: 8px;
@@ -265,7 +574,7 @@ component SimpleAircraftFace inherits Rectangle {
                         accessible-label: f.name + ": " + f.value;
                         VerticalLayout {
                             padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
-                            Text { text: f.name; color: Theme.muted; font-size: Theme.font-small; accessible-role: none; }
+                            Text { text: f.name; color: Theme.muted; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
                             Text { text: f.value; color: Theme.fg; font-size: Theme.font-body; font-weight: Theme.weight-semibold; overflow: elide; accessible-role: none; }
                         }
                     }
@@ -285,41 +594,29 @@ component SimpleGenericFace inherits Rectangle {
         spacing: 10px;
         HorizontalLayout {
             spacing: 12px;
-            VerticalLayout { alignment: center; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; } }
-            Rectangle { horizontal-stretch: 1; }
+            VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: elide; } }
             SimpleStartKey { }
         }
+        if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.face-note != "" && SimpleView.page-index >= 0 : Text { text: SimpleView.face-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
         SimplePageHost { pages: root.pages; vertical-stretch: 1; }
     }
 }
 
-component SimplePlaceCard inherits Rectangle {
-    background: Theme.bg;
-    VerticalLayout {
-        alignment: center;
-        padding: 40px;
-        spacing: 14px;
-        Rectangle {
-            background: Theme.panel;
-            border-radius: Theme.radius-panel;
-            border-width: Theme.hairline;
-            border-color: Theme.line;
-            VerticalLayout {
-                padding: 24px;
-                spacing: 12px;
-                Text { text: SimpleView.place-title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; }
-                Text { text: SimpleView.place-body; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
-                HorizontalLayout { alignment: start; Key { height: 44px; min-w: 200px; label: SimpleView.place-key; on: true; clicked => { SimpleView.place-open(); } } }
-            }
-        }
-    }
-}
-
-// THE WHOLE VIEW: a bar with the one way out, the rail of activities, and the face of the one chosen. Laid over the main screen below nothing: it replaces everything the Standard view draws.
+// THE WHOLE VIEW: a bar with the one way out, the column of activities, and the face of the one chosen. Laid over the main screen: it replaces everything the Standard view draws.
 export component SimpleFrame inherits Rectangle {
     in property <[PageTab]> pages;
+    in property <image> trace;
+    in property <[DbTick]> db-ticks;
+    in property <[AxisTick]> freq-ticks;
+    in property <string> axis-unit;
+    in property <float> vfo-pos: 0.5;
+    in property <float> vfo-half: 0.01;
+    in property <bool> show-vfo;
+    callback spectrum-clicked(float, bool);
     background: Theme.bg;
+    // nothing under this view is reached by the pointer
+    TouchArea { }
     VerticalLayout {
         // the bar: the name, and "Show all controls"
         Rectangle {
@@ -328,8 +625,7 @@ export component SimpleFrame inherits Rectangle {
             HorizontalLayout {
                 padding-left: 16px; padding-right: 16px;
                 spacing: 12px;
-                VerticalLayout { alignment: center; Text { text: "FoxSDR"; color: Theme.accent; font-size: 18px; font-weight: Theme.weight-semibold; } }   // not-translated: the product name
-                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: "FoxSDR"; color: Theme.accent; font-size: 18px; font-weight: Theme.weight-semibold; } }   // not-translated: the product name
                 VerticalLayout {
                     alignment: center;
                     Key { height: 44px; min-w: 170px; label: @tr("Show all controls"); tooltip: @tr("Switch to the full view with every control"); clicked => { SimpleView.show-all(); } }
@@ -339,35 +635,22 @@ export component SimpleFrame inherits Rectangle {
         }
         HorizontalLayout {
             vertical-stretch: 1;
-            // the rail: one key per activity
-            Rectangle {
-                width: 216px;
-                background: Theme.panel-alt;
-                Flickable {
-                    interactive: false;
-                    VerticalLayout {
-                        padding: 12px;
-                        spacing: 8px;
-                        alignment: start;
-                        for item in SimpleView.rail : Key {
-                            height: 48px;
-                            wide: true;
-                            label: item.label;
-                            on: item.selected;
-                            accessible-label: item.running ? @tr("{}, running", item.label) : item.label;
-                            tooltip: item.label;
-                            clicked => { SimpleView.pick(item.id); }
-                        }
-                    }
-                }
-                Rectangle { x: parent.width - Theme.hairline; width: Theme.hairline; background: Theme.line; }
-            }
+            SimpleRail { width: 248px; }
             Rectangle {
                 horizontal-stretch: 1;
-                if SimpleView.face == 0 : SimpleRadioFace { }
+                if SimpleView.face == 0 : SimpleRadioFace {
+                    trace: root.trace;
+                    db-ticks: root.db-ticks;
+                    freq-ticks: root.freq-ticks;
+                    axis-unit: root.axis-unit;
+                    vfo-pos: root.vfo-pos;
+                    vfo-half: root.vfo-half;
+                    show-vfo: root.show-vfo;
+                    spectrum-clicked(x, shift) => { root.spectrum-clicked(x, shift); }
+                }
                 if SimpleView.face == 1 : SimpleAircraftFace { pages: root.pages; }
                 if SimpleView.face == 2 || SimpleView.face == 4 : SimpleGenericFace { pages: root.pages; }
-                if SimpleView.face == 3 : SimplePlaceCard { }
+                if SimpleView.face == 5 : SimpleMoreFace { }
             }
         }
     }

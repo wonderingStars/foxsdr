@@ -322,7 +322,7 @@ void testControlPress() {
         foxsdr::slinthost::ModeSwitchHost mode({[&] { return seen.simple; }, [&](wm::Face f) { seen.simple = f == wm::Face::Simple; }, [&] { handover.choose(); }});
         mode.choose(wm::Face::Legacy);
         CHECK(seen.shows == 1 && seen.quits == 0 && !ex.pending());
-        CHECK(seen.last.text == "A recording is running. Switching to the Legacy window finishes and saves it first.");
+        CHECK(seen.last.text == "A recording is running. Switching to the Classic window finishes and saves it first.");
         CHECK(seen.last.goLabel == "Switch" && seen.last.stayLabel == "Stay here");
         CHECK(mode.inFront() == wm::Face::Standard);   // still the face in front while the question is open
         handover.cancel();                              // "Stay here"

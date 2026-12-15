@@ -62,7 +62,7 @@ void testRule() {
     expectBare("errno 13");
     // a code in brackets after words that say what happened is allowed
     expectFine("Windows would not run the restart (error %lu).");
-    expectFine("The new window could not be started (Windows error %lu). You are back in the Legacy window.");
+    expectFine("The new window could not be started (Windows error %lu). You are back in the Classic window.");
     expectFine("the map server answered with an error (HTTP %d)");
     expectFine("The radio could not be opened. Unplug it and plug it back in. (Windows error 31)");
     // numbers that are not codes

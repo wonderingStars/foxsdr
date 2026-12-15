@@ -151,6 +151,7 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
     v.wfm = st.demodMode == FOXAPI_DEMOD_WFM;
     v.sampleRateHz = st.sampleRateHz;
     v.centreHz = st.centreHz;
+    v.tunedHz = st.tunedHz;
     std::string picks;
     if (io_.fact("fact.source.picks", picks)) { v.sourcePicks = std::strtoull(picks.c_str(), nullptr, 10); }
     if (!v.deviceOpen && !v.opening) {

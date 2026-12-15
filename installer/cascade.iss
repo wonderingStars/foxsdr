@@ -277,7 +277,7 @@ Source: "{#SlintDir}\slint_cpp.dll"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{group}\{#AppName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Comment: "Start {#AppName}"
 Name: "{group}\Hardware setup notes"; Filename: "{app}\POSTINSTALL.txt"
 #if SlintOn
-Name: "{group}\{#AppName} (Legacy)"; Filename: "{app}\cascade.exe"; WorkingDir: "{app}"; Comment: "Start the Legacy {#AppName} window (the store, bookmarks, scanner, airband and recorder pages)"
+Name: "{group}\{#AppName} (Classic)"; Filename: "{app}\cascade.exe"; WorkingDir: "{app}"; Comment: "Start the Classic {#AppName} window (the store, bookmarks, scanner, airband and recorder pages)"
 #endif
 Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#ShortcutName}"; Filename: "{app}\{#AppExe}"; WorkingDir: "{app}"; Comment: "Start {#AppName}"; Tasks: desktopicon
@@ -333,6 +333,8 @@ Type: files; Name: "{group}\Radar unit.lnk"
 ; The classic window's Start-menu entry was "{#AppName} (classic window)" up to 0.99.108 and is "{#AppName} (Legacy)" from 0.99.109 (a change of name only,
 ; the same cascade.exe). Inno only adds on an upgrade, so the old entry is removed here or it would sit beside the new one.
 Type: files; Name: "{group}\{#AppName} (classic window).lnk"
+; It was "{#AppName} (Legacy)" from 0.99.109 to 0.99.121 and is "{#AppName} (Classic)" from 0.99.122.
+Type: files; Name: "{group}\{#AppName} (Legacy).lnk"
 
 [UninstallDelete]
 ; The app never writes into {app} at runtime (config lives under the user

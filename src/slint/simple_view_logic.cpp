@@ -7,9 +7,12 @@
 #include <cmath>
 #include <cstdio>
 #include <limits>
+#include <cctype>
+#include <map>
 
 #include "core/utf8_text.hpp"
 #include "core/i18n.hpp"
+#include "core/plugin_run.hpp"
 
 namespace foxsdr::simpleview {
 
@@ -59,6 +62,35 @@ Section faceSectionOf(const PluginRow& r) {
     return Section::About;
 }
 
+// ---- the short list (lane SV2) ----
+namespace {
+std::string lowered(std::string s) {
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+std::string trimmed(const std::string& s) {
+    const std::size_t a = s.find_first_not_of(" \t"), b = s.find_last_not_of(" \t");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+bool endsWith(const std::string& s, const std::string& tail) { return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0; }
+
+// THE ACTIVITIES A BEGINNER KNOWS, in the order they are offered: by the catalogue's plugin id.
+constexpr const char* kBeginnerIds[] = {"adsb-decoder", "ais-decoder", "dab", "radiosonde-decoder", "apt-decoder", "lrpt-decoder", "satellites", "goes"};
+constexpr int kBeginners = static_cast<int>(sizeof(kBeginnerIds) / sizeof(kBeginnerIds[0]));
+int beginnerRank(const std::string& runId) {   // kBeginners for one that is not among them
+    const std::string id = lowered(runId);
+    for (int i = 0; i < kBeginners; ++i) { if (id == kBeginnerIds[i]) { return i; } }
+    return kBeginners;
+}
+// The names that are friendlier than anything cut from the catalogue's; "" for every other plugin.
+std::string friendlyName(const std::string& runId) {
+    const std::string id = lowered(runId);
+    if (id == "adsb-decoder") { return cascade::i18n::tr("Aircraft"); }
+    if (id == "ais-decoder") { return cascade::i18n::tr("Ships"); }
+    return std::string();
+}
+}  // namespace
+
 std::vector<RailItem> railOf(const std::vector<PluginRow>& rows) {
     std::vector<RailItem> out;
     RailItem radio;
@@ -71,12 +103,20 @@ std::vector<RailItem> railOf(const std::vector<PluginRow>& rows) {
         if (!hasFace(r)) { continue; }
         RailItem it;
         it.id = railIdOf(r.file);
-        it.label = r.name.empty() ? r.file : r.name;
+        it.full = r.name.empty() ? r.file : r.name;
+        it.runId = r.runId.empty() ? r.file : r.runId;
+        const std::string friendly = friendlyName(it.runId);
+        it.label = !friendly.empty() ? friendly : shortPluginName(it.full);
         it.kind = faceKindOf(r);
         it.file = r.file;
-        it.running = slintkit::simpleKey(r) == slintkit::SimpleKey::Stop;
+        // "running" is a plugin with something to run that is being fed: a tool that is merely loaded is not in use
+        it.running = slintkit::simpleKey(r) == slintkit::SimpleKey::Stop && cascade::core::pluginCapsHaveLifecycle(r.caps);
         plugins.push_back(std::move(it));
     }
+    // two keys never read the same: plugins whose short names collide keep their whole names
+    std::map<std::string, int> said;
+    for (const RailItem& p : plugins) { ++said[lowered(p.label)]; }
+    for (RailItem& p : plugins) { if (said[lowered(p.label)] > 1) { p.label = p.full; } }
     std::stable_sort(plugins.begin(), plugins.end(), [](const RailItem& a, const RailItem& b) {
         std::string x = a.label, y = b.label;
         std::transform(x.begin(), x.end(), x.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -85,6 +125,207 @@ std::vector<RailItem> railOf(const std::vector<PluginRow>& rows) {
     });
     for (RailItem& p : plugins) { out.push_back(std::move(p)); }
     return out;
+}
+
+std::string shortPluginName(const std::string& name) {
+    std::string s = name;
+    // every "(...)" group, nested ones with their outer one
+    for (std::size_t open = s.find('('); open != std::string::npos; open = s.find('(', open)) {
+        int depth = 0;
+        std::size_t close = open;
+        for (; close < s.size(); ++close) {
+            if (s[close] == '(') { ++depth; }
+            if (s[close] == ')' && --depth == 0) { break; }
+        }
+        if (close >= s.size()) { break; }
+        s.erase(open, close - open + 1);
+    }
+    // " - rtl_433 companion": the other program's name is for the tooltip
+    if (endsWith(trimmed(s), " companion")) {
+        const std::size_t dash = s.rfind(" - ");
+        if (dash != std::string::npos && dash > 0) { s.erase(dash); }
+    }
+    s = trimmed(s);
+    if (endsWith(s, " Decoder")) { s = trimmed(s.substr(0, s.size() - 8)); }
+    for (std::size_t two = s.find("  "); two != std::string::npos; two = s.find("  ")) { s.erase(two, 1); }
+    return s.empty() ? name : s;
+}
+
+std::vector<RailItem> shortRailOf(const std::vector<RailItem>& all, const std::string& chosen, const std::vector<std::string>& recent) {
+    std::vector<RailItem> plugins, out;
+    for (const RailItem& it : all) {
+        if (it.kind == FaceKind::Radio) { out.push_back(it); } else { plugins.push_back(it); }
+    }
+    std::vector<std::size_t> take;
+    const auto add = [&](std::size_t i) { if (take.size() < kShortList && std::find(take.begin(), take.end(), i) == take.end()) { take.push_back(i); } };
+    if (plugins.size() <= kShortList) {
+        for (std::size_t i = 0; i < plugins.size(); ++i) { add(i); }
+    } else {
+        for (std::size_t i = 0; i < plugins.size(); ++i) { if (plugins[i].id == chosen) { add(i); } }
+        for (std::size_t i = 0; i < plugins.size(); ++i) { if (plugins[i].running) { add(i); } }
+        for (const std::string& id : recent) {
+            for (std::size_t i = 0; i < plugins.size(); ++i) { if (plugins[i].runId == id) { add(i); } }
+        }
+        for (int rank = 0; rank < kBeginners; ++rank) {
+            for (std::size_t i = 0; i < plugins.size(); ++i) { if (beginnerRank(plugins[i].runId) == rank) { add(i); } }
+        }
+    }
+    // a STABLE order, whatever put a key there: the beginner's activities in their order, then by name. A press never makes the keys jump.
+    std::sort(take.begin(), take.end(), [&](std::size_t a, std::size_t b) {
+        const int ra = beginnerRank(plugins[a].runId), rb = beginnerRank(plugins[b].runId);
+        return ra != rb ? ra < rb : a < b;
+    });
+    for (const std::size_t i : take) { out.push_back(plugins[i]); }
+    if (take.size() < plugins.size()) {
+        RailItem more;
+        more.id = kMoreId;
+        more.label = cascade::i18n::tr("More");
+        more.full = more.label;
+        out.push_back(std::move(more));
+    }
+    return out;
+}
+
+std::vector<RailItem> searchRail(const std::vector<RailItem>& all, const std::string& typed) {
+    const std::string want = lowered(trimmed(typed));
+    if (want.empty()) { return all; }
+    std::vector<RailItem> out;
+    for (const RailItem& it : all) {
+        if (lowered(it.label).find(want) != std::string::npos || lowered(it.full).find(want) != std::string::npos) { out.push_back(it); }
+    }
+    return out;
+}
+
+// ---- what Simple remembers on this PC ----
+namespace {
+std::vector<std::string> splitOn(const std::string& s, char sep) {
+    std::vector<std::string> out;
+    std::size_t from = 0;
+    while (from <= s.size()) {
+        std::size_t at = s.find(sep, from);
+        if (at == std::string::npos) { at = s.size(); }
+        out.push_back(s.substr(from, at - from));
+        from = at + 1;
+    }
+    return out;
+}
+bool goodRunId(const std::string& s) {
+    if (s.empty() || s.size() > 64) { return false; }
+    return std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isalnum(c) != 0 || c == '-' || c == '_' || c == '.'; });
+}
+bool wholeNumber(const std::string& s, long long& out) {
+    if (s.empty() || s.size() > 14 || !std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isdigit(c) != 0; })) { return false; }
+    out = std::stoll(s);
+    return true;
+}
+constexpr std::size_t kStartedKept = 8;
+}  // namespace
+
+std::string memoryText(const Memory& m) {
+    std::string out;
+    const auto part = [&](const std::string& p) { if (!out.empty()) { out += ';'; } out += p; };
+    std::string list;
+    for (const std::string& id : m.recent) { if (goodRunId(id)) { list += (list.empty() ? "" : ",") + id; } }
+    if (!list.empty()) { part("recent=" + list); }
+    list.clear();
+    for (const Started& s : m.started) {
+        if (goodRunId(s.runId)) { list += (list.empty() ? "" : ",") + s.runId + ":" + std::to_string(s.modeBefore) + ":" + (s.wasRunning ? "1" : "0"); }
+    }
+    if (!list.empty()) { part("started=" + list); }
+    if (m.haveRadio) {
+        part("radio=" + std::to_string(std::llround(m.tunedHz)) + "," + std::to_string(std::llround(m.centreHz)) + "," + std::to_string(std::llround(m.bandwidthHz)) + "," + std::to_string(m.demod));
+    }
+    return out;
+}
+
+Memory memoryOf(const std::string& text) {
+    Memory m;
+    for (const std::string& entry : splitOn(text, ';')) {
+        const std::size_t eq = entry.find('=');
+        if (eq == std::string::npos) { continue; }
+        const std::string name = entry.substr(0, eq), body = entry.substr(eq + 1);
+        if (name == "recent") {
+            for (const std::string& id : splitOn(body, ',')) { if (goodRunId(id) && m.recent.size() < kShortList) { m.recent.push_back(id); } }
+        } else if (name == "started") {
+            for (const std::string& one : splitOn(body, ',')) {
+                const std::vector<std::string> f = splitOn(one, ':');
+                if (f.size() != 3 || !goodRunId(f[0]) || (f[1] != "0" && f[1] != "2") || m.started.size() >= kStartedKept) { continue; }
+                m.started.push_back({f[0], f[1] == "2" ? 2 : 0, f[2] == "1"});
+            }
+        } else if (name == "radio") {
+            const std::vector<std::string> f = splitOn(body, ',');
+            long long tuned = 0, centre = 0, width = 0, demod = 0;
+            if (f.size() == 4 && wholeNumber(f[0], tuned) && wholeNumber(f[1], centre) && wholeNumber(f[2], width) && wholeNumber(f[3], demod) && tuned > 0 && demod < 32) {
+                m.haveRadio = true;
+                m.tunedHz = static_cast<double>(tuned);
+                m.centreHz = static_cast<double>(centre);
+                m.bandwidthHz = static_cast<double>(width);
+                m.demod = static_cast<unsigned>(demod);
+            }
+        }
+    }
+    return m;
+}
+
+void noteRecent(Memory& m, const std::string& runId) {
+    if (!goodRunId(runId)) { return; }
+    m.recent.erase(std::remove(m.recent.begin(), m.recent.end(), runId), m.recent.end());
+    m.recent.insert(m.recent.begin(), runId);
+    if (m.recent.size() > kShortList) { m.recent.resize(kShortList); }
+}
+
+// ---- switching ----
+SwitchPlan planSwitch(Memory& m, const std::vector<PluginRow>& rows, const std::vector<std::string>& muteFiles, const RadioIn& radio, const std::string& toId) {
+    SwitchPlan plan;
+    std::string toFile;
+    const PluginRow* to = nullptr;
+    if (isPluginId(toId, &toFile)) {
+        for (const PluginRow& r : rows) { if (r.file == toFile) { to = &r; break; } }
+    }
+    const std::string toRun = to == nullptr ? std::string() : (to->runId.empty() ? to->file : to->runId);
+    const auto rowOf = [&](const std::string& runId) -> const PluginRow* {
+        for (const PluginRow& r : rows) { if ((r.runId.empty() ? r.file : r.runId) == runId) { return &r; } }
+        return nullptr;
+    };
+    // 1. everything SIMPLE started goes back as it was (the one being chosen stays)
+    std::vector<Started> kept;
+    for (const Started& s : m.started) {
+        if (!toRun.empty() && s.runId == toRun) { kept.push_back(s); continue; }
+        const PluginRow* r = rowOf(s.runId);
+        if (r == nullptr || !r->loaded) { continue; }
+        if (!s.wasRunning) {
+            const bool muting = std::find(muteFiles.begin(), muteFiles.end(), r->file) != muteFiles.end();
+            plan.ops.push_back({PluginOpKind::Stop, r->file, 0, muting});
+        }
+        // AUTO is handed back; a plugin the person had STOPPED is left stopped by the stop above (or, if it was somehow running, stopped again)
+        if (s.modeBefore == 0) { plan.ops.push_back({PluginOpKind::RunMode, r->file, 0, false}); }
+        else if (s.wasRunning) { plan.ops.push_back({PluginOpKind::RunMode, r->file, 2, false}); }
+    }
+    m.started = std::move(kept);
+    // 2. the plugin chosen is started (which also tunes the radio to it); what it was is remembered, unless the person had pinned it themselves
+    if (to != nullptr && to->loaded && !to->switchedOff && cascade::core::pluginCapsHaveLifecycle(to->caps)) {
+        const bool known = std::any_of(m.started.begin(), m.started.end(), [&](const Started& s) { return s.runId == toRun; });
+        const bool runningNow = !to->stopped && !to->asleep;
+        if (!known && to->runMode != 1 && m.started.size() < kStartedKept) { m.started.push_back({toRun, to->runMode == 2 ? 2 : 0, runningNow}); }
+        if (!m.haveRadio && !to->presets.empty() && radio.tunedHz > 0.0) {
+            m.haveRadio = true;
+            m.tunedHz = radio.tunedHz;
+            m.centreHz = radio.centreHz;
+            m.bandwidthHz = radio.bandwidthHz;
+            m.demod = radio.demod;
+        }
+        if (!radio.running) { plan.first.push_back({ActKind::Run, 1.0}); }
+        plan.ops.push_back({PluginOpKind::Start, to->file, 0, false});
+    }
+    // 3. back to the radio: where it was before Simple first retuned it
+    if (toId == kRadioId && m.haveRadio) {
+        plan.last.push_back({ActKind::SetMode, static_cast<double>(m.demod)});
+        if (m.bandwidthHz > 0.0) { plan.last.push_back({ActKind::SetBandwidth, m.bandwidthHz}); }
+        if (m.centreHz > 0.0) { plan.last.push_back({ActKind::SetCentre, m.centreHz}); }
+        plan.last.push_back({ActKind::Tune, m.tunedHz});
+        m.haveRadio = false;
+    }
+    return plan;
 }
 
 std::string railChoiceAfter(const std::vector<RailItem>& rail, const std::string& chosen) {

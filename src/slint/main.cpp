@@ -1145,6 +1145,7 @@ int main(int argc, char** argv) {
                 case K::SetCentre: { FoxCommand c = op(FOXAPI_OP_SET_CENTRE); c.num[0] = a.value; submit(c); break; }
                 case K::Tune: setFrequency(a.value); break;
                 case K::Volume: setVolume(a.value); break;
+                case K::SetBandwidth: { FoxCommand c = op(FOXAPI_OP_SET_BANDWIDTH); c.num[0] = a.value; submit(c); break; }
             }
         }
     };
@@ -1153,6 +1154,13 @@ int main(int argc, char** argv) {
         cascade::core::AppConfig half = duties.interfaceHalf();
         if (half.view3d == text) { return; }
         half.view3d = text;
+        (void)duties.saveInterfaceHalf(half);
+    };
+    simpleHooks.loadMemory = [&duties] { return duties.interfaceHalf().simpleMemory; };
+    simpleHooks.saveMemory = [&duties](const std::string& text) {
+        cascade::core::AppConfig half = duties.interfaceHalf();
+        if (half.simpleMemory == text) { return; }
+        half.simpleMemory = text;
         (void)duties.saveInterfaceHalf(half);
     };
     simpleHooks.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
@@ -1164,6 +1172,7 @@ int main(int argc, char** argv) {
         io.submit = [&](const FoxCommand& c) { submit(c); };
         io.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
         firstSound = std::make_unique<cascade::core::firstsound::FirstSoundHost>(std::move(io), cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry()));
+        firstSound->lookAgain();   // with the radio that is open (0.99.121 ended at once when one was, so no sweep ever ran)
     };
     simpleHooks.looking = [&] { return firstSound && !firstSound->finished(); };
     // "Tell FoxSDR where you are": the setup's own country-and-town entry, on its own (setup_win_run.hpp openPlaceEntry; non-modal, held here while it is up). Only when no window could be made does
@@ -1440,7 +1449,7 @@ int main(int argc, char** argv) {
                 e.push_back(entry(MenuItemKind::Item, 1990, std::string(cascade::i18n::tr("Save the current layout...")).c_str()));
                 e.push_back(entry(MenuItemKind::Item, 1991, std::string(cascade::i18n::tr("Manage layouts...")).c_str()));
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
-                e.push_back(entry(MenuItemKind::Item, 1993, "Legacy", std::string(cascade::i18n::tr("The previous FoxSDR layout")).c_str()));   // engine fixes 7: closes this window, opens the Legacy one
+                e.push_back(entry(MenuItemKind::Item, 1993, cascade::i18n::tr("Classic"), std::string(cascade::i18n::tr("The previous FoxSDR layout")).c_str()));   // engine fixes 7: closes this window, opens the Legacy one
                 break;
             }
             case MenuKind::MarkTab: {   // lane S1: the names a "+N" tab stands for; a pick tunes to that mark
@@ -4516,6 +4525,12 @@ int main(int argc, char** argv) {
                 if (cellW > 0 && cellH > 0) { workspace.fitPictures(slot, cellW, cellH, split); }
                 paneTick(rv, rv.plot, slot == radios.selected);
                 ++paneTicks[static_cast<std::size_t>(slot)];
+                // the Simple view's spectrum strip draws the selected radio's picture whichever layout the screen under it has (layout One publishes it anyway)
+                if (slot == radios.selected && rv.fig.newFrame && simpleBank && simpleBank->simple()) {
+                    ui->set_trace_image(rv.wells.traceImage());
+                    ui->set_vfo_pos(rv.fig.vfoPos);
+                    ui->set_vfo_half(rv.fig.vfoHalf);
+                }
                 if (!onScreen[static_cast<std::size_t>(slot)]) { continue; }
                 foxsdr::slintworkspace::PaneContext ctx;
                 ctx.texts = paneTexts(slot + 1, rv.state, slot == radios.selected ? paneGainOfSelected : std::string());

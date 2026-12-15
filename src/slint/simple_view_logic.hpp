@@ -39,9 +39,11 @@ enum class FaceKind { Radio, Aircraft, Generic };
 
 struct RailItem {
     std::string id;        // "radio" or "plugin:<module file>"
-    std::string label;     // the plugin's name; "Radio" (translated)
+    std::string label;     // the name on the key: the plugin's short name (shortPluginName); "Radio" (translated)
     FaceKind kind = FaceKind::Generic;
     std::string file;      // the module file; "" for the radio
+    std::string full;      // the plugin's whole name: the key's tooltip, and what a search also matches
+    std::string runId;     // the file without its version; "" for the radio
     bool running = false;  // the plugin is being fed (its one key says Stop)
 };
 
@@ -60,6 +62,41 @@ slintkit::Section faceSectionOf(const slintkit::PluginRow& r);
 std::vector<RailItem> railOf(const std::vector<slintkit::PluginRow>& rows);
 // The rail item that is showing after a change: the chosen one if it still exists, else the radio (a plugin removed while it was open never leaves a blank page).
 std::string railChoiceAfter(const std::vector<RailItem>& rail, const std::string& chosen);
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// the SHORT LIST (lane SV2, 0.99.122; the owner, 15 Dec 2026: "a short list of the plugins in use with the rest behind More")
+// ---------------------------------------------------------------------------------------------------------------------------------
+// The name a key shows: the plugin's own name without what a beginner does not read - a "(...)" group, a " - ... companion" tail, a last word "Decoder". Never empty.
+std::string shortPluginName(const std::string& name);
+
+inline constexpr std::size_t kShortList = 6;     // plugin keys under the radio before "More"
+inline constexpr const char* kMoreId = "more";   // the last key: opens every activity with a search box
+
+// The rail as it is drawn: the radio, then at most kShortList activities - the chosen one, those running, those used in Simple lately, then the ones a beginner knows (aircraft, ships...) -
+// in a stable order, then "More" when any was left out. With kShortList or fewer activities every one is listed and there is no "More".
+std::vector<RailItem> shortRailOf(const std::vector<RailItem>& all, const std::string& chosen, const std::vector<std::string>& recent);
+// The activities whose name (short or whole) holds what was typed, any case; all of them (the radio first) when nothing was.
+std::vector<RailItem> searchRail(const std::vector<RailItem>& all, const std::string& typed);
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// SWITCHING (lane SV2): choosing one thing stops what SIMPLE ITSELF started before and puts the radio back. What the person started or kept running is never stopped here.
+// ---------------------------------------------------------------------------------------------------------------------------------
+struct Started {
+    std::string runId;
+    int modeBefore = 0;          // the run mode found: 0 AUTO, 2 STOPPED (1, pinned by the person, is never recorded)
+    bool wasRunning = false;     // it was already being fed: it is handed back its mode, not stopped
+};
+// Remembered on this PC only (the config key "simpleMemory"); nothing of it is sent.
+struct Memory {
+    std::vector<std::string> recent;   // run ids, newest first, at most kShortList
+    std::vector<Started> started;
+    bool haveRadio = false;            // where the radio was before Simple's first start retuned it
+    double tunedHz = 0.0, centreHz = 0.0, bandwidthHz = 0.0;
+    unsigned demod = 0;
+};
+std::string memoryText(const Memory& m);
+Memory memoryOf(const std::string& text);   // lenient: a damaged entry is skipped
+void noteRecent(Memory& m, const std::string& runId);
 
 // A face that needs to know where the receiver is (A4 of the addendum): the Aircraft face (distance and direction), and a generic face whose section is a map. With no position known the
 // face shows one plain card, never an empty map.
@@ -88,7 +125,7 @@ struct Station {
 class StationList {
 public:
     static constexpr int kMinHits = 2;
-    static constexpr std::size_t kMaxListed = 8;       // the face shows eight chips
+    static constexpr std::size_t kMaxListed = 12;      // the face shows twelve chips at most
     explicit StationList(cascade::core::firstsound::Band band = {}) : band_(band) {}
     void setBand(const cascade::core::firstsound::Band& band) { if (band.loHz != band_.loHz || band.hiHz != band_.hiHz) { band_ = band; clear(); } }
     const cascade::core::firstsound::Band& band() const { return band_; }
@@ -150,7 +187,7 @@ std::string farthestText(const std::vector<AircraftRow>& rows, cascade::core::ac
 // ---------------------------------------------------------------------------------------------------------------------------------
 // A key never talks to the engine directly: it names the acts, the publisher turns each into the command the same Standard-view key sends (FOXAPI_OP_RUN, _SET_MODE, _SET_CENTRE, _SET_FREQUENCY,
 // _SET_VOLUME). So the automatic choices are testable without an engine.
-enum class ActKind { Run, SetMode, SetCentre, Tune, Volume };
+enum class ActKind { Run, SetMode, SetCentre, Tune, Volume, SetBandwidth };
 struct Act {
     ActKind kind = ActKind::Run;
     double value = 0.0;   // Run: 1 start / 0 stop; SetMode: the FOXAPI_DEMOD_* number; SetCentre and Tune: Hz; Volume: 0..1
@@ -162,6 +199,7 @@ struct RadioIn {
     double tunedHz = 0.0, centreHz = 0.0, spanHz = 0.0;   // spanHz: the sample rate, what the radio sees
     double volume = 0.0;
     unsigned demod = 0;
+    double bandwidthHz = 0.0;
 };
 // The one play key: starts a stopped radio, stops a running one.
 std::vector<Act> actsForPlay(bool runningNow);
@@ -170,6 +208,22 @@ std::vector<Act> actsForPlay(bool runningNow);
 std::vector<Act> actsForStation(const RadioIn& radio, const cascade::core::firstsound::Band& band, double hz);
 // One tenth up or down; nothing when the volume is already at that end.
 std::vector<Act> actsForVolume(const RadioIn& radio, int stepDelta);
+
+// What a press on an activity does, in this order: `first` (the radio's Play, when a decoder is about to start on a stopped radio), `ops` (the plugin commands), `last` (the radio back where it was).
+enum class PluginOpKind { Stop, RunMode, Start };
+struct PluginOp {
+    PluginOpKind kind = PluginOpKind::Start;
+    std::string file;
+    int mode = 0;            // RunMode: 0 AUTO, 2 STOPPED
+    bool endMute = false;    // Stop: it was holding the sound
+};
+struct SwitchPlan {
+    std::vector<Act> first;
+    std::vector<PluginOp> ops;
+    std::vector<Act> last;
+};
+// `toId` is the rail item pressed; `muteFiles` the module files that hold the sound muted. Changes `m` (the started list and the radio remembered).
+SwitchPlan planSwitch(Memory& m, const std::vector<slintkit::PluginRow>& rows, const std::vector<std::string>& muteFiles, const RadioIn& radio, const std::string& toId);
 
 // THE VIEW AND THE RAIL CHOICE. Whether the Simple view is up (the saved choice) and which rail item is chosen. Switching the view never acts on the engine, so a radio that plays keeps playing.
 class Session {

@@ -45,7 +45,7 @@ void texts() {
     // the three words the tree and the setup already use, each with one short line under it
     CHECK(wm::faceName(Face::Simple) == "Simple");
     CHECK(wm::faceName(Face::Standard) == "Standard");
-    CHECK(wm::faceName(Face::Legacy) == "Legacy");
+    CHECK(wm::faceName(Face::Legacy) == "Classic");   // lane SV2 (0.99.122): the word the setup uses; the saved word stays "legacy"
     CHECK(wm::faceLine(Face::Simple) == "Big buttons, the things most people do");
     CHECK(wm::faceLine(Face::Standard) == "Every control");
     CHECK(wm::faceLine(Face::Legacy) == "The old window");
@@ -78,6 +78,9 @@ void choicesInEachFace() {
             CHECK(has(k.line, "This window closes and reopens.") == crosses);
             CHECK(has(k.line, wm::faceLine(k.face)));
             if (crosses) { CHECK(endsWith(k.line, "This window closes and reopens.")); }
+            // TWO SENTENCES NEVER RUN TOGETHER (0.99.121 showed "The old window This window closes and reopens."): the second stands on its own line, and the spoken one has its stop
+            if (crosses) { CHECK(endsWith(k.line, "\nThis window closes and reopens.")); }
+            if (crosses) { CHECK(has(k.accessible, ". This window closes and reopens.")); }
             else { CHECK(k.line == wm::faceLine(k.face)); }
         }
         CHECK(now == 1);

@@ -100,17 +100,17 @@ std::string programSpelling(std::string text) {
 }
 std::string missingSentence(Window target) {
     return target == Window::Legacy
-               ? programSpelling(tr("The Legacy window could not be opened: its program (cascade.exe) was not found beside this one. You are still in the new window."))
-               : programSpelling(tr("The new window could not be opened: its program (foxsdr-slint.exe) was not found beside this one. You are still in the Legacy window."));
+               ? programSpelling(tr("The Classic window could not be opened: its program (cascade.exe) was not found beside this one. You are still in the new window."))
+               : programSpelling(tr("The new window could not be opened: its program (foxsdr-slint.exe) was not found beside this one. You are still in the Classic window."));
 }
 std::string failedSentence(Window target, unsigned long err) {
-    return cascade::core::formatText(target == Window::Legacy ? tr("The Legacy window could not be started (Windows error %lu). You are back in the new window.")
-                                                              : tr("The new window could not be started (Windows error %lu). You are back in the Legacy window."),
+    return cascade::core::formatText(target == Window::Legacy ? tr("The Classic window could not be started (Windows error %lu). You are back in the new window.")
+                                                              : tr("The new window could not be started (Windows error %lu). You are back in the Classic window."),
                                      err);
 }
 std::string lockedSentence(Window target) {
-    return target == Window::Legacy ? std::string(tr("The settings file was still in use, so the Legacy window was not started. You are back in the new window."))
-                                    : std::string(tr("The settings file was still in use, so the new window was not started. You are back in the Legacy window."));
+    return target == Window::Legacy ? std::string(tr("The settings file was still in use, so the Classic window was not started. You are back in the new window."))
+                                    : std::string(tr("The settings file was still in use, so the new window was not started. You are back in the Classic window."));
 }
 
 #if defined(_WIN32)
@@ -342,9 +342,9 @@ std::string noteSentence(const Marker& m, Window now) {
 std::string busyQuestion(Busy b, Window target) {
     if (!b.any()) { return std::string(); }
     if (target == Window::Legacy) {
-        if (b.recording && b.patch) { return tr("A recording and a patch are running. Switching to the Legacy window finishes the recording and stops the patch first."); }
-        if (b.recording) { return tr("A recording is running. Switching to the Legacy window finishes and saves it first."); }
-        return tr("A patch is running. Switching to the Legacy window stops it first.");
+        if (b.recording && b.patch) { return tr("A recording and a patch are running. Switching to the Classic window finishes the recording and stops the patch first."); }
+        if (b.recording) { return tr("A recording is running. Switching to the Classic window finishes and saves it first."); }
+        return tr("A patch is running. Switching to the Classic window stops it first.");
     }
     if (b.recording && b.patch) { return tr("A recording and a patch are running. Switching to the new window finishes the recording and stops the patch first."); }
     if (b.recording) { return tr("A recording is running. Switching to the new window finishes and saves it first."); }

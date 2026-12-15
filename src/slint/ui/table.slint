@@ -352,6 +352,7 @@ export component Table inherits Rectangle {
         font-family: Theme.font-ui;
         font-size: Theme.font-small;
         horizontal-alignment: left;
+        wrap: word-wrap;       // a sentence, never cut off (0.99.121 showed "Decoded aircraft, ships and stat...")
         overflow: elide;
     }
 
