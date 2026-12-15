@@ -828,9 +828,11 @@ std::string sessionRowText(const SessionRow& r, const std::function<std::string(
     if (!r.ok) { return line + "  " + (tr ? tr("cannot be read") : std::string("cannot be read")); }
     line += "  " + durationText(r.lengthMs);
     // THE NUMBER INSIDE THE TEXT (0.99.121 join, hand change f): one key per sentence ("%d radio", "%d radios", "%d object", "%d objects"), so a language that changes the word by the number can
+    // Each key is written out where it is chosen, inside FOX_TR_NOOP: tools/i18n_keys.py and tests/test_i18n.cpp only see a string literal inside tr(...) or FOX_TR_NOOP(...), and
+    // a key that went through a variable here ("counted("%d radio", ...)") was in no catalogue, so every language showed English (found by LT1 in the 0.99.121 translation pass).
     const auto counted = [&tr](const char* key, int n) { return cascade::core::formatText((tr ? tr(key) : std::string(key)).c_str(), n); };
-    line += "  " + (r.radios == 1 ? counted("%d radio", r.radios) : counted("%d radios", r.radios));
-    line += "  " + (r.objects == 1 ? counted("%d object", r.objects) : counted("%d objects", r.objects));
+    line += "  " + counted(r.radios == 1 ? FOX_TR_NOOP("%d radio") : FOX_TR_NOOP("%d radios"), r.radios);
+    line += "  " + counted(r.objects == 1 ? FOX_TR_NOOP("%d object") : FOX_TR_NOOP("%d objects"), r.objects);
     return line;
 }
 

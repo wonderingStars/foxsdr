@@ -12,6 +12,7 @@
 // Map data here is generated; no real call sign, position of a person or address.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "mapj_logic.hpp"
+#include "core/i18n.hpp"
 #include "gui/track_metrics.hpp"
 #include "test_check.hpp"
 
@@ -944,6 +945,32 @@ void sectionSessions() {
         r.objects = n;
         const std::string want = std::to_string(n) + (n == 1 ? " radio  " : " radios  ") + std::to_string(n) + (n == 1 ? " object" : " objects");
         CHECK(sessionRowText(r, nullptr) == "2026-12-14 03:12 UTC  04:10  " + want);
+    }
+    // WITH A CATALOGUE LOADED the row comes out in that language, for one and for any other count. The four keys went through a variable until LT1's pass found them in no
+    // catalogue (tools/i18n_keys.py cannot see a key that is not a literal inside tr() or FOX_TR_NOOP()), so every language showed English.
+    {
+        const std::string was = cascade::i18n::current();
+        const auto say = [](const std::string& k) { return std::string(cascade::i18n::tr(k.c_str())); };
+        struct Want { const char* code; const char* one; const char* many; };
+        const Want wants[] = {
+            {"de", "1 SDR  1 Objekt", "2 SDRs  120 Objekte"},
+            {"fr", "1 radio  1 objet", "2 radios  120 objets"},
+            {"pl", "1 radio  1 obiekt", "Radia: 2  Obiekty: 120"},
+            {"ru", "1 радио  1 объект", "Радио: 2  Объекты: 120"},
+        };
+        for (const Want& w : wants) {
+            cascade::i18n::setLanguage(w.code);
+            r.radios = 1;
+            r.objects = 1;
+            CHECK(sessionRowText(r, say) == std::string("2026-12-14 03:12 UTC  04:10  ") + w.one);
+            r.radios = 2;
+            r.objects = 120;
+            CHECK(sessionRowText(r, say) == std::string("2026-12-14 03:12 UTC  04:10  ") + w.many);
+        }
+        cascade::i18n::setLanguage(was);
+        r.radios = 2;
+        r.objects = 120;
+        CHECK(sessionRowText(r, say) == "2026-12-14 03:12 UTC  04:10  2 radios  120 objects");   // back in English
     }
     r.radios = 1;
     r.objects = 1;

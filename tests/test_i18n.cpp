@@ -1089,6 +1089,13 @@ void testShippedCatalogues() {
     const std::vector<fs::path> files = catalogueFiles();
     std::printf("  shipped catalogues: %zu in resources/lang\n", files.size());
     const std::set<std::string> used = sourceKeys(fs::path(g_root) / "src");
+    // THE SESSIONS ROW'S COUNT TEXTS ARE KEYS. src/slint/mapj_logic.cpp picks one of four whole sentences by the count and hands it to tr(); the four went through a variable,
+    // which the extractor cannot read, so they were in no catalogue and every language showed English while this test stayed green. Each must be written out inside
+    // FOX_TR_NOOP(...) (or tr(...)) where it is chosen, so that they are keys and the catalogues are checked for them.
+    for (const char* key : {"%d radio", "%d radios", "%d object", "%d objects"}) {
+        if (used.count(key) == 0) { std::printf("      \"%s\" is asked for by the Sessions row but is not a key the extractor sees: write it inside FOX_TR_NOOP(...)\n", key); }
+        CHECK(used.count(key) == 1);
+    }
     std::printf("      the source asks for %zu keys\n", used.size());
     // The extractor must be reading the real tree, not an empty one: these
     // keys are in src/ today (the country table and the settings section).
