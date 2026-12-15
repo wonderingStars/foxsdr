@@ -171,7 +171,8 @@ int main() {
     const std::string mainSrc = code(readFile(root / "src" / "main.cpp"));
     const std::size_t windowScope = mainSrc.find("cascade::gui::AppWindow app(");
     const std::size_t relaunchFlag = mainSrc.find("app.relaunchWithSoftwareGl()");
-    const std::size_t watcherOff = mainSrc.find("sentinelSetEnabled(false)");
+    // The watcher is switched off AFTER the flag is read (the Store copy's hand-over, further up in main(), switches it off too, before the window exists: that one is not the relaunch's).
+    const std::size_t watcherOff = mainSrc.find("sentinelSetEnabled(false)", relaunchFlag);
     const std::size_t relaunch = mainSrc.find("softgl::relaunchAndWait()");
     CHECK(windowScope != std::string::npos && relaunchFlag != std::string::npos && watcherOff != std::string::npos &&
           relaunch != std::string::npos);

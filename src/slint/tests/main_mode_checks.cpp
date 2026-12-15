@@ -157,6 +157,43 @@ int runModeSwitchChecks() {
     const std::vector<View> views = {{"standard", false, 1, "Standard"}, {"simple", true, 0, "Simple"}};
     const std::vector<std::uint32_t> widths = {624, 800, 1024, 1280, 1920};
 
+    // (d0) THE FIRST CONTROL TAB REACHES, on a window nobody has focused yet. It runs before every section that opens and shuts the list: shutting a list gives the focus back to the key
+    // (2026-12-15, the mode key after Escape), so after those sections the key already holds it and Tab would go past it.
+    {
+        ui->global<SimpleView>().set_active(false);
+        publish(ui, 1, "Standard");
+        G.set_open(false);
+        frame(1024, 700);
+        chosen = -1;
+        chosenCount = 0;
+        auto& probe = ui->global<FocusProbe>();     // the title bar's keys say here which of them took the focus (theme.slint: nothing reads it in a release)
+        probe.set_place("");
+        int taps = 0;
+        std::string at;
+        while (taps < 4 && at != "key:Standard") {
+            keyTap(win, u8"\t");                      // the first thing Tab reaches
+            ++taps;
+            frame(1024, 700);
+            at = std::string(probe.get_place());
+            std::printf("  Tab %d: the keyboard is at '%s'\n", taps, at.c_str());
+        }
+        // A test window starts with no focus, so Tab's first press lands on the window's own shortcut scope (it names nothing: the probe stays empty); the second is the first control. In the program the
+        // shortcut scope already holds the focus (the window's forward-focus), so there the first press reaches the key. Either way no other named control comes before it.
+        CHECKV(at == "key:Standard" && taps <= 2, "the view key is the first control Tab reaches: it landed on '%s' after %d Tab(s)", at.c_str(), taps);
+        keyTap(win, u8" ");                           // Space presses it
+        settle(milliseconds(30));
+        CHECKV(G.get_open(), "Space on the view key opens the list");
+        // Escape shuts the list, and the focus is the key's again (the list's own focus scope went with it): the next Space opens it again.
+        probe.set_place("");
+        keyTap(win, slint::platform::key_codes::Escape);
+        settle(milliseconds(30));
+        frame(1024, 700);
+        CHECKV(!G.get_open() && std::string(probe.get_place()) == "key:Standard", "Escape shuts the list and the keyboard is back on the key: open %d, at '%s'", G.get_open() ? 1 : 0, std::string(probe.get_place()).c_str());
+        keyTap(win, u8" ");
+        settle(milliseconds(30));
+        CHECKV(G.get_open(), "Space on the key opens the list again after Escape");
+    }
+
     for (const View& v : views) {
         ui->global<SimpleView>().set_active(v.simple);
         for (const std::uint32_t w : widths) {
@@ -272,23 +309,6 @@ int runModeSwitchChecks() {
         frame(1024, 700);
         chosen = -1;
         chosenCount = 0;
-        auto& probe = ui->global<FocusProbe>();     // the title bar's keys say here which of them took the focus (theme.slint: nothing reads it in a release)
-        probe.set_place("");
-        int taps = 0;
-        std::string at;
-        while (taps < 4 && at != "key:Standard") {
-            keyTap(win, u8"\t");                      // the first thing Tab reaches
-            ++taps;
-            frame(1024, 700);
-            at = std::string(probe.get_place());
-            std::printf("  Tab %d: the keyboard is at '%s'\n", taps, at.c_str());
-        }
-        // A test window starts with no focus, so Tab's first press lands on the window's own shortcut scope (it names nothing: the probe stays empty); the second is the first control. In the program the
-        // shortcut scope already holds the focus (the window's forward-focus), so there the first press reaches the key. Either way no other named control comes before it.
-        CHECKV(at == "key:Standard" && taps <= 2, "the view key is the first control Tab reaches: it landed on '%s' after %d Tab(s)", at.c_str(), taps);
-        keyTap(win, u8" ");                           // Space presses it
-        settle(milliseconds(30));
-        CHECKV(G.get_open(), "Space on the view key opens the list");
         G.set_open(false);                            // the rows are tried on their own, so one failure does not hide another
         frame(1024, 700);
         G.set_open(true);
