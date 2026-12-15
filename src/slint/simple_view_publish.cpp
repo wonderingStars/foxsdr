@@ -117,12 +117,15 @@ void SimpleViewPublisher::wire() {
     });
     g.on_play_toggled([this] { if (hooks_.act) { hooks_.act(actsForPlay((state_.flags & FOXAPI_RX_RUNNING) != 0u)); } });
     g.on_previous_station([this] {
+        lookNote_.clear();
         if (hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, -1))); }
     });
     g.on_next_station([this] {
+        lookNote_.clear();
         if (hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, 1))); }
     });
     g.on_station_picked([this](int i) {
+        lookNote_.clear();
         // the station the KEY shows, not the i-th of a list that may have grown since it was drawn
         if (i < 0 || i >= static_cast<int>(chipStations_.size()) || !hooks_.act) { return; }
         hooks_.act(actsForStation(radioIn(state_), stations_.band(), chipStations_[static_cast<std::size_t>(i)].hz));
@@ -130,7 +133,10 @@ void SimpleViewPublisher::wire() {
     g.on_quieter([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), -1)); } });
     g.on_louder([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), 1)); } });
     g.on_look_again([this] {
-        stations_.clear();
+        // the list is emptied only when a sweep can follow (a source that cannot look keeps what was found)
+        if ((state_.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u) { stations_.clear(); }
+        lookAsked_ = true;
+        lookNote_.clear();
         if (hooks_.lookAgain) { hooks_.lookAgain(); }
     });
     g.on_face_toggled([this] {
@@ -168,6 +174,7 @@ void SimpleViewPublisher::pick(const std::string& id) {
     // the key that is already chosen does nothing (the face's own Start / Stop is the control); Radio again still puts away anything Simple left running
     if (id == session_.chosen() && !(id == kRadioId && !memory_.started.empty())) { return; }
     freqNote_.clear();
+    lookNote_.clear();
     if (id != kMoreId) { carryOut(id); }   // looking through "More" stops nothing
     session_.choose(id);
     sigs_.clear();
@@ -280,7 +287,12 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         const auto it = names_.find(static_cast<std::int64_t>(std::llround(hz / 1e5)));
         return it == names_.end() ? std::string() : it->second;
     };
-    std::string sig = std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
+    if (lookAsked_ && !looking) {   // what the look the person asked for came to
+        lookAsked_ = false;
+        lookNote_ = hooks_.lookNote ? hooks_.lookNote() : std::string();
+        if (lookNote_.empty() && !listed.empty()) { lookNote_ = cascade::core::formatText(cascade::i18n::tr("Stations found: %d"), static_cast<int>(listed.size())); }
+    }
+    std::string sig = lookNote_ + "|" + std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
     for (const Station& s : listed) { sig += "|" + stationLabel(s.hz) + nameOf(s.hz); }
     if (!changed("radio", sig)) { return; }
     g.set_face(0);
@@ -310,7 +322,15 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     }
     chipRows_.set(chips);
     chipStations_ = listed;
-    g.set_stations_note(ss(looking ? cascade::i18n::tr("Looking for stations...") : cascade::i18n::tr("No stations found so far. Press Play, then choose Look for stations again.")));
+    // one line under the keys: it is looking; what the look asked for came to; or, with nothing listed, what to do (while playing the list fills as stations are heard)
+    std::string note;
+    if (looking) { note = cascade::i18n::tr("Looking for stations..."); }
+    else if (!lookNote_.empty()) { note = lookNote_; }
+    else if (listed.empty()) {
+        note = playing ? cascade::i18n::tr("Listening for stations. Look for stations again searches the whole band.")
+                       : cascade::i18n::tr("No stations found so far. Press Play, then choose Look for stations again.");
+    }
+    g.set_stations_note(ss(note));
     g.set_looking(looking);
 }
 

@@ -34,6 +34,7 @@ struct Hooks {
     std::function<std::int32_t(std::uint64_t, FoxSpectrumInfo&, float*, std::uint32_t)> spectrum;   // read_spectrum's contract
     std::function<void()> lookAgain;                                    // the first run's FM look, started again (core/first_sound_host.hpp)
     std::function<bool()> looking;                                      // ...and whether it is running
+    std::function<std::string()> lookNote;                              // ...and, when it could not look, why (one sentence); "" after a look that ran
     std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (the setup's own country-and-town entry; the Standard view's position entry only when no window could be made)
     cascade::core::firstsound::Band band;                               // the FM band of this country
 };
@@ -89,6 +90,8 @@ private:
     std::string memorySaved_;
     std::string typed_;              // the search box of "More"
     std::string freqNote_;           // "" or why what was typed was not tuned
+    bool lookAsked_ = false;         // "Look for stations again" was pressed and its answer is not on the page yet
+    std::string lookNote_;           // that answer: how many it found, or why it could not look; "" none
     std::map<std::int64_t, std::string> names_;   // station names heard (RDS), by 100 kHz channel, while the program runs
     std::int64_t tunedChannel_ = 0;
     int tunedTicks_ = 0;             // ticks on this channel: a name is only believed once the tuning has settled

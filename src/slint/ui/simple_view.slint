@@ -429,7 +429,7 @@ component SimpleRadioFace inherits Rectangle {
                 clicked => { SimpleView.station-picked(i); }
             }
         }
-        if SimpleView.stations.length == 0 : Text { text: SimpleView.stations-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
+        if SimpleView.stations-note != "" : Text { text: SimpleView.stations-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
         HorizontalLayout {
             alignment: start;
             Key {
