@@ -718,6 +718,11 @@
 // This op puts the three back: NO_CHANGE when nothing is offered, DENIED on a locked radio (the offer is kept). No arguments; the radio is the offer's own.
 // (0x8430 is the slow-radio banner's, below; 0x8431-0x8433 are held by branches not yet merged: the licensing screens.)
 #define FOXAPP_OP_RETUNE_UNDO            0x8434u
+// The first-run setup's radio check, finished with an existing person who did not take another radio (0.99.122): text is "<kind>:<args>" of the radio their
+// settings name (soapy, a native kind, "file:<path>" or "soundcard:open"), num[0] its sample rate in Hz (0: none recorded). Taken only while the signal generator
+// is running with nothing opening: the engine remembers it exactly as after a start-up restore that failed (so the settings go on naming it) and, for a radio,
+// opens it again.
+#define FOXAPP_OP_KEEP_SAVED_RADIO       0x8435u
 // THE PASSBAND PER MODE (lane E18; AppConfig::modePassbandHz): a passband set by hand is remembered for the mode it was set in and comes back with that mode.
 // FOXAPI_OP_SET_BANDWIDTH is a hand (the slider, a width preset, the web page, CAT) unless its ival[0] says the width is one being RECALLED with a stored tune
 // (a window's quick memory or band place, a saved radio put back, a timed job): that sets the passband and leaves the memory alone.

@@ -19,6 +19,8 @@
 #include <utility>
 #include <vector>
 
+#include "core/app_commands.hpp"
+#include "core/config.hpp"
 #include "setup_win_hooks.hpp"
 #include "test_check.hpp"
 
@@ -203,9 +205,117 @@ void testNoOutputToApply() {
     CHECK(!selectOutputByName(emptyList, "Speakers (Realtek)") && sent2.empty());
 }
 
+// ---- the radio an existing person has, put back after a check (0.99.122) ---------------------------------------------------------------------------------------------------------
+struct SourceEngine {
+    std::int64_t now = 0;
+    std::int64_t opensAt = -1;          // the KEEP_SAVED_RADIO's open is pending until then
+    bool deviceOpen = false;
+    bool comesUp = true;                // false: the saved radio does not open (unplugged)
+    bool running = true;
+    double centre = 89.1e6;
+    struct Sent { std::uint32_t op; std::string text; double num; long long ival; std::int64_t at; };
+    std::vector<Sent> sent;
+    EngineIo io() {
+        EngineIo e;
+        e.nowMs = [this] { return now; };
+        e.sleepMs = [this](int ms) { now += ms; };
+        e.readList = [](std::uint32_t list, std::uint32_t index, FoxListItem* out) -> std::int32_t {
+            if (list != FOXAPI_LIST_DEVICES) { return 0; }
+            if (out && index == 0) { out->id = 77; }
+            return 1;
+        };
+        e.fact = [](const std::string& key, std::string& out) {
+            if (key != "fact.source.id.77") { return false; }
+            out = "siggen";
+            return true;
+        };
+        e.submit = [this](const FoxCommand& c) {
+            sent.push_back({c.op, c.text, c.num[0], c.ival[0], now});
+            if (c.op == FOXAPI_OP_SELECT_SOURCE && std::string(c.text) == "siggen") { deviceOpen = false; }
+            if (c.op == FOXAPP_OP_KEEP_SAVED_RADIO && std::string(c.text).rfind("file:", 0) != 0 && std::string(c.text).rfind("soundcard:", 0) != 0) { opensAt = now + 1500; }
+        };
+        e.state = [this](FoxReceiverState& s) {
+            if (opensAt >= 0 && now >= opensAt) {
+                opensAt = -1;
+                deviceOpen = comesUp;
+            }
+            s.flags = (running ? FOXAPI_RX_RUNNING : 0u) | (deviceOpen ? FOXAPI_RX_DEVICE_OPEN : 0u) | (opensAt >= 0 ? FOXAPI_RX_DEVICE_OPENING : 0u);
+            s.centreHz = centre;
+            return true;
+        };
+        return e;
+    }
+    std::string line() const {   // what was sent, in order
+        std::string out;
+        for (const Sent& s : sent) {
+            if (s.op == FOXAPI_OP_SELECT_SOURCE) { out += "select " + s.text + "; "; }
+            else if (s.op == FOXAPP_OP_KEEP_SAVED_RADIO) { out += "keep " + s.text + " " + std::to_string(static_cast<long long>(s.num)) + "; "; }
+            else if (s.op == FOXAPI_OP_SET_CENTRE) { out += "centre " + std::to_string(static_cast<long long>(s.num)) + "; "; }
+            else if (s.op == FOXAPI_OP_RUN) { out += std::string("run ") + (s.ival ? "1" : "0") + "; "; }
+            else { out += "OTHER; "; }
+        }
+        return out;
+    }
+};
+
+void testTheSavedRadioIsPutBack() {
+    cascade::core::AppConfig cfg;
+    cfg.sourceKind = "rtlsdr";
+    cfg.nativeArgs = "serial=1";
+    cfg.soapyArgs = "driver=old";
+    cfg.sampleRateHz = 2.4e6;
+    SourceEngine r;
+    EngineIo e = r.io();
+    const foxsdr::setupwin::SavedSource s = foxsdr::setupwin::savedSourceFrom(cfg, e);
+    CHECK(s.id == "rtlsdr:serial=1" && s.sampleRateHz == 2.4e6 && s.centreHz == 89.1e6 && s.running);
+    r.centre = 101.7e6;   // the check tuned about
+    foxsdr::setupwin::restoreSavedSource(e, s, 9000);
+    CHECK(r.line() == "select siggen; centre 89100000; keep rtlsdr:serial=1 2400000; run 1; ");
+    CHECK(!r.sent.empty() && r.sent.back().at >= 1500);   // run only once the radio is open
+}
+
+void testARadioThatDoesNotComeBackIsNotWaitedForLong() {
+    cascade::core::AppConfig cfg;
+    cfg.sourceKind = "soapy";
+    cfg.soapyArgs = "driver=lime";
+    cfg.nativeArgs = "serial=9";
+    SourceEngine r;
+    r.running = false;
+    r.comesUp = false;
+    EngineIo e = r.io();
+    const foxsdr::setupwin::SavedSource s = foxsdr::setupwin::savedSourceFrom(cfg, e);
+    foxsdr::setupwin::restoreSavedSource(e, s, 9000);
+    CHECK(r.line() == "select siggen; centre 89100000; keep soapy:driver=lime 2000000; run 0; ");
+    CHECK(r.now < 3000);
+}
+
+void testEverySourceKindAndNone() {
+    SourceEngine r;
+    EngineIo e = r.io();
+    cascade::core::AppConfig cfg;
+    CHECK(foxsdr::setupwin::savedSourceFrom(cfg, e).id.empty());              // the signal generator
+    cfg.sourceKind = "rtlsdr";
+    CHECK(foxsdr::setupwin::savedSourceFrom(cfg, e).id.empty());              // a kind with no arguments names no radio
+    cfg.sourceKind = "soundcard";
+    CHECK(foxsdr::setupwin::savedSourceFrom(cfg, e).id == "soundcard:open");
+    cfg.sourceKind = "file";
+    cfg.iqFilePath = "C:/recordings/one.wav";
+    CHECK(foxsdr::setupwin::savedSourceFrom(cfg, e).id == "file:C:/recordings/one.wav");
+    foxsdr::setupwin::restoreSavedSource(e, foxsdr::setupwin::savedSourceFrom(cfg, e), 9000);
+    CHECK(r.line() == "select siggen; centre 89100000; select file:C:/recordings/one.wav; keep file:C:/recordings/one.wav 2000000; run 1; ");
+    SourceEngine none;
+    EngineIo n = none.io();
+    cascade::core::AppConfig gen;
+    foxsdr::setupwin::restoreSavedSource(n, foxsdr::setupwin::savedSourceFrom(gen, n), 9000);
+    CHECK(none.line() == "select siggen; centre 89100000; run 1; ");
+}
+
 }  // namespace
 
 int main() {
+    testTheSavedRadioIsPutBack();
+    testARadioThatDoesNotComeBackIsNotWaitedForLong();
+    testEverySourceKindAndNone();
     testTheChosenOutputIsApplied();
     testNoOutputToApply();
     testNothingOnTheAir();

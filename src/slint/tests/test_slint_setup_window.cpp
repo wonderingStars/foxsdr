@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -36,7 +37,93 @@ Frame draw(Rig& r, slint::ComponentHandle<SetupWindow>& win, const char* name) {
     Frame f = foxsdr::slinttest::render(win->window(), kW, kH);
     const std::string path = (g_out / (std::string(name) + ".png")).string();
     CHECK(f.savePng(path));
+    // the smallest window it can be made (setup_window.slint's min size)
+    const Frame small = foxsdr::slinttest::render(win->window(), 640, 560);
+    CHECK(small.savePng((g_out / (std::string(name) + "-small.png")).string()));
+    (void)foxsdr::slinttest::render(win->window(), kW, kH);
     return f;
+}
+
+// THE PERSON WHO UPDATES (0.99.122): the same window over their own settings. A long-time user: an RTL-SDR, a position, usage reports off, two plugins.
+struct Updated {
+    World w;
+    std::shared_ptr<SilentSoundPort> sound = std::make_shared<SilentSoundPort>(std::vector<std::string>{"Speakers", "Headphones"}, 0);
+    std::shared_ptr<FakeStore> store = std::make_shared<FakeStore>();
+    std::unique_ptr<SetupHost> host;
+    explicit Updated(const char* name, const char* found = "rtl") {
+        if (std::string(found) == "rtl") { addRtl(w.inv, "USB\\A", true); }
+        HostPorts p;
+        p.settingsDir = freshDir(name);
+        fs::create_directories(p.settingsDir);
+        std::ofstream(p.settingsDir / "config.json") << "{}";   // the offer is for a profile that has settings
+        p.origin = Origin::Update;
+        p.radioHooks = w.hooks();
+        p.sound = sound;
+        p.plugins = store;
+        p.pluginsDir = (p.settingsDir / "plugins").string();
+        p.data = &data();
+        p.catalogue = catalogue();
+        CurrentSettings now;
+        now.sourceKind = "rtlsdr";
+        now.radioName = "RTL-SDR";
+        now.positionSet = true;
+        now.latDeg = 52.5;
+        now.lonDeg = -1.5;
+        now.usageReports = false;
+        now.look = Look::Standard;
+        now.installedIds = {"cw-decoder", "rtty-decoder"};
+        p.current = now;
+        p.today = 20000;
+        host = std::make_unique<SetupHost>(std::move(p), SetupHost::Mode::Setup);
+    }
+    void pump(int n = 6) {
+        for (int i = 0; i < n; ++i) {
+            w.now += 100;
+            host->step();
+            host->poll();
+        }
+    }
+};
+
+void updatedPictures(slint::ComponentHandle<SetupWindow>& win) {
+    Updated u("u01");
+    const auto shot = [&](const char* name) {
+        Rig view("u-draw");   // only to reuse draw(): the host drawn is swapped in
+        view.host.swap(u.host);
+        draw(view, win, name);
+        view.host.swap(u.host);
+    };
+    const auto next = [&] {
+        CHECK(u.host->act("next"));
+        u.pump();
+    };
+    shot("U01-welcome");
+    CHECK(u.host->act("welcome.start"));
+    u.pump();
+    shot("U02-radio-kept");
+    CHECK(u.host->act("radio.check"));
+    u.pump();
+    shot("U03-radio-checked");
+    CHECK(u.host->act("radio.keep"));
+    u.pump();
+    shot("U09-sound");
+    CHECK(u.host->act("sound.play"));
+    shot("U09b-sound-played");
+    CHECK(u.host->act("sound.yes"));
+    u.pump();
+    shot("U10-antennas");
+    next();
+    shot("U11-location");
+    next();
+    shot("U12-plugins");
+    CHECK(u.host->act("plug.choose"));
+    shot("U13-plugins-choose");
+    next();
+    shot("U15-look");
+    next();
+    shot("U16-privacy");
+    CHECK(u.host->act("finish"));
+    shot("U17-done");
 }
 
 // Several of the screens are made by running the host through the stand-in world.
@@ -168,6 +255,7 @@ void pictures() {
         CHECK(r.host->act("finish"));
         draw(r, win, "17-done");
     }
+    updatedPictures(win);
     {   // the stop screen, and the existing-user sheet
         Rig r("p-blocked", Origin::NewProfile, RunGuard::Elevated);
         draw(r, win, "A6-blocked");

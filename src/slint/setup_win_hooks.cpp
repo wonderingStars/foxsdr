@@ -80,7 +80,69 @@ bool deviceOpening(EngineIo& io) {
     return io.state && io.state(st) && (st.flags & FOXAPI_RX_DEVICE_OPENING) != 0u;
 }
 
+// Let go of the device the engine's own way: the signal generator is row 0 of the source list.
+void selectGenerator(EngineIo& io) {
+    FoxListItem item{};
+    item.structSize = sizeof(item);
+    std::string id;
+    if (io.readList && io.readList(FOXAPI_LIST_DEVICES, 0, &item) > 0 && io.fact && io.fact("fact.source.id." + std::to_string(item.id), id) && !id.empty()) {
+        FoxCommand sel = cmd(FOXAPI_OP_SELECT_SOURCE);
+        std::snprintf(sel.text, sizeof(sel.text), "%s", id.c_str());
+        send(io, sel);
+    }
+}
+
 }  // namespace
+
+SavedSource savedSourceFrom(const cascade::core::AppConfig& cfg, EngineIo& io) {
+    SavedSource s;
+    const std::string& kind = cfg.sourceKind;
+    if (kind == "soundcard") { s.id = "soundcard:open"; }
+    else if (kind == "file") { if (!cfg.iqFilePath.empty()) { s.id = "file:" + cfg.iqFilePath; } }
+    else if (kind == "soapy") { if (!cfg.soapyArgs.empty()) { s.id = "soapy:" + cfg.soapyArgs; } }
+    else if (kind != "siggen" && !cfg.nativeArgs.empty()) { s.id = kind + ":" + cfg.nativeArgs; }
+    s.sampleRateHz = cfg.sampleRateHz;
+    FoxReceiverState st{};
+    st.structSize = sizeof(st);
+    if (io.state && io.state(st)) {
+        s.centreHz = st.centreHz;
+        s.running = (st.flags & FOXAPI_RX_RUNNING) != 0u;
+    }
+    return s;
+}
+
+void restoreSavedSource(EngineIo& io, const SavedSource& saved, int openWaitMs) {
+    // an open the check still has going finishes first: nothing may be picked while one is pending
+    for (const std::int64_t t0 = nowOf(io); deviceOpening(io) && nowOf(io) - t0 < openWaitMs;) { sleepFor(io, 100); }
+    selectGenerator(io);
+    if (saved.centreHz > 0.0) {   // before the radio opens: it is told the frequency the generator is carrying
+        FoxCommand c = cmd(FOXAPI_OP_SET_CENTRE);
+        c.num[0] = saved.centreHz;
+        send(io, c);
+    }
+    if (!saved.id.empty()) {
+        const bool picked = saved.id.rfind("file:", 0) == 0 || saved.id.rfind("soundcard:", 0) == 0;
+        if (picked) {
+            FoxCommand sel = cmd(FOXAPI_OP_SELECT_SOURCE);
+            std::snprintf(sel.text, sizeof(sel.text), "%s", saved.id.c_str());
+            send(io, sel);
+        }
+        FoxCommand keep = cmd(FOXAPP_OP_KEEP_SAVED_RADIO);   // refused when the pick above already put the source back
+        std::snprintf(keep.text, sizeof(keep.text), "%s", saved.id.c_str());
+        keep.num[0] = saved.sampleRateHz;
+        send(io, keep);
+        if (!picked) {
+            const std::int64_t t0 = nowOf(io);
+            while (!deviceOpen(io) && nowOf(io) - t0 < openWaitMs) {
+                sleepFor(io, 100);
+                if (nowOf(io) - t0 >= 600 && !deviceOpening(io)) { break; }   // the open has answered and there is no radio
+            }
+        }
+    }
+    FoxCommand run = cmd(FOXAPI_OP_RUN);
+    run.ival[0] = saved.running ? 1 : 0;
+    send(io, run);
+}
 
 std::string rowFor(EngineIo& io, const std::string& family, int nth) {
     const std::string word = driverWordForFamily(family);
@@ -299,17 +361,7 @@ sc::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt) {
 
     h.listen = [io](const sc::Candidate&, int look) { return listenWith(*io, look); };
 
-    h.release = [io](const sc::Candidate&) {
-        // let go of the device the engine's own way: the signal generator is row 0 of the source list
-        FoxListItem item{};
-        item.structSize = sizeof(item);
-        std::string id;
-        if (io->readList && io->readList(FOXAPI_LIST_DEVICES, 0, &item) > 0 && io->fact && io->fact("fact.source.id." + std::to_string(item.id), id) && !id.empty()) {
-            FoxCommand sel = cmd(FOXAPI_OP_SELECT_SOURCE);
-            std::snprintf(sel.text, sizeof(sel.text), "%s", id.c_str());
-            send(*io, sel);
-        }
-    };
+    h.release = [io](const sc::Candidate&) { selectGenerator(*io); };
     (void)deviceOpening;
     return h;
 }

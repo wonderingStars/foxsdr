@@ -124,6 +124,14 @@ component Glyph inherits Rectangle {
     }
 }
 
+// A fixed-size mark or control standing level with the text beside it. A `y:` on a child of a HorizontalLayout is ignored (the layout places it at the top), which left 0.99.121's
+// circles, boxes, drawings and keys higher than their words.
+component Mid inherits VerticalLayout {
+    alignment: center;
+    horizontal-stretch: 0;
+    @children
+}
+
 component SetupButton inherits Rectangle {
     in property <string> label;
     in property <int> kind;            // 0 primary, 1 secondary, 2 link
@@ -193,29 +201,32 @@ component ItemRow inherits Rectangle {
         padding-bottom: 8px;
         spacing: 12px;
         alignment: stretch;
-        if root.mode == 1 : Rectangle {
-            width: 20px;
-            height: 20px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: root.on ? Theme.accent : Theme.line-strong;
-            if root.on : Rectangle { width: 10px; height: 10px; x: 5px; y: 5px; border-radius: 5px; background: Theme.accent; }
+        if root.mode == 1 : Mid {
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: root.on ? Theme.accent : Theme.line-strong;
+                if root.on : Rectangle { width: 10px; height: 10px; x: 5px; y: 5px; border-radius: 5px; background: Theme.accent; }
+            }
         }
-        if root.mode == 2 : Rectangle {
-            width: 20px;
-            height: 20px;
-            y: (parent.height - self.height) / 2;
-            border-radius: 5px;
-            border-width: 1px;
-            border-color: root.on ? Theme.accent : Theme.line-strong;
-            background: root.on ? Theme.accent : transparent;
-            if root.on : Glyph { kind: 9; ink: Theme.accent-ink; size: 16px; x: 2px; y: 2px; }
+        if root.mode == 2 : Mid {
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 5px;
+                border-width: 1px;
+                border-color: root.on ? Theme.accent : Theme.line-strong;
+                background: root.on ? Theme.accent : transparent;
+                if root.on : Glyph { kind: 9; ink: Theme.accent-ink; size: 16px; x: 2px; y: 2px; }
+            }
         }
-        Glyph {
-            kind: root.item.icon;
-            ink: root.on ? Theme.accent : root.item.tone == 1 ? Theme.lamp-green : Theme.muted;
-            y: (parent.height - self.height) / 2;
+        if root.item.icon != 0 : Mid {
+            Glyph {
+                kind: root.item.icon;
+                ink: root.on ? Theme.accent : root.item.tone == 1 ? Theme.lamp-green : Theme.muted;
+            }
         }
         VerticalLayout {
             horizontal-stretch: 1;
@@ -236,14 +247,15 @@ component ItemRow inherits Rectangle {
                 overflow: elide;
             }
         }
-        if root.item.tag != "" : Rectangle {
-            y: (parent.height - self.height) / 2;
-            height: 20px;
-            width: tg.preferred-width + 16px;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: Theme.line-strong;
-            tg := Text { text: root.item.tag; color: Theme.muted; font-family: Theme.font-ui; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+        if root.item.tag != "" : Mid {
+            Rectangle {
+                height: 20px;
+                width: tg.preferred-width + 16px;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: Theme.line-strong;
+                tg := Text { text: root.item.tag; color: Theme.muted; font-family: Theme.font-ui; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+            }
         }
         if root.item.state != "" : Text {
             text: root.item.state;
@@ -252,12 +264,13 @@ component ItemRow inherits Rectangle {
             font-size: 13px;
             vertical-alignment: center;
         }
-        if root.item.action-label != "" : SetupButton {
-            y: (parent.height - self.height) / 2;
-            label: root.item.action-label;
-            kind: 1;
-            height: 32px;
-            clicked => { root.action(); }
+        if root.item.action-label != "" : Mid {
+            SetupButton {
+                label: root.item.action-label;
+                kind: 1;
+                height: 32px;
+                clicked => { root.action(); }
+            }
         }
     }
 }
@@ -304,7 +317,7 @@ export component SetupWindow inherits Window {
     background: Theme.bg;
     default-font-family: Theme.font-ui;
 
-    property <bool> list-screen: root.screen == "radios" || root.screen == "sound" || root.screen == "plugins-install" || root.screen == "done" || root.screen == "welcome";   // not-translated: the host's own action word
+    property <bool> list-screen: root.screen == "radios" || root.screen == "sound" || root.screen == "plugins-install" || root.screen == "done";   // not-translated: the host's own action word
     property <length> grid-gap: 10px;
 
     VerticalLayout {
@@ -323,12 +336,13 @@ export component SetupWindow inherits Window {
                     spacing: 8px;
                     alignment: end;
                     Text { text: root.step-line; color: Theme.muted; font-size: 12px; vertical-alignment: center; }
-                    for n in root.step-count : Rectangle {
-                        y: (parent.height - self.height) / 2;
-                        width: 18px;
-                        height: 4px;
-                        border-radius: 2px;
-                        background: n + 1 < root.step-number ? Theme.lamp-green : n + 1 == root.step-number ? Theme.accent : Theme.line;
+                    for n in root.step-count : Mid {
+                        Rectangle {
+                            width: 18px;
+                            height: 4px;
+                            border-radius: 2px;
+                            background: n + 1 < root.step-number ? Theme.lamp-green : n + 1 == root.step-number ? Theme.accent : Theme.line;
+                        }
                     }
                 }
             }
@@ -374,15 +388,16 @@ export component SetupWindow inherits Window {
                         padding-left: 14px;
                         padding-right: 14px;
                         spacing: 12px;
-                        Rectangle {
-                            width: 22px;
-                            y: (parent.height - self.height) / 2;
-                            height: 22px;
-                            border-radius: 11px;
-                            border-width: 2px;
-                            border-color: r.state == 2 ? Theme.lamp-green : r.state == 3 ? Theme.lamp-amber : r.state == 4 ? Theme.lamp-red : r.state == 1 ? Theme.accent : Theme.line-strong;
-                            background: r.state == 2 ? Theme.lamp-green : transparent;
-                            if r.state == 2 : Glyph { kind: 9; ink: Theme.accent-ink; size: 16px; x: 1px; y: 1px; }
+                        Mid {
+                            Rectangle {
+                                width: 22px;
+                                height: 22px;
+                                border-radius: 11px;
+                                border-width: 2px;
+                                border-color: r.state == 2 ? Theme.lamp-green : r.state == 3 ? Theme.lamp-amber : r.state == 4 ? Theme.lamp-red : r.state == 1 ? Theme.accent : Theme.line-strong;
+                                background: r.state == 2 ? Theme.lamp-green : transparent;
+                                if r.state == 2 : Glyph { kind: 9; ink: Theme.accent-ink; size: 16px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                            }
                         }
                         Text { text: r.label; color: Theme.fg; font-size: 15px; font-weight: 600; vertical-alignment: center; min-width: 190px; }
                         Text { text: r.text; color: r.state == 0 ? Theme.dim : Theme.muted; font-size: 14px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
@@ -395,21 +410,21 @@ export component SetupWindow inherits Window {
                     background: Theme.card;
                     border-width: 1px;
                     border-color: root.panel-tone == 1 ? Theme.accent : root.panel-tone == 2 ? Theme.lamp-red : Theme.line;
-                    height: pl.preferred-height + 28px;
+                    height: max(56px, pl.preferred-height);
                     pl := HorizontalLayout {
                         padding: 14px;
                         spacing: 14px;
-                        Glyph { kind: root.panel-icon; ink: root.panel-tone == 2 ? Theme.lamp-red : root.panel-tone == 1 ? Theme.accent : Theme.muted; size: 28px; y: 4px; }
+                        if root.panel-icon != 0 : Mid { Glyph { kind: root.panel-icon; ink: root.panel-tone == 2 ? Theme.lamp-red : root.panel-tone == 1 ? Theme.accent : Theme.muted; size: 28px; } }
                         VerticalLayout {
                             horizontal-stretch: 1;
+                            alignment: center;
                             spacing: 3px;
                             Text { text: root.panel-title; color: Theme.fg; font-size: 16px; font-weight: 600; wrap: word-wrap; }
-                            Text { text: root.panel-text; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
+                            if root.panel-text != "" : Text { text: root.panel-text; color: Theme.muted; font-size: 14px; wrap: word-wrap; }
                         }
-                        if root.screen == "privacy" : Rectangle {   // not-translated: the host's own action word
+                        if root.screen == "privacy" : Mid { Rectangle {   // not-translated: the host's own action word
                             width: 44px;
                             height: 24px;
-                            y: 8px;
                             border-radius: 12px;
                             background: root.usage-reports ? Theme.accent : Theme.line-strong;
                             accessible-role: switch;
@@ -426,7 +441,7 @@ export component SetupWindow inherits Window {
                                 background: root.usage-reports ? Theme.accent-ink : Theme.fg;
                             }
                             TouchArea { mouse-cursor: pointer; clicked => { root.act("privacy", root.usage-reports ? 0 : 1, ""); } }   // not-translated: the host's own action word
-                        }
+                        } }
                     }
                 }
                 for n in root.notes : Text { text: n; color: Theme.muted; font-size: 12px; wrap: word-wrap; }
@@ -448,8 +463,8 @@ export component SetupWindow inherits Window {
                     }
                 }
 
-                // antennas and looks: cards in a grid
-                if root.screen == "antennas" || root.screen == "look" : Rectangle {   // not-translated: the host's own action word
+                // welcome, antennas and looks: cards in a grid
+                if root.screen == "welcome" || root.screen == "antennas" || root.screen == "look" : Rectangle {   // not-translated: the host's own action word
                     property <int> cols: root.screen == "look" ? 1 : 2;   // not-translated: the host's own action word
                     height: Math.ceil(root.items.length / self.cols) * (root.screen == "look" ? 84px : 62px) + 4px;   // not-translated: the host's own action word
                     for it[i] in root.items : ItemRow {
@@ -458,7 +473,7 @@ export component SetupWindow inherits Window {
                         width: parent.width / parent.cols - 8px;
                         height: root.screen == "look" ? 76px : 54px;   // not-translated: the host's own action word
                         item: it;
-                        mode: root.screen == "antennas" ? 2 : 1;   // not-translated: the host's own action word
+                        mode: root.screen == "antennas" ? 2 : root.screen == "look" ? 1 : 0;   // not-translated: the host's own action word
                         pressed => { root.act(root.screen == "antennas" ? "ant.toggle" : "look", i, it.id); }   // not-translated: the host's own action word
                     }
                 }
@@ -486,8 +501,9 @@ export component SetupWindow inherits Window {
                                 padding-left: 10px;
                                 padding-right: 10px;
                                 spacing: 8px;
-                                Glyph { kind: 9; ink: it.dim ? Theme.lamp-amber : Theme.lamp-green; size: 16px; y: 8px; }
+                                Mid { Glyph { kind: 9; ink: it.dim ? Theme.lamp-amber : Theme.lamp-green; size: 16px; } }
                                 Text { text: it.title; color: Theme.fg; font-size: 13px; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                                if it.state != "" : Text { text: it.state; color: Theme.muted; font-size: 11px; vertical-alignment: center; }
                             }
                         }
                     }
@@ -557,21 +573,23 @@ export component SetupWindow inherits Window {
         Rectangle {
             height: 70px;
             background: Theme.strip;
-            Rectangle { height: 1px; background: Theme.line; }
+            Rectangle { y: 0px; height: 1px; background: Theme.line; }
             HorizontalLayout {
                 padding-left: 24px;
                 padding-right: 24px;
                 padding-top: 14px;
                 padding-bottom: 14px;
                 spacing: 10px;
-                if root.can-back : SetupButton { label: root.back-label; kind: 2; clicked => { root.act("back", 0, ""); } }   // not-translated: the host's own action word
+                if root.can-back : Mid { SetupButton { label: root.back-label; kind: 2; clicked => { root.act("back", 0, ""); } } }   // not-translated: the host's own action word
                 Text { text: root.foot-note; color: Theme.muted; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                 if root.busy : Text { text: "..."; color: Theme.accent; font-size: 22px; vertical-alignment: center; }
-                for b in root.buttons : SetupButton {
-                    label: b.label;
-                    kind: b.kind;
-                    enabled: b.enabled;
-                    clicked => { root.act(b.id, 0, ""); }
+                for b in root.buttons : Mid {
+                    SetupButton {
+                        label: b.label;
+                        kind: b.kind;
+                        enabled: b.enabled;
+                        clicked => { root.act(b.id, 0, ""); }
+                    }
                 }
             }
         }

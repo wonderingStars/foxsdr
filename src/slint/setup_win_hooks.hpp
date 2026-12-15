@@ -24,6 +24,7 @@
 #include <string>
 #include <vector>
 
+#include "core/config.hpp"
 #include "core/setup_host.hpp"
 #include "core/setup_radio_check.hpp"
 #include "core/winusb_install.hpp"
@@ -60,6 +61,17 @@ std::string rowFor(EngineIo& io, const std::string& family, int nth);
 // device with exactly this name is found, and the number the engine gave it (value[0], what AUDIO_DEVICE takes) is sent. False, and nothing sent, for an empty name (the Windows default stands),
 // a name the engine does not list, or an engine with no list.
 bool selectOutputByName(EngineIo& io, const std::string& name);
+
+// THE SOURCE AN EXISTING PERSON HAD when setup opened (0.99.122). The radio check ends on the signal generator, so when they did not take another radio the one their
+// settings name is put back: the same radio, rate, frequency and running state. A radio that does not open is still remembered by the engine (KEEP_SAVED_RADIO).
+struct SavedSource {
+    std::string id;                  // "<kind>:<arguments>"; empty: the signal generator
+    double sampleRateHz = 0.0;
+    double centreHz = 0.0;           // 0: not known
+    bool running = false;
+};
+SavedSource savedSourceFrom(const cascade::core::AppConfig& cfg, EngineIo& io);
+void restoreSavedSource(EngineIo& io, const SavedSource& saved, int openWaitMs);
 
 cascade::core::setupcheck::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt);
 

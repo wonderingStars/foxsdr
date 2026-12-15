@@ -500,7 +500,7 @@ void testPrivacyAndFinish() {
     // the answers are in the settings folder and say nothing but the answers
     const json saved = json::parse(slurp(f.answersPath()));
     CHECK(saved["status"] == "done" && saved["look"] == "standard" && saved["privacy"]["usageReports"] == false);
-    CHECK(listing(dir) == std::set<std::string>({kSetupFile, sys::kFirstRunMarker}));   // nothing else was written: no config, no plugins folder, no bookmarks
+    CHECK(listing(dir) == std::set<std::string>({kSetupFile, sys::kFirstRunMarker, kSetupOfferedFile}));   // nothing else was written: no config, no plugins folder, no bookmarks
 }
 
 void testApplyToConfig() {
@@ -562,28 +562,29 @@ void testResumeAndExisting() {
         SetupFlow again(dir, Origin::NewProfile);
         CHECK(!SetupFlow::open(dir, Origin::NewProfile, RunGuard::Ok, again));   // never forced a second time
     }
-    {   // EXISTING PROFILES NEVER SEE SETUP: a 0.99.120 profile has config.json, or at least the old marker
+    {   // EXISTING PROFILES ARE OFFERED SETUP ONCE (0.99.122; 0.99.121 never showed it to them, and the owner rejected that): a 0.99.120 profile has config.json, or at least the old marker
         const fs::path withConfig = fresh("existing1");
         spit(withConfig / "config.json", R"({"sourceKind":"rtlsdr"})");
         spit(withConfig / "bookmarks.json", "[]");
-        CHECK(setupNeed(withConfig) == SetupNeed::NotNeeded);
+        CHECK(setupNeed(withConfig) == SetupNeed::Update);
         const fs::path withMarker = fresh("existing2");
         spit(withMarker / sys::kFirstRunMarker, "1\n");
-        CHECK(setupNeed(withMarker) == SetupNeed::NotNeeded);
+        CHECK(setupNeed(withMarker) == SetupNeed::Update);
         const fs::path both = fresh("existing3");
         spit(both / "config.json", "{}");
         spit(both / sys::kFirstRunMarker, "1\n");
-        CHECK(setupNeed(both) == SetupNeed::NotNeeded);
+        CHECK(setupNeed(both) == SetupNeed::Update);
         CHECK(!sys::firstRunNeeded(withConfig) && !sys::firstRunNeeded(withMarker));                       // and the old rule agrees, for its other callers
         SetupFlow f(withConfig, Origin::NewProfile);
         CHECK(!SetupFlow::open(withConfig, Origin::NewProfile, RunGuard::Ok, f));              // not forced on an existing profile ...
         CHECK(listing(withConfig) == std::set<std::string>({"config.json", "bookmarks.json"}));   // ... and not a file was written
-        // an UPDATE changes nothing: the same folder after "updating" (a config.json from the new version) is still not needed
+        // asking again changes nothing: the offer stands until it was made (the marker), whatever the program writes into config.json meanwhile
         spit(withConfig / "config.json", R"({"sourceKind":"rtlsdr","pluginMenus":"expert"})");
-        CHECK(setupNeed(withConfig) == SetupNeed::NotNeeded);
-        // a damaged answers file never makes an existing user see setup, and never hides setup from a new one
+        CHECK(setupNeed(withConfig) == SetupNeed::Update);
+        // a damaged answers file does not take the offer from an existing person, and never hides setup from a new one
         spit(withConfig / kSetupFile, "{ this is not json");
-        CHECK(setupNeed(withConfig) == SetupNeed::NotNeeded);
+        CHECK(setupNeed(withConfig) == SetupNeed::Update);
+        CHECK(markSetupOffered(withConfig) && setupNeed(withConfig) == SetupNeed::NotNeeded);
         const fs::path newDamaged = fresh("damaged");
         spit(newDamaged / kSetupFile, "{ this is not json");
         CHECK(setupNeed(newDamaged) == SetupNeed::Fresh);

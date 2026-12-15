@@ -84,8 +84,10 @@ enum class HandOver {
 
 // THE ONE FUNCTION main() calls, before the engine restores the profile (a restore writes the settings the model reads). `boundedRun` is a `--frames N` run: tests and tools never
 // start another program. The window opens in every outcome; the return value says which way it went (for the log and the tests).
-inline HandOver handOverToSetupIfNeeded(bool boundedRun, const SetupHooks& hooks) {
-    if (boundedRun) { return HandOver::NotNeeded; }
+// `startedByHandOver`: this window was started by the new one, which has just dealt with the setup. It is not asked for again in the same run, so a marker that could not
+// be written can never send the two windows back and forth.
+inline HandOver handOverToSetupIfNeeded(bool boundedRun, const SetupHooks& hooks, bool startedByHandOver = false) {
+    if (boundedRun || startedByHandOver) { return HandOver::NotNeeded; }
     if (!hooks.setupDone || hooks.setupDone()) { return HandOver::NotNeeded; }
     if (!hooks.runSetup) { return HandOver::SetupMissing; }
     switch (hooks.runSetup()) {

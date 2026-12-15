@@ -266,7 +266,8 @@ int main(int argc, char** argv) {
     cascade::core::handover::HandoverAtExit handoverExit;
     // The start of the main entry: a person who last chose Legacy gets Legacy. Nothing exists yet - no lock, no radio, no window. A window started BY a hand-over never hands back (the loop
     // guard), and a Legacy program that is not there leaves the person in this window.
-    if (!boot.handover.present && !configPath.empty() && cascade::core::handover::readChoice(configPath) == cascade::core::handover::Window::Legacy &&
+    const bool setupOffer = boot.frames < 0 && !configPath.empty() && cascade::core::setup::setupNeed(std::filesystem::path(configPath).parent_path()) == cascade::core::setup::SetupNeed::Update;   // the one offer comes first
+    if (!setupOffer && !boot.handover.present && !configPath.empty() && cascade::core::handover::readChoice(configPath) == cascade::core::handover::Window::Legacy &&
         cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {
         cascade::core::handover::Request r;
         r.from = cascade::core::handover::Window::New;
@@ -427,6 +428,7 @@ int main(int argc, char** argv) {
         ri.engine = handle;
         ri.session = session;
         ri.configPath = configPath;
+        ri.handedFromLegacy = boot.handover.present && boot.handover.from == cascade::core::handover::Window::Legacy;
         ri.createWindow = [&] {
             const foxsdr::slintguard::RendererChoice renderer(gfxMark.present);
             return SetupWindow::create();
@@ -450,6 +452,15 @@ int main(int argc, char** argv) {
     if (boot.frames < 0 && !bounded.bounded() && !configPath.empty()) {
         const foxsdr::setupwin::RunOutcome r = foxsdr::setupwin::runAtStart(setupInputs());
         newSetupShown = r.shown;
+        if (r.backToLegacy && cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {   // a Legacy person, offered setup once, goes back to their window
+            cascade::core::handover::Request back;
+            back.from = cascade::core::handover::Window::New;
+            back.target = cascade::core::handover::Window::Legacy;
+            back.safePlugins = boot.safePlugins;
+            handoverExit.set(back);
+            duties.finish(); kit.release(); service.stop(); duties.closed(); api->close_session(session);   // the end of main, in its order
+            return 0;
+        }
     }
 
     // THE START-UP GUARD, STARTED BEFORE THE WINDOW EXISTS (first_frame_guard.hpp): creating the window and drawing its first frames are where a

@@ -11,5 +11,5 @@ StartupNotify=true
 Actions=Legacy;
 
 [Desktop Action Legacy]
-Name=FoxSDR (Legacy)
+Name=FoxSDR (Classic)
 Exec=foxsdr --legacy

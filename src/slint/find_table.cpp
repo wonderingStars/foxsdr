@@ -65,8 +65,8 @@ const std::vector<Feature>& table() {
         how("meterstyle", FOX_TR_NOOP("Choose the meter (VU) style"), FOX_TR_NOOP("VU, meter, needle, VU meter"), false, FOX_TR_NOOP("Right-click a meter in SYSTEM, Display."), kSystem, 0),
         on("addradio", FOX_TR_NOOP("Run a second radio"), FOX_TR_NOOP("add radio, two radios, second radio, multi radio"), true, Where::StatusBar, "Add a radio"),
         on("layouts", FOX_TR_NOOP("Saved window layouts"), FOX_TR_NOOP("layout, arrangement, window"), false, Where::TitleBar, "Layouts"),
-        how("switchwin", FOX_TR_NOOP("Switch to the classic or new window"), FOX_TR_NOOP("classic, old look, window layout, legacy"), false, FOX_TR_NOOP("Title bar: Layouts, then Legacy.")),
-        how("viewkey", FOX_TR_NOOP("Change the view: Simple, Standard or Legacy"), FOX_TR_NOOP("easy mode, easy, beginner, normal, advanced, old look, change mode, simple, standard"), false, FOX_TR_NOOP("Title bar: the view key at the top left.")),
+        how("switchwin", FOX_TR_NOOP("Switch to the classic or new window"), FOX_TR_NOOP("classic, old look, window layout, legacy"), false, FOX_TR_NOOP("Title bar: Layouts, then Classic.")),
+        how("viewkey", FOX_TR_NOOP("Change the view: Simple, Standard or Classic"), FOX_TR_NOOP("easy mode, easy, beginner, normal, advanced, old look, change mode, simple, standard"), false, FOX_TR_NOOP("Title bar: the view key at the top left.")),
         on("report", FOX_TR_NOOP("Report a bug or ask for a feature"), FOX_TR_NOOP("bug, feature request, contact, feedback, problem"), false, Where::StatusBar, "Report a bug / dislike"),
 
         // ------------------------------------------------------------------ SIGNAL

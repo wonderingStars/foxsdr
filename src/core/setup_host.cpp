@@ -16,6 +16,7 @@
 #include "core/countries.hpp"
 #include "core/i18n.hpp"
 #include "core/package_identity.hpp"
+#include "core/plugin_repo.hpp"
 #include "core/utf8_text.hpp"
 #include "core/window_handover.hpp"
 
@@ -206,6 +207,8 @@ FinishResult applyFinish(const SetupOutcome& o, const FinishPorts& ports) {
     // the settings: the running engine's own way when the program has one; else the file beside it
     if (ports.applyToEngine) {
         r.configSaved = ports.applyToEngine(o);
+    } else if (!ports.configPath.empty() && !o.applyUsageReports && !o.applyRadio && !o.location.positionSet) {
+        r.configSaved = true;   // an existing person who changed nothing: their file is left exactly as it is
     } else if (!ports.configPath.empty()) {
         AppConfig cfg;
         std::string err;
@@ -221,9 +224,8 @@ FinishResult applyFinish(const SetupOutcome& o, const FinishPorts& ports) {
     lp.saveUiLook = ports.saveUiLook;
     lp.saveViewChoice = ports.saveViewChoice;
     lp.saveWindowChoice = ports.saveWindowChoice;
-    const LookResult lr = setLook(o.look, lp);
-    const bool keptAnywhere = !ports.configPath.empty() || ports.saveUiLook || ports.saveViewChoice;   // a hermetic run keeps nothing and says nothing
-    r.faceSaved = lr.ok();
+    const bool keptAnywhere = o.applyLook && (!ports.configPath.empty() || ports.saveUiLook || ports.saveViewChoice);   // a hermetic run keeps nothing and says nothing
+    r.faceSaved = o.applyLook ? setLook(o.look, lp).ok() : true;   // the look they already have stays as it is stored
     if (keptAnywhere && !r.faceSaved && r.note.empty()) { r.note = tr("Your look could not be kept. FoxSDR opens in its usual window."); }
     return r;
 }
@@ -231,6 +233,62 @@ FinishResult applyFinish(const SetupOutcome& o, const FinishPorts& ports) {
 bool fixSheetDue(const fs::path& settingsDir, const sc::FixOfferInputs& in) {
     if (setupNeed(settingsDir) != SetupNeed::NotNeeded) { return false; }   // a profile that still needs the whole setup has no sheet
     return sc::shouldOfferFix(in);
+}
+
+namespace {
+// What the Radio step calls a saved radio, from the config's source kind alone: never the saved arguments, which can hold a serial number or an address.
+std::string savedRadioName(const std::string& kind) {
+    struct N { const char* kind; const char* name; };
+    static constexpr N kNames[] = {{"rtlsdr", "RTL-SDR"}, {"airspy", "Airspy"}, {"airspyhf", "Airspy HF+"}, {"hackrf", "HackRF"}, {"sdrplay", "SDRplay"}, {"hydrasdr", "HydraSDR"},
+                                   {"mirisdr", "Mirics"}, {"aor", "AOR"}, {"icr8600", "Icom IC-R8600"}, {"rtltcp", "rtl_tcp"}, {"hpsdr", "openHPSDR"}, {"soapy", "SoapySDR"}};
+    for (const N& n : kNames) { if (kind == n.kind) { return n.name; } }
+    if (kind == "file") { return tr("Recording"); }
+    if (kind == "soundcard") { return tr("Sound card"); }
+    return kind;
+}
+}  // namespace
+
+bool readCurrentSettings(const std::string& configPath, const std::string& pluginsDir, const std::function<bool(const std::string&)>& simpleViewOn, bool handedFromClassic,
+                         CurrentSettings& out) {
+    out = CurrentSettings{};
+    if (configPath.empty()) { return false; }
+    AppConfig cfg;
+    std::string err;
+    if (!ConfigStore::load(configPath, cfg, err)) {   // a file that cannot be read says nothing about their choice: shown as off, and nothing is written over it
+        cfg = AppConfig{};
+        cfg.telemetryEnabled = false;
+    }
+    if (cfg.sourceKind != "siggen") { out.sourceKind = cfg.sourceKind; }
+    out.radioName = out.sourceKind.empty() ? std::string() : savedRadioName(out.sourceKind);
+    out.positionSet = cfg.rxPositionSet && validPosition(cfg.rxLatDeg, cfg.rxLonDeg);
+    if (out.positionSet) { out.latDeg = cfg.rxLatDeg; out.lonDeg = cfg.rxLonDeg; }
+    out.usageReports = cfg.telemetryEnabled;
+    if (handedFromClassic || handover::readChoice(configPath) == handover::Window::Legacy) { out.look = Look::Classic; }
+    else if (simpleViewOn && simpleViewOn(cfg.view3d)) { out.look = Look::Simple; }
+    else { out.look = Look::Standard; }
+    if (!pluginsDir.empty()) {
+        PluginInventory inv;
+        (void)PluginRepo::loadInventory(pluginsDir, inv, err, nullptr);   // reads only
+        for (const InstalledPlugin& p : inv.plugins) { if (!p.missingFromDisk) { out.installedIds.push_back(p.id); } }
+        out.unmanagedFiles = inv.unmanaged;
+    }
+    return true;
+}
+
+void SetupHost::noteClosed() {
+    if (mode_ == Mode::Setup && offering()) { (void)markSetupOffered(p_.settingsDir); }
+}
+
+bool SetupHost::radioToRestore() const {
+    if (flow_.current() == nullptr || !checkRan_) { return false; }
+    if (!flow_.finished()) { return true; }
+    const SetupOutcome o = flow_.outcome();
+    return !(o.applyRadio && (o.radio == RadioOutcome::Working || o.radio == RadioOutcome::WorkingNoSignal) && !o.radioId.empty());
+}
+
+void SetupHost::dropCheck() {
+    std::lock_guard<std::mutex> lk(cm_);
+    check_.reset();
 }
 
 // ---- the host ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -252,11 +310,17 @@ SetupHost::SetupHost(HostPorts ports, Mode mode)
     valid_ = SetupFlow::open(p_.settingsDir, p_.origin, p_.guard, flow_);
     if (!valid_) { return; }
     if (flow_.blocked()) { return; }
+    if (p_.current && p_.origin != Origin::NewProfile) {
+        flow_.startFrom(*p_.current);
+        // nothing is written while they look: the check's "not ready" flag is held until they finish
+        persistNotReady_ = p_.radioHooks.persistNotReady;
+        p_.radioHooks.persistNotReady = [this](bool b) { notReady_ = b ? 1 : 0; };
+    }
     if (!p_.loadCatalogue) {
         flow_.setPluginData(p_.data, p_.catalogue, p_.catalogueAvailable);
         catalogueApplied_ = true;
     }
-    welcome_ = p_.origin == Origin::NewProfile && !flow_.resumed();
+    welcome_ = p_.origin != Origin::Rerun && !flow_.resumed();
     if (!welcome_) { syncStep(); }
 }
 
@@ -274,6 +338,8 @@ void SetupHost::startCheck() {
     auto fresh = std::make_shared<sc::RadioCheck>(p_.radioHooks, mode_ == Mode::Sheet ? sc::RadioCheck::Mode::Sheet : sc::RadioCheck::Mode::Setup);
     fedRuns_ = 0;
     installPending_ = false;
+    preselected_ = false;
+    checkRan_ = true;
     adapter_ = RadioCheckAdapter();
     fresh->start();
     {
@@ -291,13 +357,14 @@ void SetupHost::syncStep() {
     lastStep_ = now;
     stepSeen_ = true;
     if (seen && before == Step::Sound && p_.sound) { p_.sound->stopTune(); }
-    if (now == Step::Radio) { startCheck(); }
+    if (now == Step::Radio && !flow_.radioKept()) { startCheck(); }
     if (now == Step::Plugins && p_.loadCatalogue && !catalogueApplied_ && catState_.load() == 0) { catState_ = 1; }
     if (now == Step::Sound && p_.sound) {
         const SoundPort::Outputs o = p_.sound->outputs();
         windowsDefault_ = o.windowsDefault;
         flow_.setSoundOutputs(o.names, o.windowsDefault);
-        if (!flow_.soundOutputs().empty() && !flow_.soundHeard()) { p_.sound->playTune(flow_.soundIndex()); }
+        soundTried_ = false;
+        if (!flow_.soundOutputs().empty() && !flow_.soundHeard() && !flow_.soundKept()) { p_.sound->playTune(flow_.soundIndex()); }
     }
     ++gen_;
 }
@@ -327,9 +394,20 @@ void SetupHost::runCatalogueLoad() {
 void SetupHost::feedFlow() {
     const auto chk = cur();
     if (!chk) { return; }
-    const sc::Snapshot s = chk->snapshot();
+    sc::Snapshot s = chk->snapshot();
     if (s.settledRuns == fedRuns_) { return; }
     fedRuns_ = s.settledRuns;
+    // the radio they have is the one selected when it is among those found
+    if (const CurrentSettings* now = flow_.current(); now && now->hasRadio() && !preselected_ && !s.radios.empty()) {
+        for (std::size_t i = 0; i < s.radios.size(); ++i) {
+            if (s.radios[i].usable() && driverWordForFamily(s.radios[i].radio.family) == now->sourceKind) {
+                (void)chk->selectRadio(static_cast<int>(i));
+                s = chk->snapshot();
+                preselected_ = true;
+                break;
+            }
+        }
+    }
     adapter_.settle(s);
     ++gen_;
     if (mode_ != Mode::Setup || flow_.step() != Step::Radio) { return; }
@@ -440,6 +518,7 @@ bool SetupHost::tryWayOn(RadioWay way) {
 }
 
 std::string SetupHost::chosenRadioId() const {
+    if (flow_.current() != nullptr) { return std::string(); }   // an existing person's radio is put back, never replaced by what the check tried
     const auto chk = cur();
     if (!chk) { return std::string(); }
     const sc::Snapshot s = chk->snapshot();
@@ -450,6 +529,7 @@ std::string SetupHost::chosenRadioId() const {
 }
 
 bool SetupHost::radiosListed() const {
+    if (flow_.radioKept()) { return false; }
     const auto chk = cur();
     return chk && chk->snapshot().radios.size() >= 2;
 }
@@ -484,8 +564,68 @@ ViewButton SetupHost::button(const std::string& id, const std::string& label, in
 }
 
 // ---- the views -------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// Every step, in one list: what setup will do for a new person, what they have now for an existing one.
+void SetupHost::buildWelcome(SetupView& v) {
+    const CurrentSettings* now = offering() ? flow_.current() : nullptr;
+    v.title = now ? tr("FoxSDR now has a setup") : tr("Welcome to FoxSDR");
+    v.subtitle = now ? tr("Your settings are already filled in. Look through them, or skip and keep everything as it is.")
+                     : tr("A few quick steps and you'll be listening. It takes about two minutes.");
+    auto row = [&v](const char* id, const char* title, const std::string& sub, int icon) {
+        ViewItem it;
+        it.id = id;
+        it.title = tr(title);
+        it.sub = sub;
+        it.icon = icon;
+        v.items.push_back(std::move(it));
+    };
+    std::string place = tr("Not set yet");
+    if (now && now->positionSet) {
+        char buf[48];
+        std::snprintf(buf, sizeof(buf), "%.2f, %.2f", now->latDeg, now->lonDeg);
+        place = buf;
+    }
+    const Look l = flow_.look();
+    row("radio", FOX_TR_NOOP("Your radio"), now ? (now->hasRadio() ? now->radioName : std::string(tr("No radio yet"))) : std::string(tr("We check it and fix the driver")), kUsb);
+    row("sound", FOX_TR_NOOP("Sound"), now ? tr("The Windows default") : tr("Can you hear the test sound?"), kSpk);
+    row("ant", FOX_TR_NOOP("Your antennas"), now ? tr("Not set yet") : tr("Tick the ones that look like yours"), kAnt);
+    row("loc", FOX_TR_NOOP("Location"), now ? place : std::string(tr("Roughly where are you?")), kPin);
+    row("plug", FOX_TR_NOOP("Your plugins"), now ? fmt1(tr("%d installed"), now->installedCount()) : std::string(tr("Everything that fits, in one click")), kDown);
+    row("look", FOX_TR_NOOP("Look"), now ? tr(l == Look::Simple ? FOX_TR_NOOP("Simple") : l == Look::Standard ? FOX_TR_NOOP("Standard") : FOX_TR_NOOP("Classic")) : tr("How should FoxSDR look?"), kRing);
+    row("privacy", FOX_TR_NOOP("Privacy"), now ? (now->usageReports ? tr("Usage reports are on") : tr("Usage reports are off")) : tr("Anonymous usage reports"), kLock);
+    if (now) { v.buttons.push_back(button("skip", tr("Skip, keep my settings"), 1)); }
+    v.buttons.push_back(button("welcome.start", tr("Get started"), 0));
+}
+
+// The radio an existing person has, left alone: no check until they ask for one.
+void SetupHost::buildKeptRadio(SetupView& v) {
+    v.title = tr("Your radio");
+    v.subtitle = tr("FoxSDR keeps using this radio. Nothing changes here unless you choose another.");
+    v.panel.shown = true;
+    v.panel.icon = kUsb;
+    v.panel.title = flow_.current()->radioName;
+    v.buttons.push_back(button("radio.check", tr("Check or change radio"), 1));
+    v.buttons.push_back(button("next", tr("Next"), 0));
+}
+
+// While an existing person checks: a way back to the radio they have, and taking a different one says so on the button.
+void SetupHost::addKeepChoice(std::vector<ViewButton>& bs, const sc::Snapshot& s) {
+    const CurrentSettings* now = flow_.current();
+    if (mode_ != Mode::Setup || !now || !now->hasRadio()) { return; }
+    const bool other = s.selected >= 0 && s.selected < static_cast<int>(s.radios.size()) && driverWordForFamily(s.radios[static_cast<std::size_t>(s.selected)].radio.family) != now->sourceKind;
+    for (ViewButton& b : bs) {
+        if (other && b.id == "radio:" + std::to_string(static_cast<int>(sc::Button::Next))) { b.label = tr("Use this radio"); }
+    }
+    bs.insert(bs.begin(), button("radio.keep", tr("Keep my saved radio"), 2));
+}
+
 void SetupHost::buildRadio(SetupView& v) {
-    const sc::Snapshot s = cur()->snapshot();
+    if (flow_.radioKept() && mode_ == Mode::Setup) {
+        buildKeptRadio(v);
+        return;
+    }
+    const auto chk = cur();
+    if (!chk) { return; }
+    const sc::Snapshot s = chk->snapshot();
     v.title = s.title;
     v.subtitle = s.subtitle;
     for (const sc::Row& r : s.rows) { v.rows.push_back({rowStateOf(r.state), r.label, r.text}); }
@@ -526,11 +666,14 @@ void SetupHost::buildRadio(SetupView& v) {
         bs.push_back(button("radio:" + std::to_string(static_cast<int>(o.button)), o.label, kind));
     }
     std::stable_sort(bs.begin(), bs.end(), [](const ViewButton& a, const ViewButton& b) { return a.kind > b.kind; });
+    addKeepChoice(bs, s);
     v.buttons = bs;
 }
 
 void SetupHost::buildRadios(SetupView& v) {
-    const sc::Snapshot s = cur()->snapshot();
+    const auto chk = cur();
+    if (!chk) { return; }
+    const sc::Snapshot s = chk->snapshot();
     const std::vector<std::string> ids = radioIdsFor(s.radios);
     int ready = 0;
     for (std::size_t i = 0; i < s.radios.size(); ++i) {
@@ -572,6 +715,7 @@ void SetupHost::buildRadios(SetupView& v) {
         bs.push_back(button("radio:" + std::to_string(static_cast<int>(o.button)), o.label, kind));
     }
     std::stable_sort(bs.begin(), bs.end(), [](const ViewButton& a, const ViewButton& b) { return a.kind > b.kind; });
+    addKeepChoice(bs, s);
     v.buttons = bs;
 }
 
@@ -601,8 +745,20 @@ void SetupHost::buildPlugins(SetupView& v) {
         std::string joined;
         for (const Antenna a : flow_.antennas().items()) { joined += (joined.empty() ? "" : ", ") + std::string(tr(antennaLabel(a))); }
         v.setupLine = joined.empty() ? radio : radio + " - " + joined;
+        const bool existing = flow_.current() != nullptr;
+        if (existing && v.pluginCount == 0) { v.title = tr("Your plugins"); }
+        for (const FitRow& r : fit.rows) {   // what they have comes first
+            if (!flow_.isInstalled(r.id)) { continue; }
+            ViewItem it;
+            it.id = r.id;
+            it.title = r.name;
+            it.state = tr("Installed");
+            it.ticked = true;
+            it.tone = 1;
+            v.items.push_back(std::move(it));
+        }
         for (const FitRow& r : fit.rows) {
-            if (r.group != Group::Works && r.group != Group::Weak) { continue; }
+            if (flow_.isInstalled(r.id) || (r.group != Group::Works && r.group != Group::Weak)) { continue; }
             ViewItem it;
             it.id = r.id;
             it.title = r.name;
@@ -616,10 +772,18 @@ void SetupHost::buildPlugins(SetupView& v) {
         v.legalLine = tr("What you may listen to differs by country. Each plugin shows its own notice under \"Let me choose\".");
         (void)notice;
         v.canBack = true;
+        int n = 0;   // what "Install all" would download: what they have is never downloaded again
+        for (const std::string& id : fit.installAllIds()) { n += flow_.isInstalled(id) ? 0 : 1; }
+        const std::string all = n == 1 ? std::string(tr("Install all 1")) : fmt1(tr("Install all %d"), n);
+        if (existing) {
+            v.buttons.push_back(button("plug.choose", tr("Let me choose"), 1));
+            if (n > 0) { v.buttons.push_back(button("plug.all", all, 1)); }
+            v.buttons.push_back(button("next", tr("Next"), 0));
+            return;
+        }
         v.buttons.push_back(button("plug.none", tr("No plugins"), 2));
         v.buttons.push_back(button("plug.choose", tr("Let me choose"), 1));
-        const int n = static_cast<int>(fit.installAllCount());
-        v.buttons.push_back(button("plug.all", n == 1 ? std::string(tr("Install all 1")) : fmt1(tr("Install all %d"), n), 0, n > 0));
+        v.buttons.push_back(button("plug.all", all, 0, n > 0));
         return;
     }
     if (scr == Screen::PluginsChoose) {
@@ -642,6 +806,11 @@ void SetupHost::buildPlugins(SetupView& v) {
                 it.sub = r.summary;
                 it.group = head;
                 it.ticked = std::find(flow_.tickedPlugins().begin(), flow_.tickedPlugins().end(), r.id) != flow_.tickedPlugins().end();
+                if (flow_.isInstalled(r.id)) {
+                    it.ticked = true;
+                    it.enabled = false;
+                    it.state = tr("Installed");
+                }
                 if (r.hasLegalNotice) { it.tag = tr("Notice"); }
                 else if (r.experimental) { it.tag = tr("Experimental"); }
                 else if (g != Group::Works) { it.tag = r.reason; }
@@ -653,6 +822,10 @@ void SetupHost::buildPlugins(SetupView& v) {
         const int sel = static_cast<int>(flow_.tickedPlugins().size());
         v.footNote = fmt2(tr("%d of %d ticked"), sel, total);
         v.canBack = true;
+        if (flow_.current() != nullptr && sel == 0) {
+            v.buttons.push_back(button("next", tr("Next"), 0));
+            return;
+        }
         v.buttons.push_back(button("plug.install", sel == 1 ? std::string(tr("Install 1 selected")) : fmt1(tr("Install %d selected"), sel), 0, sel > 0));
         return;
     }
@@ -707,15 +880,7 @@ SetupView SetupHost::view() {
 
     switch (v.screen) {
     case Screen::Welcome:
-        v.title = tr("Welcome to FoxSDR");
-        v.subtitle = tr("A few quick steps and you'll be listening. It takes about two minutes.");
-        {
-            ViewItem a; a.id = "radio"; a.title = tr("Your radio"); a.sub = tr("We check it and fix the driver"); a.icon = kUsb;
-            ViewItem b; b.id = "ant"; b.title = tr("Your antennas"); b.sub = tr("Tick the ones that look like yours"); b.icon = kAnt;
-            ViewItem c; c.id = "plug"; c.title = tr("Your plugins"); c.sub = tr("Everything that fits, in one click"); c.icon = kDown;
-            v.items = {a, b, c};
-        }
-        v.buttons.push_back(button("welcome.start", tr("Get started"), 0));
+        buildWelcome(v);
         break;
     case Screen::Blocked:
         v.title = tr("Setup cannot run here");
@@ -730,6 +895,9 @@ SetupView SetupHost::view() {
     case Screen::FixAsk:
         v.title = sc::fixOfferQuestion();
         v.subtitle = tr("FoxSDR can check your radio again and fix what it can.");
+        if (const auto chk = cur()) {   // the four things the check looks at, still waiting: what "yes" does, where 0.99.121 showed an empty page
+            for (const sc::Row& r : chk->snapshot().rows) { v.rows.push_back({0, r.label, std::string()}); }   // 0: waiting
+        }
         v.buttons.push_back(button("fix.no", sc::fixOfferNo(), 2));
         v.buttons.push_back(button("fix.yes", sc::fixOfferYes(), 0));
         break;
@@ -754,6 +922,11 @@ SetupView SetupHost::view() {
         }
         if (names.empty()) {
             v.subtitle = tr("FoxSDR found no sound output on this computer. You can carry on and choose one later.");
+            v.buttons.push_back(button("next", tr("Next"), 0, flow_.canNext()));
+        } else if (flow_.soundKept() && !flow_.soundHeard() && !soundTried_) {
+            v.title = tr("Sound");
+            v.subtitle = tr("FoxSDR plays through the Windows default output. Press Next to keep it, or pick another.");
+            v.buttons.push_back(button("sound.play", tr("Play a test sound"), 1));
             v.buttons.push_back(button("next", tr("Next"), 0, flow_.canNext()));
         } else if (flow_.soundExhausted()) {
             v.subtitle = tr("None of the outputs played a sound you could hear. You can carry on and choose one later.");
@@ -781,7 +954,7 @@ SetupView SetupHost::view() {
             v.items.push_back(std::move(it));
         }
         const int n = flow_.antennaCount();
-        v.footNote = n == 0 ? std::string(tr("Tick at least one")) : (n == 1 ? std::string(tr("1 antenna ticked")) : fmt1(tr("%d antennas ticked"), n));
+        v.footNote = n == 0 ? std::string(flow_.current() ? tr("Leave them empty if you are not sure.") : tr("Tick at least one")) : (n == 1 ? std::string(tr("1 antenna ticked")) : fmt1(tr("%d antennas ticked"), n));
         v.buttons.push_back(button("next", tr("Next"), 0, flow_.canNext()));
         break;
     }
@@ -802,6 +975,12 @@ SetupView SetupHost::view() {
         v.town = l.town;
         v.privacyLine = tr(kLocationPrivacyDraft);
         if (l.declined) { v.notes.push_back(tr("You chose not to say. Some plugins will ask for your place when they need it.")); }
+        const CurrentSettings* have = mode_ == Mode::Setup ? flow_.current() : nullptr;
+        if (have && have->positionSet) {
+            char buf[48];
+            std::snprintf(buf, sizeof(buf), "%.2f, %.2f", have->latDeg, have->lonDeg);
+            v.notes.push_back(fmtS(tr("FoxSDR already has your position (%s). It stays unless you pick another place."), buf));
+        }
         if (!l.countryCode.empty() && !l.declined) {
             const std::string typed = lowerOf(l.town);
             int shown = 0;
@@ -823,7 +1002,7 @@ SetupView SetupHost::view() {
             v.buttons.push_back(button("place.save", tr("Save"), 0, flow_.location().positionSet));
             break;
         }
-        v.buttons.push_back(button("loc.decline", tr("I'd rather not say"), 2));
+        if (!(have && have->positionSet)) { v.buttons.push_back(button("loc.decline", tr("I'd rather not say"), 2)); }
         v.buttons.push_back(button("next", tr("Next"), 0, flow_.canNext()));
         break;
     }
@@ -862,11 +1041,12 @@ SetupView SetupHost::view() {
         v.panel.title = tr("Send anonymous usage reports");
         v.panel.text = tr("FoxSDR can send anonymous usage reports: how often it is used and which features. They never contain what you listen to, your position or anything that names you. You can change this at any time under Usage reporting.");
         v.usageReports = flow_.usageReports();
-        v.buttons.push_back(button("finish", tr("Done"), 0, flow_.canNext()));
+        v.buttons.push_back(button("finish", tr("Done"), 0));   // the switch shows the choice; pressing Done accepts it (0.99.121 kept Done grey until the switch was touched, and said nothing)
         break;
     case Screen::Done: {
         v.title = tr("You're all set");
-        v.subtitle = result_.playing ? tr("FoxSDR opens now and plays the strongest station it finds.") : tr("FoxSDR opens now. Plug in a radio and it is tested again by itself.");
+        const CurrentSettings* have = flow_.current();
+        v.subtitle = have ? tr("FoxSDR opens now.") : result_.playing ? tr("FoxSDR opens now and plays the strongest station it finds.") : tr("FoxSDR opens now. Plug in a radio and it is tested again by itself.");
         const SetupOutcome o = flow_.outcome();
         auto row = [&](const char* t, const std::string& s) {
             ViewItem it;
@@ -874,10 +1054,13 @@ SetupView SetupHost::view() {
             it.sub = s;
             v.items.push_back(std::move(it));
         };
-        row(FOX_TR_NOOP("Radio"), o.radio == RadioOutcome::None || o.radioName.empty() ? std::string(tr("No radio yet")) : o.radioName);
+        std::string radio = o.radio == RadioOutcome::None || o.radioName.empty() ? std::string(tr("No radio yet")) : o.radioName;
+        if (have && have->hasRadio() && !o.applyRadio) { radio = have->radioName; }
+        row(FOX_TR_NOOP("Radio"), radio);
         row(FOX_TR_NOOP("Sound"), o.soundOutput.empty() ? std::string(tr("The Windows default")) : o.soundOutput);
-        row(FOX_TR_NOOP("Antennas"), o.antennas.size() == 1 ? std::string(tr("1 antenna ticked")) : fmt1(tr("%d antennas ticked"), static_cast<int>(o.antennas.size())));
-        row(FOX_TR_NOOP("Plugins"), fmt1(tr("%d installed"), static_cast<int>(o.pluginsInstalled.size())));
+        row(FOX_TR_NOOP("Antennas"), have && o.antennas.empty() ? std::string(tr("Not set yet"))
+                                     : o.antennas.size() == 1 ? std::string(tr("1 antenna ticked")) : fmt1(tr("%d antennas ticked"), static_cast<int>(o.antennas.size())));
+        row(FOX_TR_NOOP("Plugins"), fmt1(tr("%d installed"), static_cast<int>(o.pluginsInstalled.size()) + (have ? have->installedCount() : 0)));
         row(FOX_TR_NOOP("Look"), tr(o.look == Look::Simple ? FOX_TR_NOOP("Simple") : o.look == Look::Standard ? FOX_TR_NOOP("Standard") : FOX_TR_NOOP("Classic")));
         if (!result_.note.empty()) { v.notes.push_back(result_.note); }
         v.buttons.push_back(button("done.open", tr("Open FoxSDR"), 0));
@@ -929,6 +1112,34 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
         if (id == "fix.yes") { sheetAsk_ = false; sheetFix_ = true; startCheck(); return true; }
     }
     if (flow_.blocked() && mode_ == Mode::Setup) { return false; }
+    if (id == "skip") {
+        if (!welcome_ || !offering()) { return false; }
+        noteClosed();
+        closed_ = true;
+        openFoxSdr_ = true;
+        return true;
+    }
+    if (id == "radio.keep") {
+        if (mode_ != Mode::Setup || flow_.step() != Step::Radio) { return false; }
+        flow_.keepRadio();
+        if (!flow_.radioKept()) { return false; }
+        dropCheck();
+        const bool ok = flow_.next();
+        syncStep();
+        return ok;
+    }
+    if (id == "radio.check") {
+        if (mode_ != Mode::Setup || flow_.step() != Step::Radio || !flow_.radioKept()) { return false; }
+        flow_.checkRadioAgain();
+        startCheck();
+        return true;
+    }
+    if (id == "sound.play") {
+        if (flow_.step() != Step::Sound || !p_.sound || flow_.soundOutputs().empty()) { return false; }
+        soundTried_ = true;
+        p_.sound->playTune(flow_.soundIndex());
+        return true;
+    }
     if (id == "welcome.start") {
         if (!welcome_) { return false; }
         welcome_ = false;
@@ -941,12 +1152,16 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
         return ok;
     }
     if (id == "next") {
+        // an existing person pressing Next on the plugins page installs nothing: what they have stays
+        if (flow_.current() != nullptr && flow_.step() == Step::Plugins && !flow_.pluginsInstalledDone() && !installStarted_) { (void)flow_.chooseNoPlugins(); }
         const bool ok = flow_.next();
         syncStep();
         return ok;
     }
     if (id == "finish") {
+        if (flow_.step() == Step::Privacy && !flow_.privacySeen()) { flow_.choosePrivacy(flow_.usageReports()); }   // Done accepts what the switch shows
         if (!flow_.finish()) { return false; }
+        if (const int held = notReady_.exchange(-1); held >= 0 && persistNotReady_) { persistNotReady_(held != 0); }
         result_ = applyFinish(flow_.outcome(), p_.finish);
         if (p_.sound) { p_.sound->stopTune(); }
         syncStep();
@@ -998,7 +1213,7 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
         const std::vector<std::string> ids = radioIdsFor(s.radios);
         if (arg < 0 || arg >= static_cast<int>(ids.size())) { return false; }
         if (!chk->selectRadio(arg)) { return false; }
-        if (mode_ == Mode::Setup) { (void)flow_.chooseRadio(ids[static_cast<std::size_t>(arg)]); }
+        if (mode_ == Mode::Setup && flow_.chooseRadio(ids[static_cast<std::size_t>(arg)])) { flow_.radioPicked(); }
         return true;
     }
     if (id == "radios.install") {
@@ -1019,7 +1234,7 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
     }
     if (id == "sound.pick") {
         const bool ok = flow_.chooseSoundOutput(arg);
-        if (ok && p_.sound) { p_.sound->playTune(flow_.soundIndex()); }
+        if (ok && p_.sound) { soundTried_ = true; p_.sound->playTune(flow_.soundIndex()); }
         return ok;
     }
     if (id == "ant.toggle") {
