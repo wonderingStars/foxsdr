@@ -39,8 +39,16 @@ struct Hooks {
     cascade::core::firstsound::Band band;                               // the FM band of this country
 };
 
+// a station on the keys: where it is, the name it sends (RDS; "" not heard) and how far it stood above the noise (for the waterfall's labels)
+struct KnownStation {
+    double hz = 0.0;
+    std::string name;
+    double snrDb = 0.0;
+};
+
 class SimpleViewPublisher {
 public:
+    std::vector<KnownStation> knownStations() const;
     SimpleViewPublisher(MainWindow& ui, foxsdr::slintkit::KitPublisher& kit, foxsdr::slintkit::PluginKit& plugins, Hooks hooks);
     // Wires the keys of the SimpleView global (once, after the window is created) and reads the saved choice.
     void wire();
@@ -91,6 +99,7 @@ private:
     std::string typed_;              // the search box of "More"
     std::string freqNote_;           // "" or why what was typed was not tuned
     bool lookAsked_ = false;         // "Look for stations again" was pressed and its answer is not on the page yet
+    double lastBandHz_ = 0.0;        // the last broadcast frequency heard with no plugin holding the sound (returnAfterSoundStop)
     std::string lookNote_;           // that answer: how many it found, or why it could not look; "" none
     std::map<std::int64_t, std::string> names_;   // station names heard (RDS), by 100 kHz channel, while the program runs
     std::int64_t tunedChannel_ = 0;

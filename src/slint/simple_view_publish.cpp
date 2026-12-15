@@ -113,7 +113,11 @@ void SimpleViewPublisher::wire() {
     });
     g.on_sound_stop([this] {
         const std::vector<std::string> files = muteFiles();
-        if (!files.empty()) { plugins_.stopList(files, true); }
+        if (files.empty()) { return; }
+        plugins_.stopList(files, true);
+        // the plugin had moved the radio: back to the last station, so that what returns can be heard
+        const double back = returnAfterSoundStop(stations_.band(), state_.tunedHz, lastBandHz_);
+        if (back > 0.0 && hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), back)); }
     });
     g.on_play_toggled([this] { if (hooks_.act) { hooks_.act(actsForPlay((state_.flags & FOXAPI_RX_RUNNING) != 0u)); } });
     g.on_previous_station([this] {
@@ -206,6 +210,15 @@ void SimpleViewPublisher::carryOut(const std::string& id) {
 }
 
 // A plugin holds the sound: one line in the page and the key that brings it back. Never a box over the page (main.slint does not draw the question while this view is up).
+std::vector<KnownStation> SimpleViewPublisher::knownStations() const {
+    std::vector<KnownStation> out;
+    for (const Station& s : stations_.listed()) {
+        const auto it = names_.find(static_cast<std::int64_t>(std::llround(s.hz / 1e5)));
+        out.push_back({s.hz, it == names_.end() ? std::string() : it->second, s.snrDb});
+    }
+    return out;
+}
+
 void SimpleViewPublisher::publishNote(const FoxReceiverState& state) {
     std::string note, key;
     if (cascade::gui::pluginMuteDown(state)) {
@@ -437,6 +450,8 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
 
 void SimpleViewPublisher::tick(const FoxReceiverState& state) {
     state_ = state;
+    // remembered in every view: a plugin started in Standard may be stopped from here
+    if ((state.flags & FOXAPI_RX_RUNNING) != 0u && !cascade::gui::pluginMuteDown(state) && state.tunedHz >= stations_.band().loHz && state.tunedHz <= stations_.band().hiHz) { lastBandHz_ = state.tunedHz; }
     const bool up = session_.simple();
     auto& g = ui_.global<::SimpleView>();
     if (g.get_active() != up) { g.set_active(up); }

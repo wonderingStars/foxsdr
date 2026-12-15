@@ -383,6 +383,9 @@ void StationList::addFrame(const float* binsDb, std::size_t n, double centreHz, 
         cc::firstsound::Band single;
         single.loHz = f - 1000.0;
         single.hiHz = f + 1000.0;
+        // the radio's own centre spike and the noise round it are wide enough to pass the judge: the channel the capture is centred on is not believed from that capture
+        // (a look's centres sit half way between channels, so a station there is still found)
+        if (std::fabs(f - centreHz) < kGridHz / 4.0) { continue; }
         cc::firstsound::scoreFrame(binsDb, n, centreHz, spanHz, single, one);
         if (!one.found) { continue; }
         Station& s = seen_[static_cast<std::int64_t>(std::llround(f))];
@@ -424,6 +427,11 @@ std::size_t StationList::count() const {
 }
 
 std::string stationLabel(double hz) { return frequencyText(hz).value; }
+
+double returnAfterSoundStop(const cc::firstsound::Band& band, double tunedHz, double lastHz) {
+    const auto inBand = [&](double hz) { return hz >= band.loHz - kGridHz / 2.0 && hz <= band.hiHz + kGridHz / 2.0; };
+    return tunedHz > 0.0 && !inBand(tunedHz) && inBand(lastHz) ? lastHz : 0.0;
+}
 
 double neighbourStation(const std::vector<Station>& listed, const cc::firstsound::Band& band, double hz, int dir) {
     if (dir == 0) { return hz; }

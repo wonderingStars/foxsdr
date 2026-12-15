@@ -186,6 +186,18 @@ void stations() {
     skirt.addFrame(wide.data(), wide.size(), centre, span);
     CHECK(skirt.count() == 1u);
     if (skirt.count() == 1u) { CHECK(std::fabs(skirt.listed()[0].hz - 98.4e6) < 1.0); }
+    // THE RADIO'S OWN CENTRE IS NOT A STATION (PI1: "94.4" was listed with the radio centred on 94.4): a hump on the capture's centre channel is not believed from that
+    // capture; the same channel heard from a capture centred elsewhere (as every step of a look is) is listed
+    StationList spike(band);
+    const std::vector<float> dc = frame(2048, centre, span, {centre, 98.7e6}, 45e3);
+    spike.addFrame(dc.data(), dc.size(), centre, span);
+    spike.addFrame(dc.data(), dc.size(), centre, span);
+    CHECK(spike.count() == 1u);
+    if (spike.count() == 1u) { CHECK(std::fabs(spike.listed()[0].hz - 98.7e6) < 1.0); }
+    const std::vector<float> aside = frame(2048, centre + 350e3, span, {centre}, 45e3);
+    spike.addFrame(aside.data(), aside.size(), centre + 350e3, span);
+    spike.addFrame(aside.data(), aside.size(), centre + 350e3, span);
+    CHECK(spike.count() == 2u);
     // a new band forgets the old stations (the person moved country)
     list.setBand(cc::firstsound::fmBandFor("JP"));
     CHECK(list.count() == 0u);
@@ -597,6 +609,16 @@ void switching() {
 
 }  // namespace
 
+// the sound given back by stopping a plugin that had moved the radio: it ends on a station, audible, not on 1090 MHz
+void afterSoundStop() {
+    const cascade::core::firstsound::Band band{};
+    CHECK(returnAfterSoundStop(band, 1090.0e6, 94.8e6) == 94.8e6);
+    CHECK(returnAfterSoundStop(band, 121.5e6, 104.9e6) == 104.9e6);
+    CHECK(returnAfterSoundStop(band, 99.1e6, 94.8e6) == 0.0);      // already in the band: left alone
+    CHECK(returnAfterSoundStop(band, 1090.0e6, 0.0) == 0.0);       // no station heard yet: left alone
+    CHECK(returnAfterSoundStop(band, 0.0, 94.8e6) == 0.0);         // nothing tuned
+}
+
 int main() {
     savedEntry();
     writeChoice();
@@ -613,5 +635,6 @@ int main() {
     shortNames();
     memory();
     switching();
+    afterSoundStop();
     return testSummary("test_slint_host_simple_view");
 }

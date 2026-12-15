@@ -144,6 +144,9 @@ std::string stationLabel(double hz);
 // Previous (dir < 0) or next (dir > 0) station from `hz`: of the listed stations when there are any, wrapping round the band; with none, one 100 kHz channel in the band, wrapping. A frequency
 // within 50 kHz of a station is on it. Returns the frequency to tune; hz itself when dir is 0.
 double neighbourStation(const std::vector<Station>& listed, const cascade::core::firstsound::Band& band, double hz, int dir);
+// "Stop X and resume sound" was pressed: the plugin had moved the radio. The station to go back to (`lastHz`, the last one heard in the band) when the radio now sits
+// outside the band, else 0 (it is where a station can be, or none was ever heard): the radio is left alone.
+double returnAfterSoundStop(const cascade::core::firstsound::Band& band, double tunedHz, double lastHz);
 // The station chip that is on (the one the tuned frequency is on, within 50 kHz), or -1.
 int stationOn(const std::vector<Station>& listed, double tunedHz);
 

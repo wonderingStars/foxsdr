@@ -372,6 +372,8 @@ int main() {
         if (k) { clickOn(*k); CHECKV(placed == 1, "place-open %d", placed); }
         const auto map = box("Map", Role::Image);
         CHECKV(map && map->h() >= 250.f, "the map is not drawn under the strip (%.0f high)", map ? map->h() : 0.f);
+        // UT1: with no position set the activity can still be started and stopped right there
+        CHECKV(box("Start").has_value() || box("Stop").has_value(), "no Start or Stop key while the place is asked for");
     }
     G.set_place_body(ss(""));
     CHECKV(find("Tell FoxSDR where you are").empty(), "the strip stays with no words to show");
