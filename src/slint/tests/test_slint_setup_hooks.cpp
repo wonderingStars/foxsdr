@@ -312,7 +312,19 @@ void testEverySourceKindAndNone() {
 
 }  // namespace
 
+// A setup finished in a running program: the engine is told to look at the note the setup wrote (core/street_maps.hpp). One command, nothing else.
+void testTheStreetMapsAreAskedFor() {
+    std::vector<FoxCommand> sent;
+    EngineIo e;
+    e.submit = [&sent](const FoxCommand& c) { sent.push_back(c); };
+    foxsdr::setupwin::askForStreetMaps(e);
+    CHECK(sent.size() == 1u && sent[0].op == FOXAPP_OP_STREET_MAPS && sent[0].structSize == sizeof(FoxCommand));
+    EngineIo none;
+    foxsdr::setupwin::askForStreetMaps(none);   // no engine to tell: the next start reads the note
+}
+
 int main() {
+    testTheStreetMapsAreAskedFor();
     testTheSavedRadioIsPutBack();
     testARadioThatDoesNotComeBackIsNotWaitedForLong();
     testEverySourceKindAndNone();

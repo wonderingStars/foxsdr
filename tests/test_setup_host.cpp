@@ -5,6 +5,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/setup_host.hpp"
+#include "core/street_maps.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -321,7 +322,7 @@ void testWholeRunAndTheEnd() {
     CHECK(v.title == (v.pluginCount == 1 ? std::string("1 plugin works with your setup") : std::to_string(v.pluginCount) + " plugins work with your setup"));
     CHECK(r.host->act("plug.none"));
     CHECK(r.screen() == Screen::Look);
-    CHECK(r.store->calls.empty());                                    // no plugins asked for, none installed
+    CHECK(r.store->calls.empty());                                    // no plugins asked for, the setup installs none (street maps come from the program, after Done)
     CHECK(r.host->act("look", 0, "classic"));
     CHECK(r.host->act("next"));
     CHECK(r.screen() == Screen::Privacy);
@@ -348,6 +349,7 @@ void testWholeRunAndTheEnd() {
     CHECK(r.viewChoices.empty());
     // recorded, not started: opening FoxSDR is the person's button, and ends the setup window; nothing ran
     CHECK(!r.host->openedFoxSdr());
+    CHECK(cascade::core::streetMapsWanted(r.dir));                    // a new person who said "No plugins" still gets the street maps
     CHECK(r.host->act("done.open"));
     CHECK(r.host->openedFoxSdr() && r.host->finished());
     // never forced a second time

@@ -11350,6 +11350,9 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 removeOrphanedPlugin(text);
             }
             return res;
+        case FOXAPP_OP_STREET_MAPS:
+            streetMapsDue_ = !streetMapsDir_.empty();
+            return res;
         case FOXAPI_OP_STORE_REMOVE:
             removeInstalledPlugin(text);
             return res;
@@ -11973,7 +11976,7 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     telemetryEnabled_ = cfg.telemetryEnabled;
     telemetryChoiceUnread_ = !cfg.telemetryEnabled && cfg.telemetryChoiceUnread;
     if (telemetryChoiceUnread_) {
-        cascade::core::diagLogf("usage reporting: the stored choice could not be read earlier, so nothing is sent until it is switched on here");
+        cascade::core::diagLogf("usage reporting: not asked yet or the stored choice could not be read earlier, so nothing is sent until it is switched on here");
     }
     telemetryInstallId_ = cfg.telemetryInstallId;
     telemetryFirstRun_ = cfg.telemetryFirstRun;
@@ -13945,6 +13948,7 @@ void Engine::pumpWorkers() {
     // and waste a frame on every module in the queue.
     timed.next("plugin add-all");
     pumpAddAll();
+    pumpStreetMaps();
 }
 
 void Engine::pollSdrPlayTrouble() {

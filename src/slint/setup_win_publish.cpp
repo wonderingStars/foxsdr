@@ -87,6 +87,7 @@ void publishView(SetupWindow& win, const cascade::core::setup::SetupView& v, uns
     win.set_plugin_count(v.pluginCount);
     win.set_setup_line(ss(v.setupLine));
     win.set_legal_line(ss(v.legalLine));
+    win.set_included_line(ss(v.includedLine));
 }
 
 void wireActions(SetupWindow& win, std::function<void(const std::string&, int, const std::string&)> onAct) {

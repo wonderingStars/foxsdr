@@ -298,6 +298,7 @@
 //   PLUGIN_USE (VIEW): long text (or text), the window's whole table of what it shows, replacing the last: one line "<file>\t<bits>" per plugin
 //   with at least one signal, the bits FOXAPP_PLUGIN_USE_*. Empty text clears the table. Sent on CHANGE only; the engine adds the signals it
 //   knows itself (a patch node, the speakers, a text sink, a browser session, a standing duty).
+#define FOXAPP_OP_STREET_MAPS            0x8711u /* a setup was finished in the running program: fetch the street maps if it asked for them */
 #define FOXAPP_OP_PLUGIN_RUN_MODE        0x8707u /* text: plugin key; ival[0]: 0 auto, 1 always, 2 stopped */
 #define FOXAPP_OP_PLUGIN_USE             0x8708u /* long text: "<file>\t<bits>" lines - what the window shows of each plugin; empty clears */
 #define FOXAPP_PLUGIN_USE_WINDOW         1u /* one of the plugin's image / panel / instrument windows is shown */

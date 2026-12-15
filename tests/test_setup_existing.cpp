@@ -7,6 +7,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/setup_host.hpp"
+#include "core/street_maps.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -346,6 +347,8 @@ void testEveryStepStartsFromWhatTheyHave() {
     CHECK(after.count(kSetupOfferedFile) == 1 && after.count(kSetupFile) == 1);
     after.erase(kSetupOfferedFile);
     after.erase(kSetupFile);
+    CHECK(after.count(cascade::core::kStreetMapsFile) == 1);                  // finished: the one new thing is the note that the street maps are wanted
+    after.erase(cascade::core::kStreetMapsFile);
     CHECK(after == before);                                                   // nothing was changed, so nothing else was written
     CHECK(setupNeed(dir) == SetupNeed::NotNeeded);
 }
@@ -540,6 +543,133 @@ void testANewPersonIsAsBefore() {
     CHECK(o.applyUsageReports && o.applyRadio && o.applyLook);
 }
 
+// THE ONE PLUGIN NOBODY TICKS (street maps). Finishing asks for it; skipping and closing ask for nothing; the plugins page says so in one line.
+void testStreetMaps() {
+    using cascade::core::kStreetMapsFile;
+    using cascade::core::kStreetMapsId;
+    using cascade::core::streetMapsSettled;
+    using cascade::core::streetMapsWanted;
+    const std::string id = kStreetMapsId;
+    const std::string line = "Street maps: included";
+    {   // the plugins page: one plain line, no tick box, never "Install all"'s, and the heading counts what is listed
+        const fs::path dir = profileOf("maps-page", Person{});
+        Existing e(dir);
+        CHECK(e.walkTo(Screen::Antennas));
+        CHECK(e.host->act("ant.toggle", 0));
+        CHECK(e.walkTo(Screen::PluginsAsk));
+        SetupView v = e.view();
+        CHECK(v.includedLine == line);
+        for (const ViewItem& it : v.items) { CHECK(it.id != id); }
+        const std::vector<std::string> all = e.host->flow().fit().installAllIds();
+        for (const std::string& i : all) { CHECK(i != id); }
+        CHECK(v.pluginCount == static_cast<int>(all.size()));
+        CHECK(v.title == std::to_string(v.pluginCount) + " plugins work with your setup");
+        CHECK(e.host->act("plug.choose"));
+        v = e.view();
+        CHECK(v.includedLine == line);
+        for (const ViewItem& it : v.items) { CHECK(it.id != id); }
+    }
+    {   // finished without touching the plugins page: asked for, not yet there
+        const fs::path dir = profileOf("maps-finish", Person{});
+        Existing e(dir);
+        CHECK(e.walkTo(Screen::Privacy));
+        CHECK(!fs::exists(dir / kStreetMapsFile));                       // nothing before it is finished
+        CHECK(e.host->act("finish"));
+        CHECK(streetMapsWanted(dir) && !streetMapsSettled(dir));
+        CHECK(e.store->calls.empty());                                    // the program fetches it, not the setup's own install step
+    }
+    {   // skip, and closing at the last page, ask for nothing
+        const fs::path skipped = profileOf("maps-skip", Person{});
+        Existing a(skipped);
+        CHECK(a.host->act("skip"));
+        CHECK(!fs::exists(skipped / kStreetMapsFile));
+        const fs::path closed = profileOf("maps-close", Person{});
+        Existing b(closed);
+        CHECK(b.walkTo(Screen::Privacy));
+        b.host->noteClosed();
+        CHECK(!fs::exists(closed / kStreetMapsFile));
+    }
+    {   // no internet while the setup installs: the setup still finishes, and the maps are still to come
+        const fs::path dir = profileOf("maps-offline", Person{});
+        Existing e(dir);
+        e.store->offline = true;
+        CHECK(e.walkTo(Screen::Antennas));
+        CHECK(e.host->act("ant.toggle", 0));
+        CHECK(e.walkTo(Screen::PluginsAsk));
+        CHECK(e.host->act("plug.all"));
+        for (int i = 0; i < 400 && !e.host->flow().pluginsInstalledDone(); ++i) {
+            e.host->poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK(e.walkTo(Screen::Privacy));
+        CHECK(e.host->act("finish"));
+        CHECK(e.host->result().done);
+        CHECK(streetMapsWanted(dir));
+    }
+    {   // they have it: nothing to fetch, and removing it later does not bring it back
+        const fs::path dir = profileOf("maps-had", Person{});
+        const std::string file = id + ".dll";
+        spit(dir / "plugins" / file, "not a real module");
+        json manifest = json::parse(slurp(dir / "plugins" / "installed.json"));
+        manifest["plugins"].push_back({{"id", id}, {"version", "1.0.0"}, {"file", file}});
+        spit(dir / "plugins" / "installed.json", manifest.dump(2));
+        {
+            Existing e(dir);
+            CHECK(e.walkTo(Screen::PluginsAsk));
+            CHECK(e.view().includedLine == line);
+            for (const ViewItem& it : e.view().items) { CHECK(it.id != id); }
+            CHECK(e.walkTo(Screen::Privacy));
+            CHECK(e.host->act("finish"));
+        }
+        CHECK(!streetMapsWanted(dir) && streetMapsSettled(dir));
+        manifest["plugins"].erase(manifest["plugins"].size() - 1);        // they remove it
+        spit(dir / "plugins" / "installed.json", manifest.dump(2));
+        fs::remove(dir / "plugins" / file);
+        Existing again(dir, Origin::Rerun);
+        CHECK(again.walkTo(Screen::PluginsAsk));
+        CHECK(again.view().includedLine.empty());                          // not promised: it is not coming back
+        CHECK(again.walkTo(Screen::Privacy));
+        CHECK(again.host->act("finish"));
+        CHECK(!streetMapsWanted(dir) && streetMapsSettled(dir));
+    }
+    {   // a store with no build for this machine promises nothing; a store that cannot be reached still does (it is asked again at a later start)
+        std::vector<PluginCatalogEntry> other = catalogue();
+        for (PluginCatalogEntry& c : other) { c.platforms.clear(); }
+        SetupFlow f(freshDir("maps-platform"), Origin::NewProfile);
+        f.setPluginData(&data(), other, true);
+        CHECK(!f.streetMapsIncluded());
+        f.setPluginData(&data(), {}, false);
+        CHECK(f.streetMapsIncluded());
+    }
+}
+
+// A NEW person, decided once at the start: the settings file the program writes a moment later does not turn them into an existing one (0.99.121 did).
+void testANewProfileStaysNewOnceNoted() {
+    const fs::path dir = freshDir("noted");
+    fs::create_directories(dir);
+    CHECK(markNewProfile(dir));
+    spit(dir / "config.json", "{}");
+    spit(dir / cascade::core::sys::kFirstRunMarker, "1\n");
+    CHECK(setupNeed(dir) == SetupNeed::Resume);
+    const std::string record = slurp(dir / kSetupFile);
+    CHECK(markNewProfile(dir));                                   // never over what is there
+    CHECK(slurp(dir / kSetupFile) == record);
+    for (int start = 0; start < 2; ++start) {   // closed on the first page, twice: the first page again, not a resumed step and not an existing person's page
+        SetupFlow f(dir, Origin::NewProfile, RunGuard::Ok);
+        CHECK(SetupFlow::open(dir, Origin::NewProfile, RunGuard::Ok, f));
+        CHECK(!f.resumed() && f.current() == nullptr);
+        CHECK(setupNeed(dir) == SetupNeed::Resume);
+    }
+    AppConfig cfg;
+    cfg.telemetryEnabled = false;
+    cfg.telemetryChoiceUnread = true;
+    SetupOutcome o;
+    o.usageReports = false;
+    o.applyUsageReports = true;
+    CHECK(applyOutcomeToConfig(o, &cfg));
+    CHECK(!cfg.telemetryEnabled && !cfg.telemetryChoiceUnread);   // answered: no longer "not asked"
+}
+
 }  // namespace
 
 int main() {
@@ -577,6 +707,10 @@ int main() {
     testRerunStartsFromTheSettings();
     std::printf("# %s\n", "testANewPersonIsAsBefore");
     testANewPersonIsAsBefore();
+    std::printf("# %s\n", "testStreetMaps");
+    testStreetMaps();
+    std::printf("# %s\n", "testANewProfileStaysNewOnceNoted");
+    testANewProfileStaysNewOnceNoted();
     std::error_code ec;
     fs::remove_all(baseDir(), ec);
     return testSummary("test_setup_existing");

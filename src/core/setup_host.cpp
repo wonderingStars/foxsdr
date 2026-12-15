@@ -729,6 +729,9 @@ void SetupHost::buildPlugins(SetupView& v) {
     }
     const FitResult& fit = flow_.fit();
     const Screen scr = screen();
+    if ((scr == Screen::PluginsAsk || scr == Screen::PluginsChoose || flow_.pluginChoice() == PluginChoice::Unavailable) && flow_.streetMapsIncluded()) {
+        v.includedLine = tr("Street maps: included");
+    }
     if (flow_.pluginChoice() == PluginChoice::Unavailable) {
         v.title = tr("Plugins");
         v.subtitle = tr("FoxSDR could not reach the plugin store, so there is nothing to install now. You can add plugins later from the plugin store.");

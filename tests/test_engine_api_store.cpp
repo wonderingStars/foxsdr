@@ -53,6 +53,7 @@
 #include "core/plugin_cleanup.hpp"
 #include "core/plugin_host.hpp"
 #include "core/plugin_repo.hpp"
+#include "core/street_maps.hpp"
 #include "engine/engine.hpp"
 #include "engine/fox_engine_api.hpp"
 #include "engine_client.hpp"
@@ -1047,6 +1048,120 @@ void testUpdatesCountedAtStart() {
     clearPlugins();
 }
 
+// STREET MAPS (0.99.122): a finished setup asks for the one plugin nobody ticks. The engine fits it through the store's own path (the catalogue's row and its sha256), at once
+// or at a later start, until it has been there once - and never after that.
+void testStreetMaps() {
+    using cascade::core::streetMapsSettled;
+    using cascade::core::streetMapsWanted;
+    const std::string id = cascade::core::kStreetMapsId;
+    const std::string file = id + "-1.3.2" + kModExt;
+    const std::string bytes = "the catalogue's own bytes for the street maps";
+    const std::string url = "https://plugins.example.invalid/files/street-maps";
+    const fs::path index = g_scratch / "maps-index.json";
+    writeText(index, indexJson({entryJson("p1", "1.0.0", "plugins.example.invalid"),
+                                "{\"id\":\"" + id + "\",\"name\":\"Map Imagery\",\"version\":\"1.3.2\",\"licence\":\"MIT\",\"abiVersion\":" +
+                                    std::to_string(static_cast<unsigned>(CASCADE_PLUGIN_ABI_VERSION)) + ",\"platforms\":[{\"os\":\"" + PluginRepo::hostOs() +
+                                    "\",\"arch\":\"" + PluginRepo::hostArch() + "\",\"file\":\"" + file + "\",\"url\":\"" + url + "\",\"sha256\":\"" +
+                                    sha256Of(bytes) + "\"}]}"}));
+    const auto quiet = [](cascade::engine::Engine& eng, testing::Session& s) {
+        CHECK_EQ(fact(s, "status.installError"), std::string());
+        CHECK_EQ(fact(s, "status.installReport"), std::string());
+        CHECK(eng.noticeBoard().view().batches.empty());           // no "a plugin was fitted" notice for one they did not pick
+    };
+    // One run of the program over `settings`: the catalogue address is set, then the engine is told where the settings are (as the service does at start).
+    const auto run = [&](const fs::path& settings, const std::shared_ptr<Net>& net, const std::function<void(Direct&, testing::Session&)>& body) {
+        serve(net);
+        Direct d;
+        testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, testing::kAllGrants);
+        CHECK_EQ(pumped(d.eng, s, textCmd(FOXAPP_OP_SET_CATALOGUE_URL, index.string())).status(), FOXAPI_OK);
+        d.eng.beginStreetMaps(settings.string());
+        body(d, s);
+        PluginRepo::setTransportForTest(nullptr);
+    };
+    const auto idle = [](testing::Session& s) { return count(s, FOXAPI_LIST_STORE_ACTIVITY) == 0; };
+
+    // no setup has asked: nothing is fetched
+    clearPlugins();
+    const fs::path none = g_scratch / "maps-none";
+    fs::create_directories(none);
+    auto net = std::make_shared<Net>();
+    run(none, net, [&](Direct& d, testing::Session&) { passes(d.eng, 30); CHECK_EQ(net->hits.load(), 0); });
+    CHECK(!fs::exists(g_plugins / file));
+
+    // asked, and the download fails: still wanted, one try in this run, nothing shown
+    const fs::path later = g_scratch / "maps-later";
+    fs::create_directories(later);
+    cascade::core::requestStreetMaps(later, false);
+    CHECK(streetMapsWanted(later));
+    net = std::make_shared<Net>();   // the stand-in answers 503 for an address it has no bytes for
+    run(later, net, [&](Direct& d, testing::Session& s) {
+        CHECK(passUntil(d.eng, [&] { return net->hits.load() == 1 && idle(s); }));
+        passes(d.eng, 40);
+        CHECK_EQ(net->hits.load(), 1);
+        quiet(d.eng, s);
+    });
+    CHECK(streetMapsWanted(later) && !fs::exists(g_plugins / file));
+
+    // the next start: fitted, recorded, done
+    net = std::make_shared<Net>();
+    net->bodies[url] = bytes;
+    run(later, net, [&](Direct& d, testing::Session& s) {
+        CHECK(passUntil(d.eng, [&] { return fs::exists(g_plugins / file) && idle(s) && streetMapsSettled(later); }));
+        passes(d.eng, 10);
+        CHECK_EQ(net->hits.load(), 1);
+        quiet(d.eng, s);
+        CHECK(readText(g_plugins / "installed.json").find(id) != std::string::npos);
+        // ...and the person removes it in the same run: it stays gone
+        CHECK_EQ(pumped(d.eng, s, textCmd(FOXAPI_OP_STORE_REMOVE, file)).status(), FOXAPI_OK);
+        passes(d.eng, 30);
+        CHECK(!fs::exists(g_plugins / file));
+        CHECK_EQ(net->hits.load(), 1);
+    });
+    CHECK(!streetMapsWanted(later) && streetMapsSettled(later));
+    net = std::make_shared<Net>();
+    run(later, net, [&](Direct& d, testing::Session&) { passes(d.eng, 30); CHECK_EQ(net->hits.load(), 0); });
+
+    // wrong bytes are not the catalogue's: not installed
+    clearPlugins();
+    const fs::path wrong = g_scratch / "maps-wrong";
+    fs::create_directories(wrong);
+    cascade::core::requestStreetMaps(wrong, false);
+    net = std::make_shared<Net>();
+    net->bodies[url] = "something else altogether";
+    run(wrong, net, [&](Direct& d, testing::Session& s) {
+        CHECK(passUntil(d.eng, [&] { return net->hits.load() >= 1 && idle(s); }));
+        passes(d.eng, 40);
+        quiet(d.eng, s);
+    });
+    CHECK(!fs::exists(g_plugins / file) && streetMapsWanted(wrong));
+
+    // it is already there: done, and nothing is asked of the network
+    writeText(g_plugins / file, "their own copy");
+    writeText(g_plugins / "installed.json", "{\"schemaVersion\":1,\"plugins\":[{\"id\":\"" + id + "\",\"version\":\"1.0.0\",\"file\":\"" + file + "\"}]}");
+    const fs::path had = g_scratch / "maps-had";
+    fs::create_directories(had);
+    cascade::core::requestStreetMaps(had, false);
+    net = std::make_shared<Net>();
+    run(had, net, [&](Direct& d, testing::Session&) { passes(d.eng, 30); CHECK_EQ(net->hits.load(), 0); });
+    CHECK(streetMapsSettled(had));
+    CHECK_EQ(readText(g_plugins / file), std::string("their own copy"));
+
+    // a setup finished while the program runs: the window says so, and it is fitted at once
+    clearPlugins();
+    const fs::path now = g_scratch / "maps-now";
+    fs::create_directories(now);
+    net = std::make_shared<Net>();
+    net->bodies[url] = bytes;
+    run(now, net, [&](Direct& d, testing::Session& s) {
+        passes(d.eng, 10);
+        CHECK_EQ(net->hits.load(), 0);
+        cascade::core::requestStreetMaps(now, false);
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPP_OP_STREET_MAPS)).status(), FOXAPI_OK);
+        CHECK(passUntil(d.eng, [&] { return fs::exists(g_plugins / file) && idle(s) && streetMapsSettled(now); }));
+    });
+    clearPlugins();
+}
+
 int main() {
     std::printf("test_engine_api_store\n");
     isolate();
@@ -1058,6 +1173,7 @@ int main() {
     testSitesAtStartUp();
     testCardFacts();
     testUpdatesCountedAtStart();
+    testStreetMaps();
     std::error_code ec;
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_store");

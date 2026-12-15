@@ -182,6 +182,9 @@ inline constexpr const char* kSetupOfferedFile = "setup-offered";
 bool markSetupOffered(const std::filesystem::path& settingsDir);
 // The question the program asks at every start, before it opens its window.
 SetupNeed setupNeed(const std::filesystem::path& settingsDir);
+// WHOSE PROFILE THIS IS, DECIDED ONCE (0.99.122): the restore that finds nothing of a person's here writes this record before anything else of the run can write into the
+// folder, so every later setupNeed() answers Resume - whatever settings file has appeared since. Writes nothing over a record that is there.
+bool markNewProfile(const std::filesystem::path& settingsDir);
 
 // ---- the flow ---------------------------------------------------------------------------------------------------------------------------------------------------------
 // Update: the one offer to a person who already has settings. Nothing at all is written until they finish.
@@ -265,6 +268,8 @@ public:
     const std::vector<std::string>& tickedPlugins() const { return ticked_; }
     bool chooseNoPlugins();
     // A plugin the person already has (CurrentSettings): shown as installed, never downloaded again.
+    // Whether the plugins page may say "Street maps: included" (core/street_maps.hpp): they are there already, or finishing the setup will bring them.
+    bool streetMapsIncluded() const;
     bool isInstalled(const std::string& id) const;
     // Installs what the choice names into `pluginsDir` through `port`. Setup goes on whatever happens: offline or failed installs end in one line.
     InstallReport installChosen(PluginInstallPort& port, const std::string& pluginsDir);

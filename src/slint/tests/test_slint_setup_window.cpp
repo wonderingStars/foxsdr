@@ -236,8 +236,10 @@ void pictures() {
         CHECK(r.host->act("loc.place", 0));
         CHECK(r.host->act("next"));
         draw(r, win, "12-plugins-ask");
+        CHECK(std::string(win->get_included_line()) == "Street maps: included");   // the one plugin that comes by itself, said on the page
         CHECK(r.host->act("plug.choose"));
         draw(r, win, "13-plugins-choose");
+        CHECK(std::string(win->get_included_line()) == "Street maps: included");
         r.store->hold = true;
         CHECK(r.host->act("plug.tickall"));
         CHECK(r.host->act("plug.install"));

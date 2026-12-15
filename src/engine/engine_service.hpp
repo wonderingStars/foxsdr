@@ -113,6 +113,9 @@ struct ServiceOptions {
     // start() arms the usage heartbeat, right after the receiver is started and before anything else, as the window's run() does for an
     // interactive run. False: a service on the desktop's install id would double-count one machine, and every bounded run stays hermetic.
     bool heartbeat = false;
+    // 0.99.122: the window shows the first-time setup, so the restore that finds a NEW person notes it (core/setup_flow.hpp markNewProfile) and holds usage reporting until they are
+    // asked. True for a real window session only; false for a bounded run, a test and the headless engine.
+    bool asksNewProfile = false;
     // LANE F2 (0.99.118): the engine may send ONE openHPSDR discovery datagram per local network when radios are looked for (Engine::setNetworkRadioSearchAllowed),
     // unless the person has switched "Look for network radios" off. True for a real session only; false for a bounded run, a test and the headless engine.
     bool networkRadioSearch = false;

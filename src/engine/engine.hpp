@@ -3593,12 +3593,19 @@ private:
         bool listInHand = false;     // the person chose to go on with the list in hand
         bool isRetry = false;        // this read follows a failed download
         std::string origError;       // isRetry: what the download said
+        bool quiet = false;          // the program's own fetch (the street maps): no line in the store, no arrival notice, whatever happens
     };
     struct RetryFacts {
         std::string url, sha, error;
     };
     PressRun pressRun_;                         // a press waiting for its read
     PressRun lastPress_;                        // the single press whose transfer is in flight
+    // THE STREET MAPS (core/street_maps.hpp): the settings folder that holds the note, whether it is to be looked at (once a run, and again when a setup is
+    // finished), and whether the transfer in flight is that fetch.
+    std::string streetMapsDir_;
+    bool streetMapsDue_ = false;
+    bool quietInstall_ = false;
+    void pumpStreetMaps();
     PressRun goOn_;                             // a press whose read failed: the same press again goes on with the list in hand
     std::chrono::steady_clock::time_point goOnAt_{};
     std::set<std::string> pressRetried_;        // keys already retried in this press
@@ -4382,6 +4389,9 @@ public:
     // it names the marker and the store this program keeps beside it (core/plugin_marker.hpp markerFileNameFor), so two programs on two settings files in one
     // folder do not read each other's marker (deep review of engine/stage4, batch A; docs/engine-stage4.md 6.31).
     void beginPluginContainment(const std::string& settingsDir, const std::string& settingsFile = std::string());
+    // THE STREET MAPS A FINISHED SETUP ASKED FOR (0.99.122, core/street_maps.hpp): `settingsDir` is the folder of the settings file (empty for a hermetic run: nothing
+    // is read and nothing is ever fetched). The fetch itself starts on a later control pass, once the plugin scan has run and the store is free.
+    void beginStreetMaps(const std::string& settingsDir);
     const cascade::core::Containment& pluginContainment() const { return containment_; }
     // The person's click: a plugin the guard switched off, or one skipped at this start, is allowed again and the folder is scanned afresh.
     // LOCAL only (FOXAPP_OP_PLUGIN_REENABLE refuses a remote session). `why` says what stopped it when it returns false.

@@ -3071,6 +3071,10 @@ void pluginOps(AppWindow& a) {
         CHECK(ok(A::apply(a, text(FOXAPI_OP_DECODER_START, key))));
     }
 
+    // (0.99.122) "a setup was just finished": nothing to say and nothing to refuse - the engine reads the settings folder's own note. What it then does is tests/test_engine_api_store.cpp.
+    covering(FOXAPP_OP_STREET_MAPS);
+    CHECK(ok(A::apply(a, ints(FOXAPP_OP_STREET_MAPS, 0))));
+
     covering(FOXAPP_OP_PLUGIN_RUN_MODE);
     {
         // HOW ONE PLUGIN RUNS (0.99.73, stub campaign B2): STOPPED, ALWAYS (pinned) and AUTO, by the module's file name; the engine holds

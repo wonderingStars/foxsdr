@@ -15,6 +15,7 @@
 #include "core/airband_data.hpp"
 #include "core/config.hpp"
 #include "core/countries.hpp"
+#include "core/street_maps.hpp"
 #include "core/sys_first_run.hpp"
 
 #ifdef _WIN32
@@ -332,7 +333,10 @@ bool applyOutcomeToConfig(const SetupOutcome& o, AppConfig* cfg) {
         cfg->rxLatDeg = o.location.latDeg;
         cfg->rxLonDeg = o.location.lonDeg;
     }
-    if (o.applyUsageReports) { cfg->telemetryEnabled = o.usageReports; }   // a person who switched reports off and changed nothing keeps them off
+    if (o.applyUsageReports) {   // a person who switched reports off and changed nothing keeps them off
+        cfg->telemetryEnabled = o.usageReports;
+        cfg->telemetryChoiceUnread = false;   // asked and answered
+    }
     // the look (AppConfig::uiLook) is NOT written here: setLook() (core/setup_look.hpp) is the one writer of it, with the other two stores of the look
     if (o.applyRadio && (o.radio == RadioOutcome::Working || o.radio == RadioOutcome::WorkingNoSignal) && !o.radioDriver.empty()) { cfg->sourceKind = o.radioDriver; }
     return true;
@@ -343,6 +347,14 @@ bool markSetupOffered(const fs::path& dir) {
     std::error_code ec;
     if (fs::exists(dir / kSetupOfferedFile, ec)) { return true; }
     return writeAtomic(dir / kSetupOfferedFile, "1\n");
+}
+
+bool markNewProfile(const fs::path& dir) {
+    std::error_code ec;
+    if (fs::exists(dir / kSetupFile, ec)) { return true; }
+    fs::create_directories(dir, ec);
+    // No "step": nothing has been shown yet, so SetupFlow::open() starts at the first page rather than "resuming".
+    return writeAtomic(dir / kSetupFile, "{\"version\":1,\"status\":\"in-progress\",\"origin\":\"new-profile\"}\n");
 }
 
 SetupNeed setupNeed(const fs::path& dir) {
@@ -371,7 +383,8 @@ bool SetupFlow::open(const fs::path& dir, Origin origin, RunGuard guard, SetupFl
     if (origin == Origin::Update && need != SetupNeed::Update) { return false; }
     SetupFlow f(dir, origin, guard);
     if (guard == RunGuard::Ok) {
-        if (origin == Origin::NewProfile && need == SetupNeed::Resume) {
+        json had;
+        if (origin == Origin::NewProfile && need == SetupNeed::Resume && readAnswers(dir, had) && had.contains("step")) {
             f.load();
             f.resumed_ = true;
         } else if (origin == Origin::Rerun) {
@@ -719,9 +732,21 @@ std::vector<std::string> SetupFlow::notInstalled(std::vector<std::string> ids) c
     return ids;
 }
 
+bool SetupFlow::streetMapsIncluded() const {
+    if (isInstalled(kStreetMapsId)) { return true; }
+    if (streetMapsSettled(settingsDir_)) { return false; }   // they had it and took it out: it is not coming back
+    if (!catalogueAvailable_) { return true; }               // no store to ask now; the program fetches it at a later start
+    for (const PluginCatalogEntry& e : catalogue_) {
+        if (e.id == kStreetMapsId) { return e.thisPlatform() != nullptr; }
+    }
+    return false;
+}
+
 const FitResult& SetupFlow::fit() {
     if (fitDirty_) {
         fit_ = data_ ? computeFit(*data_, radioProfile(), antennas_, catalogue_) : FitResult{};
+        // The street maps are nobody's to tick (core/street_maps.hpp): not a row, not counted, not part of "Install all".
+        fit_.rows.erase(std::remove_if(fit_.rows.begin(), fit_.rows.end(), [](const FitRow& r) { return r.id == kStreetMapsId; }), fit_.rows.end());
         fitDirty_ = false;
     }
     return fit_;
@@ -801,6 +826,7 @@ bool SetupFlow::finish() {
     step_ = Step::Done;
     save();                      // status "done"
     (void)markSetupOffered(settingsDir_);
+    requestStreetMaps(settingsDir_, isInstalled(kStreetMapsId));   // finished, so they come with it (core/street_maps.hpp); skipped or closed asks for nothing
     return lastSaveOk_;
 }
 

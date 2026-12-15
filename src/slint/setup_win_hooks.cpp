@@ -111,6 +111,8 @@ SavedSource savedSourceFrom(const cascade::core::AppConfig& cfg, EngineIo& io) {
     return s;
 }
 
+void askForStreetMaps(EngineIo& io) { send(io, cmd(FOXAPP_OP_STREET_MAPS)); }
+
 void restoreSavedSource(EngineIo& io, const SavedSource& saved, int openWaitMs) {
     // an open the check still has going finishes first: nothing may be picked while one is pending
     for (const std::int64_t t0 = nowOf(io); deviceOpening(io) && nowOf(io) - t0 < openWaitMs;) { sleepFor(io, 100); }

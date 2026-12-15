@@ -64,6 +64,7 @@ ServiceOptions windowServiceOptions(const WindowServiceRun& run) {
         o.receive = true;
         o.heartbeat = true;
         o.stepped = false;
+        o.asksNewProfile = true;   // the window shows the first-time setup, so a new person is noted and nothing is reported until they are asked
         o.networkRadioSearch = true;   // lane F2: a real session looks for openHPSDR radios on the local network (the person's switch can turn it off)
         return o;
     }

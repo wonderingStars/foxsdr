@@ -25,6 +25,7 @@
 
 #include "core/config.hpp"
 #include "core/setup_flow.hpp"
+#include "core/street_maps.hpp"
 #include "core/sys_first_run.hpp"
 #include "test_check.hpp"
 
@@ -500,7 +501,7 @@ void testPrivacyAndFinish() {
     // the answers are in the settings folder and say nothing but the answers
     const json saved = json::parse(slurp(f.answersPath()));
     CHECK(saved["status"] == "done" && saved["look"] == "standard" && saved["privacy"]["usageReports"] == false);
-    CHECK(listing(dir) == std::set<std::string>({kSetupFile, sys::kFirstRunMarker, kSetupOfferedFile}));   // nothing else was written: no config, no plugins folder, no bookmarks
+    CHECK(listing(dir) == std::set<std::string>({kSetupFile, sys::kFirstRunMarker, kSetupOfferedFile, cascade::core::kStreetMapsFile}));   // (the street maps' note) nothing else was written: no config, no plugins folder, no bookmarks
 }
 
 void testApplyToConfig() {

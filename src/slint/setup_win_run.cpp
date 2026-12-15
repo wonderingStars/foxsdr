@@ -255,6 +255,7 @@ struct SetupSession::Impl {
             if (!id.empty()) { EngineIo io = ioOver(in.api, in.session); selectRadioById(io, id); }
         }
         if (!out.setupFinished) { host->noteClosed(); }   // the offer to an existing person is made once: closed counts
+        else { EngineIo io = ioOver(in.api, in.session); askForStreetMaps(io); }   // finished in a running program: the street maps are fetched now
         if (onDone) { auto cb = onDone; onDone = nullptr; cb(); }
     }
 };

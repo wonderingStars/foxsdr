@@ -306,6 +306,7 @@ export component SetupWindow inherits Window {
     in property <int> plugin-count;
     in property <string> setup-line;
     in property <string> legal-line;
+    in property <string> included-line;   // the plugins pages: the one plugin that comes by itself, never a tick box
     // ---- what it says back ----
     callback act(string, int, string);                 // id, number, text
 
@@ -486,6 +487,11 @@ export component SetupWindow inherits Window {
                         // (the count is inside the title's own sentence now - "12 plugins work with your setup" - one translatable text, so the number no longer stands apart in its own large type; hand change f)
                         Text { text: root.setup-line; color: Theme.muted; font-size: 14px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
                     }
+                    if root.included-line != "" : HorizontalLayout {
+                        spacing: 8px;
+                        Mid { Glyph { kind: 9; ink: Theme.lamp-green; size: 16px; } }
+                        Text { text: root.included-line; color: Theme.fg; font-size: 13px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
                     Rectangle {
                         height: Math.ceil(root.items.length / 2) * 38px + 4px;
                         for it[i] in root.items : Rectangle {
@@ -511,6 +517,11 @@ export component SetupWindow inherits Window {
                 }
                 if root.screen == "plugins-choose" : VerticalLayout {   // not-translated: the host's own action word
                     spacing: 6px;
+                    if root.included-line != "" : HorizontalLayout {
+                        spacing: 8px;
+                        Mid { Glyph { kind: 9; ink: Theme.lamp-green; size: 16px; } }
+                        Text { text: root.included-line; color: Theme.fg; font-size: 13px; vertical-alignment: center; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
                     for it[i] in root.items : VerticalLayout {
                         spacing: 4px;
                         if i == 0 || root.items[i - 1].group != it.group : Text { text: it.group; color: Theme.fg-soft; font-size: 13px; font-weight: 600; }
