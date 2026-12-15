@@ -2083,5 +2083,22 @@ int main() {
         CHECK(en_g == "This radio cannot tune to 1.090 GHz - it stayed where it was. Its tuner has a gap from 975.300 MHz to 1.300 GHz. The nearest it can tune is 975.300 MHz. This preset needs a receiver that covers that band.");
     }
 
+    // LANE LT1 (0.99.121, round 3): THE SHIPPED GERMAN AND POLISH CATALOGUES SAY THE WHOLE REFUSAL, in the words of the sentence that joins them (" The nearest it can tune is %s." was already
+    // translated; the four sentences before it are the round-3 keys). The made-up catalogue above proves the lookup; this proves a real language reads as one message: 7.100 MHz asked of a radio
+    // that covers 24.300 MHz to 1.766 GHz and stayed where it was. The two lines are printed so that a person who reads the language can read them.
+    {
+        using cascade::gui::tuneRefusedMessage;
+        const std::string en = tuneRefusedMessage(7.1e6, true, 24.3e6, 1766.0e6, false);
+        CHECK(en == "This radio cannot tune to 7.100 MHz - it stayed where it was. Its range is 24.300 MHz to 1.766 GHz. The nearest it can tune is 24.300 MHz.");
+        CHECK(cascade::i18n::setLanguage("de") == "de");
+        const std::string de = tuneRefusedMessage(7.1e6, true, 24.3e6, 1766.0e6, false);
+        CHECK(cascade::i18n::setLanguage("pl") == "pl");
+        const std::string pl = tuneRefusedMessage(7.1e6, true, 24.3e6, 1766.0e6, false);
+        std::printf("      de: %s\n      pl: %s\n", de.c_str(), pl.c_str());
+        CHECK(de == "Dieser Empfänger lässt sich nicht auf 7.100 MHz abstimmen - er blieb, wo er war. Sein Bereich reicht von 24.300 MHz bis 1.766 GHz. Die nächste einstellbare Frequenz ist 24.300 MHz.");
+        CHECK(pl == "To radio nie może dostroić się do 7.100 MHz - zostało tam, gdzie było. Jego zakres to od 24.300 MHz do 1.766 GHz. Najbliższa częstotliwość, na jaką można się dostroić, to 24.300 MHz.");
+        CHECK(cascade::i18n::setLanguage("en") == "en");
+    }
+
     return testSummary("test_tune_control");
 }
