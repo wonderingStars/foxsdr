@@ -526,6 +526,7 @@ struct View3DPublisher::Impl {
             prefs.setRaw(kRawLayouts, current.raw(kRawLayouts));
             prefs.setRaw(kRawWorkspace, current.raw(kRawWorkspace));
             prefs.setRaw(kRawSimpleView, current.raw(kRawSimpleView));   // the Simple view's choice (simple_view_publish.cpp writes it)
+            prefs.setRaw(kRawSimpleWaterfall, current.raw(kRawSimpleWaterfall));   // ...and its waterfall's last frequencies (simple_waterfall_publish.hpp)
         }
         const std::string text = prefs.serialize();
         if (text == savedText) { return; }

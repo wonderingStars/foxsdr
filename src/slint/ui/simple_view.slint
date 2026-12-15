@@ -10,6 +10,7 @@
 import { Theme } from "theme.slint";
 import { Key } from "keys.slint";
 import { PageTab, PageBody } from "pages.slint";
+import { SimpleWaterfall } from "simple_waterfall.slint";
 
 export struct SimpleRailRow { id: string, label: string, selected: bool, running: bool }
 export struct SimpleChip { label: string, on: bool, accessible: string }
@@ -100,7 +101,6 @@ component SimpleRadioFace inherits Rectangle {
     VerticalLayout {
         padding: 20px;
         spacing: 14px;
-        alignment: start;
         // the one play key, the frequency and the signal
         Rectangle {
             height: 104px;
@@ -190,6 +190,7 @@ component SimpleRadioFace inherits Rectangle {
                 clicked => { SimpleView.look-again(); }
             }
         }
+        SimpleWaterfall { vertical-stretch: 1; }   // the band's picture, to tune by: all the room that is left (ui/simple_waterfall.slint)
     }
 }
 

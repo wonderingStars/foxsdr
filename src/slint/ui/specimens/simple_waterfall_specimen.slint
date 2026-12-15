@@ -1,0 +1,18 @@
+// The Simple view's waterfall specimen (0.99.122, lane WF1): the component alone, at a size the test sets, fed by tests/test_slint_simple_waterfall.cpp through SimpleWaterfallModel.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme, Skin, Workbench, DaylightLab, NightWatch } from "../theme.slint";
+import { SimpleWaterfall, SimpleWaterfallModel, SwfMark, SwfTick } from "../simple_waterfall.slint";
+export { Theme, Skin, Workbench, DaylightLab, NightWatch }
+export { SimpleWaterfallModel, SwfMark, SwfTick }
+
+export component SimpleWaterfallSpecimen inherits Window {
+    width: 800px;
+    height: 260px;
+    background: Theme.bg;
+    SimpleWaterfall {
+        x: 10px;
+        y: 10px;
+        width: root.width - 20px;
+        height: root.height - 20px;
+    }
+}
