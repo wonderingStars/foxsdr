@@ -73,6 +73,14 @@ export component TipTimer {
     in property <bool> in-popup: false;     // PopupTipTimer sets it
     // true while THIS timer's tip is the one on screen
     out property <bool> shown: TipState.shown && TipState.owner == root.my-id;
+    // A PRESS PUTS THE TIP AWAY, and it stays away until the pointer leaves and comes back (0.99.122): a tip left up covered the key just pressed, with words about what it did before,
+    // and the first row of a list the key had opened. The key's own TouchArea calls this on pointer-down.
+    property <bool> spent;
+    public function dismiss() {
+        root.spent = true;
+        root.since = -1;
+        if (TipState.shown && TipState.owner == root.my-id) { TipState.shown = false; }
+    }
     // the owner id: the next number of the global counter, taken once when the instance is created
     private property <int> my-id;
     x: 0px; y: 0px; width: 0px; height: 0px;
@@ -81,7 +89,7 @@ export component TipTimer {
         root.my-id = TipState.next-id;
     }
     // WAITING for the 600 ms: the pointer rests on the parent, there is something to say and the tip is not already open.
-    private property <bool> wanting: root.hovered && root.text != "" && !root.shown;
+    private property <bool> wanting: root.hovered && !root.spent && root.text != "" && !root.shown;
     private property <float> since: -1;         // the clock's time when the wait began (-1: not waiting)
     // `ripe` reads the clock only while the owner waits, so a hundred idle owners are not re-evaluated every 20 ms
     private property <bool> ripe: root.since >= 0 && root.wanting && TipState.now - root.since >= 600;
@@ -117,6 +125,7 @@ export component TipTimer {
     }
     changed hovered => {
         if (!self.hovered && root.shown) { TipState.shown = false; }
+        if (!self.hovered) { root.spent = false; }
     }
 }
 
