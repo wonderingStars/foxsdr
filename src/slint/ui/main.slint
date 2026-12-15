@@ -1207,10 +1207,6 @@ export component MainWindow inherits Window {
     // ===================== THE SIMPLE VIEW (0.99.121, ui/simple_view.slint): over the page area and the status bar, under the title bar (the window's own controls), the menus and the sheets =====================
     if SimpleView.active : SimpleFrame {
         x: 0px; y: Theme.title-h; width: root.width; height: max(0px, root.height - Theme.title-h); pages: root.pages;
-        // its Radio face's spectrum strip is the main screen's own picture, and a click tunes as one there does
-        trace: root.trace-image; db-ticks: root.db-ticks; freq-ticks: root.freq-ticks; axis-unit: root.axis-unit;
-        vfo-pos: root.vfo-pos; vfo-half: root.vfo-half; show-vfo: root.show-vfo;
-        spectrum-clicked(x, shift) => { root.spectrum-clicked(x, shift); }
     }
     // THE MODE CONTROL'S LIST (ui/mode_switch.slint, lane MS1): under the title bar's key, over the Simple view and the pages, under the menus and sheets
     if ModeSwitch.open : ModeSwitchMenu { x: 0px; y: Theme.title-h; width: root.width; height: max(0px, root.height - Theme.title-h); }

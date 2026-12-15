@@ -4525,12 +4525,6 @@ int main(int argc, char** argv) {
                 if (cellW > 0 && cellH > 0) { workspace.fitPictures(slot, cellW, cellH, split); }
                 paneTick(rv, rv.plot, slot == radios.selected);
                 ++paneTicks[static_cast<std::size_t>(slot)];
-                // the Simple view's spectrum strip draws the selected radio's picture whichever layout the screen under it has (layout One publishes it anyway)
-                if (slot == radios.selected && rv.fig.newFrame && simpleBank && simpleBank->simple()) {
-                    ui->set_trace_image(rv.wells.traceImage());
-                    ui->set_vfo_pos(rv.fig.vfoPos);
-                    ui->set_vfo_half(rv.fig.vfoHalf);
-                }
                 if (!onScreen[static_cast<std::size_t>(slot)]) { continue; }
                 foxsdr::slintworkspace::PaneContext ctx;
                 ctx.texts = paneTexts(slot + 1, rv.state, slot == radios.selected ? paneGainOfSelected : std::string());

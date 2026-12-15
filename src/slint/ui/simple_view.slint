@@ -12,7 +12,6 @@
 import { Theme } from "theme.slint";
 import { Key } from "keys.slint";
 import { PageTab, PageBody } from "pages.slint";
-import { SpectrumView, DbTick, AxisTick } from "spectrum.slint";
 import { ScrollThumb } from "table.slint";
 import { TipTimer } from "tooltip.slint";
 
@@ -61,8 +60,6 @@ export global SimpleView {
     in property <string> place-body;                  // "" no strip
     in property <string> place-key;
     // the Radio face's spectrum strip reports the size it really has, so the host paints for it
-    in-out property <length> plot-w: 700px;
-    in-out property <length> plot-h: 120px;
     // the keys
     callback show-all();
     callback pick(string);
@@ -316,14 +313,6 @@ component SimpleSoundNote inherits Rectangle {
 }
 
 component SimpleRadioFace inherits Rectangle {
-    in property <image> trace;
-    in property <[DbTick]> db-ticks;
-    in property <[AxisTick]> freq-ticks;
-    in property <string> axis-unit;
-    in property <float> vfo-pos;
-    in property <float> vfo-half;
-    in property <bool> show-vfo;
-    callback spectrum-clicked(float, bool);
     property <int> chip-cols: max(3, Math.floor((root.width - 28px) / 150px));
     background: Theme.bg;
     VerticalLayout {
@@ -410,30 +399,6 @@ component SimpleRadioFace inherits Rectangle {
         }
         if SimpleView.freq-note != "" : Text { text: SimpleView.freq-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
-        // the live spectrum of the tuned part of the band: the same well and the same painted trace as the Standard view's; a click tunes, as there
-        Rectangle {
-            min-height: 90px;
-            preferred-height: 150px;
-            vertical-stretch: 1;
-            SpectrumView {
-                width: parent.width;
-                height: parent.height;
-                compact: true;
-                ribbon-size: 0;
-                init => { SimpleView.plot-w = self.plot-w; SimpleView.plot-h = self.plot-h; }
-                changed plot-w => { SimpleView.plot-w = self.plot-w; }
-                changed plot-h => { SimpleView.plot-h = self.plot-h; }
-                trace: root.trace;
-                db-ticks: root.db-ticks;
-                freq-ticks: root.freq-ticks;
-                axis-unit: root.axis-unit;
-                vfo-pos: root.vfo-pos;
-                vfo-half: root.vfo-half;
-                show-vfo: root.show-vfo;
-                show-peak: false;
-                clicked(x, shift) => { root.spectrum-clicked(x, shift); }
-            }
-        }
         // previous and next station, volume
         HorizontalLayout {
             spacing: 10px;
@@ -476,6 +441,7 @@ component SimpleRadioFace inherits Rectangle {
                 clicked => { SimpleView.look-again(); }
             }
         }
+        Rectangle { vertical-stretch: 1; }   // WF1: waterfall area
     }
 }
 
@@ -606,14 +572,6 @@ component SimpleGenericFace inherits Rectangle {
 // THE WHOLE VIEW: a bar with the one way out, the column of activities, and the face of the one chosen. Laid over the main screen: it replaces everything the Standard view draws.
 export component SimpleFrame inherits Rectangle {
     in property <[PageTab]> pages;
-    in property <image> trace;
-    in property <[DbTick]> db-ticks;
-    in property <[AxisTick]> freq-ticks;
-    in property <string> axis-unit;
-    in property <float> vfo-pos: 0.5;
-    in property <float> vfo-half: 0.01;
-    in property <bool> show-vfo;
-    callback spectrum-clicked(float, bool);
     background: Theme.bg;
     // nothing under this view is reached by the pointer
     TouchArea { }
@@ -639,14 +597,6 @@ export component SimpleFrame inherits Rectangle {
             Rectangle {
                 horizontal-stretch: 1;
                 if SimpleView.face == 0 : SimpleRadioFace {
-                    trace: root.trace;
-                    db-ticks: root.db-ticks;
-                    freq-ticks: root.freq-ticks;
-                    axis-unit: root.axis-unit;
-                    vfo-pos: root.vfo-pos;
-                    vfo-half: root.vfo-half;
-                    show-vfo: root.show-vfo;
-                    spectrum-clicked(x, shift) => { root.spectrum-clicked(x, shift); }
                 }
                 if SimpleView.face == 1 : SimpleAircraftFace { pages: root.pages; }
                 if SimpleView.face == 2 || SimpleView.face == 4 : SimpleGenericFace { pages: root.pages; }
