@@ -64,7 +64,7 @@ struct Window {
                         [this] { popup.goToPatchPage(); }, [this] { popup.dismiss(); },
                         [this] { popup.superseded(); }});
     }
-    void askLegacy() { legacyAsking = true; sheet.took(Who::Legacy); title = "Switch to the Legacy window?"; sheetOpen = true; }   // HandoverHost::choose() with a recording running
+    void askLegacy() { legacyAsking = true; sheet.took(Who::Legacy); title = "Switch to the Classic window?"; sheetOpen = true; }   // HandoverHost::choose() with a recording running
     void handoffArrives(unsigned seq) { move.poll(std::to_string(seq) + "\task\tNESDR SMArt v5\tOICE\t", ""); }
     void refusedClick(std::uint64_t ticket) { popup.noteSubmitted(ticket, "B200"); popup.onAnswer(refusedAnswer(FOXAPI_OP_SELECT_SOURCE, ticket)); }
 };
@@ -119,7 +119,7 @@ void testLegacyThenRefusal() {   // C
     Window w;
     w.askLegacy();
     w.refusedClick(5);
-    CHECK(!w.popup.open() && w.popup.shown() == 0 && w.sheet.owner() == Who::Legacy && w.title == "Switch to the Legacy window?");
+    CHECK(!w.popup.open() && w.popup.shown() == 0 && w.sheet.owner() == Who::Legacy && w.title == "Switch to the Classic window?");
     w.sheet.stay();
     CHECK(w.legacyStays == 1 && w.legacySwitches == 0 && w.patchPages == 0 && !w.sheetOpen);
     w.askLegacy();

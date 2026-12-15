@@ -14,6 +14,7 @@
 #include "core/plugin_ui_data.hpp"
 #include "core/utf8_text.hpp"
 #include "gui/tuning_reads.hpp"
+#include "host_logic.hpp"
 #include "safe_text.hpp"
 #include "view3d_prefs.hpp"
 
@@ -27,7 +28,6 @@ template <class T> std::shared_ptr<slint::Model<T>> model(std::vector<T> v) { re
 static_assert(kDemodWfm == FOXAPI_DEMOD_WFM, "the logic's WFM number is the engine's");
 
 // THE LOCATION SENTENCE (a DRAFT for the owner's reading; one constant, so changing it is one edit and the translators see one key). It says what the position is for and that it stays here.
-constexpr const char* kPlaceTitleDraft = FOX_TR_NOOP("Tell FoxSDR roughly where you are to see this");
 constexpr const char* kPlaceBodyDraft = FOX_TR_NOOP("FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.");
 
 }  // namespace
@@ -50,6 +50,7 @@ RadioIn SimpleViewPublisher::radioIn(const FoxReceiverState& state) const {
     in.spanHz = state.sampleRateHz;
     in.volume = state.volume;
     in.demod = state.demodMode;
+    in.bandwidthHz = state.bandwidthHz;
     return in;
 }
 
@@ -58,6 +59,13 @@ void SimpleViewPublisher::setSimple(bool simple) {
     (void)session_.setSimple(simple);   // no acts: the engine is not touched
     ui_.global<::SimpleView>().set_active(simple);
     if (was == simple) { return; }
+    if (!simple) {
+        // "Show all controls": everything keeps running and is the person's now; Simple forgets what it started and where the radio was
+        memory_.started.clear();
+        memory_.haveRadio = false;
+        resume_ = false;
+        keepMemory();
+    }
     if (hooks_.loadText && hooks_.saveText) {
         const std::string before = hooks_.loadText();
         const std::string text = withSimpleChoice(before, simple);   // the one writer of the saved entry (simple_view_choice.hpp), shared with the first-run setup
@@ -80,10 +88,30 @@ void SimpleViewPublisher::wire() {
     namespace v3 = foxsdr::slintview3d;
     const std::string saved = hooks_.loadText ? v3::ViewPrefs::parse(hooks_.loadText()).raw(v3::kRawSimpleView) : std::string();
     session_ = Session(saved);
+    memorySaved_ = hooks_.loadMemory ? hooks_.loadMemory() : std::string();
+    memory_ = memoryOf(memorySaved_);
+    resume_ = !memory_.started.empty();
     auto& g = ui_.global<::SimpleView>();
     g.set_active(session_.simple());
     g.on_show_all([this] { setSimple(false); });
-    g.on_pick([this](slint::SharedString id) { session_.choose(std::string(id)); });
+    g.on_pick([this](slint::SharedString id) { pick(std::string(id)); });
+    g.on_search([this](slint::SharedString typed) { typed_ = std::string(typed); sigs_.erase("more"); });
+    g.on_tune_typed([this](slint::SharedString typed) {
+        double hz = 0.0;
+        bool comma = false;
+        freqNote_.clear();
+        if (!foxsdr::slinthost::parseFrequencyHz(std::string(typed), hz, &comma)) {
+            freqNote_ = comma ? cascade::i18n::tr("A comma followed by three digits could be a decimal point or a thousands mark. Type a dot for a decimal point, and leave thousands marks out.")
+                              : cascade::i18n::tr("That is not a frequency. Type a number such as 98.4.");
+        } else if (hooks_.act) {
+            hooks_.act(actsForStation(radioIn(state_), stations_.band(), hz));
+        }
+        sigs_.erase("radio");
+    });
+    g.on_sound_stop([this] {
+        const std::vector<std::string> files = muteFiles();
+        if (!files.empty()) { plugins_.stopList(files, true); }
+    });
     g.on_play_toggled([this] { if (hooks_.act) { hooks_.act(actsForPlay((state_.flags & FOXAPI_RX_RUNNING) != 0u)); } });
     g.on_previous_station([this] {
         if (hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, -1))); }
@@ -108,13 +136,94 @@ void SimpleViewPublisher::wire() {
         if (row == nullptr) { return; }
         const foxsdr::slintkit::SimpleKey key = foxsdr::slintkit::simpleKey(*row);
         if (key == foxsdr::slintkit::SimpleKey::None) { return; }
-        plugins_.startStop(shownFile_, key == foxsdr::slintkit::SimpleKey::Stop);   // the same call the Standard view's Start / Stop key makes
+        if (key != foxsdr::slintkit::SimpleKey::Stop) { carryOut(railIdOf(shownFile_)); return; }   // Start: the same switch as choosing it
+        const std::vector<std::string> muting = muteFiles();
+        if (std::find(muting.begin(), muting.end(), shownFile_) != muting.end()) { plugins_.stopList({shownFile_}, true); }
+        else { plugins_.startStop(shownFile_, true); }   // the same call the Standard view's Stop key makes
     });
     g.on_zoom([this](int d) {
         const int index = ui_.global<::SimpleView>().get_page_index();
         if (index >= 0) { ui_.global<::KitEvents>().invoke_page_map_zoom_key(index, d); }   // the map page's own zoom keys' handler
     });
     g.on_place_open([this] { if (hooks_.placeOpen) { hooks_.placeOpen(); } });
+}
+
+std::vector<std::string> SimpleViewPublisher::muteFiles() const {
+    std::vector<std::string> out;
+    for (const foxsdr::slintkit::MuteCause& c : plugins_.lists().muteCauses) { out.push_back(c.key); }
+    return out;
+}
+
+void SimpleViewPublisher::keepMemory() {
+    const std::string text = memoryText(memory_);
+    if (text == memorySaved_) { return; }
+    memorySaved_ = text;
+    if (hooks_.saveMemory) { hooks_.saveMemory(text); }
+}
+
+void SimpleViewPublisher::pick(const std::string& id) {
+    // the key that is already chosen does nothing (the face's own Start / Stop is the control); Radio again still puts away anything Simple left running
+    if (id == session_.chosen() && !(id == kRadioId && !memory_.started.empty())) { return; }
+    freqNote_.clear();
+    if (id != kMoreId) { carryOut(id); }   // looking through "More" stops nothing
+    session_.choose(id);
+    sigs_.clear();
+}
+
+void SimpleViewPublisher::carryOut(const std::string& id) {
+    const std::vector<std::string> muting = muteFiles();
+    const SwitchPlan plan = planSwitch(memory_, plugins_.lists().rows, muting, radioIn(state_), id);
+    std::string file;
+    if (isPluginId(id, &file)) {
+        if (const foxsdr::slintkit::PluginRow* row = foxsdr::slintkit::rowByFile(plugins_.lists().rows, file)) { noteRecent(memory_, row->runId.empty() ? row->file : row->runId); }
+    }
+    // the pages of the activity being left are closed, so a plugin left on Auto goes back to sleep
+    if (!shownFile_.empty() && shownFile_ != file) { release(true); }
+    if (hooks_.act && !plan.first.empty()) { hooks_.act(plan.first); }
+    for (const PluginOp& op : plan.ops) {
+        switch (op.kind) {
+            case PluginOpKind::Stop:
+                if (op.endMute) { plugins_.stopList({op.file}, true); }
+                else { plugins_.startStop(op.file, true); }
+                break;
+            case PluginOpKind::RunMode: plugins_.setRunMode(op.file, op.mode); break;
+            case PluginOpKind::Start: plugins_.startStop(op.file, false); break;
+        }
+    }
+    if (hooks_.act && !plan.last.empty()) { hooks_.act(plan.last); }
+    keepMemory();
+    sigs_.clear();
+}
+
+// A plugin holds the sound: one line in the page and the key that brings it back. Never a box over the page (main.slint does not draw the question while this view is up).
+void SimpleViewPublisher::publishNote(const FoxReceiverState& state) {
+    std::string note, key;
+    if (cascade::gui::pluginMuteDown(state)) {
+        note = cascade::core::formatText(cascade::i18n::tr("%s has the sound, so the radio is silent."), state.audioMutedBy);
+        if (!muteFiles().empty()) { key = cascade::core::formatText(cascade::i18n::tr("Stop %s and resume sound"), state.audioMutedBy); }
+    }
+    if (!changed("note", note + "|" + key)) { return; }
+    auto& g = ui_.global<::SimpleView>();
+    g.set_radio_note(ss(note));
+    g.set_sound_stop_label(ss(key));
+}
+
+void SimpleViewPublisher::publishMore() {
+    const std::vector<RailItem> found = searchRail(rail_, typed_);
+    std::string sig;
+    for (const RailItem& r : found) { sig += r.id + (r.running ? "r" : "") + ";"; }
+    ui_.global<::SimpleView>().set_face(5);
+    if (!changed("more", sig)) { return; }
+    std::vector<SimpleRailRow> rows;
+    for (const RailItem& r : found) {
+        SimpleRailRow x{};
+        x.id = ss(r.id);
+        x.label = ss(r.label);
+        x.full = ss(r.full.empty() ? r.label : r.full);
+        x.running = r.running;
+        rows.push_back(x);
+    }
+    ui_.global<::SimpleView>().set_everything(model(std::move(rows)));
 }
 
 void SimpleViewPublisher::publishRail(const std::vector<RailItem>& rail) {
@@ -126,6 +235,7 @@ void SimpleViewPublisher::publishRail(const std::vector<RailItem>& rail) {
         SimpleRailRow x{};
         x.id = ss(r.id);
         x.label = ss(r.label);
+        x.full = ss(r.full.empty() ? r.label : r.full);
         x.selected = r.id == session_.chosen();
         x.running = r.running;
         rows.push_back(x);
@@ -153,15 +263,28 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     const std::vector<Station> listed = stations_.listed();
     const int on = stationOn(listed, state.tunedHz);
     const bool looking = hooks_.looking ? hooks_.looking() : false;
-    const std::string note = cascade::gui::pluginMuteDown(state) ? cascade::core::formatText(cascade::i18n::tr("%s has the sound, so the radio is silent."), state.audioMutedBy) : std::string();
-    std::string sig = std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + note;
-    for (const Station& s : listed) { sig += "|" + stationLabel(s.hz); }
+    // the name the tuned station sends (RDS), believed once the tuning has stayed on the channel a few ticks
+    const std::int64_t channel = static_cast<std::int64_t>(std::llround(state.tunedHz / 1e5));
+    tunedTicks_ = channel == tunedChannel_ ? tunedTicks_ + 1 : 0;
+    tunedChannel_ = channel;
+    if (playing && tunedTicks_ >= 5 && (state.rdsFlags & FOXAPI_RDS_PS_VALID) != 0u) {
+        std::string name(state.rdsPs, std::find(state.rdsPs, state.rdsPs + sizeof(state.rdsPs), '\0'));
+        while (!name.empty() && name.back() == ' ') { name.pop_back(); }
+        while (!name.empty() && name.front() == ' ') { name.erase(0, 1); }
+        if (!name.empty()) { names_[channel] = name; }
+    }
+    const auto nameOf = [this](double hz) {
+        const auto it = names_.find(static_cast<std::int64_t>(std::llround(hz / 1e5)));
+        return it == names_.end() ? std::string() : it->second;
+    };
+    std::string sig = std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
+    for (const Station& s : listed) { sig += "|" + stationLabel(s.hz) + nameOf(s.hz); }
     if (!changed("radio", sig)) { return; }
     g.set_face(0);
     g.set_title(ss(cascade::i18n::tr("Radio")));
     g.set_playing(playing);
     g.set_radio_line(ss(playing ? cascade::i18n::tr("Playing") : cascade::i18n::tr("Stopped")));
-    g.set_radio_note(ss(note));
+    g.set_freq_note(ss(freqNote_));
     g.set_freq_value(ss(f.value));
     g.set_freq_unit(ss(f.unit));
     g.set_signal_bars(bars);
@@ -174,9 +297,11 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     std::vector<SimpleChip> chips;
     for (std::size_t i = 0; i < listed.size(); ++i) {
         SimpleChip c{};
-        const std::string label = stationLabel(listed[i].hz);
-        c.label = ss(label);
-        c.accessible = ss(cascade::core::formatText(cascade::i18n::tr("Tune %s MHz"), label.c_str()));
+        const std::string mhz = stationLabel(listed[i].hz);
+        const std::string name = nameOf(listed[i].hz);
+        c.label = ss(name.empty() ? mhz : mhz + "  " + name);
+        const std::string tune = cascade::core::formatText(cascade::i18n::tr("Tune %s MHz"), mhz.c_str());
+        c.accessible = ss(name.empty() ? tune : tune + ", " + name);
         c.on = static_cast<int>(i) == on;
         chips.push_back(c);
     }
@@ -263,33 +388,27 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
     const foxsdr::slintkit::SimpleKey key = foxsdr::slintkit::simpleKey(row);
     const bool running = key == foxsdr::slintkit::SimpleKey::Stop;
     shownFile_ = row.file;
-    // A4: a face that needs the receiver's position and has none shows one plain card, never an empty map.
+    // the Aircraft face asks where the receiver is, in a strip above the map, only while no position is saved; the map is never held back for it
     const bool haveHome = (state.flags & FOXAPI_RX_POSITION_SET) != 0u;
-    if (faceNeedsPlace(kind, section) && !haveHome) {
-        release(false);
-        if (changed("face", "place|" + row.file)) {
-            g.set_face(3);
-            g.set_title(ss(row.name));
-            g.set_page_index(-1);
-            g.set_place_title(ss(cascade::i18n::tr(kPlaceTitleDraft)));
-            g.set_place_body(ss(cascade::i18n::tr(kPlaceBodyDraft)));
-            g.set_place_key(ss(cascade::i18n::tr("Tell FoxSDR where you are")));
-        }
-        return;
-    }
+    const bool askPlace = faceNeedsPlace(kind, section) && !haveHome;
     int index = kit_.faceIndex(row.file, section);
     if (index < 0) { index = kit_.faceOpen(row.file, section, kind == FaceKind::Aircraft); }
-    std::string sig = "plugin|" + row.file + "|" + std::to_string(index) + "|" + (running ? "r" : "s") + (key == foxsdr::slintkit::SimpleKey::None ? "n" : "");
+    std::string sig = "plugin|" + row.file + "|" + std::to_string(index) + "|" + (running ? "r" : "s") + (key == foxsdr::slintkit::SimpleKey::None ? "n" : "") + (askPlace ? "?" : "");
     if (changed("face", sig)) {
         g.set_face(kind == FaceKind::Aircraft ? 1 : 2);
-        g.set_title(ss(row.name));
+        g.set_title(ss(item.label));
         g.set_page_index(index);
+        g.set_place_body(ss(askPlace ? std::string(cascade::i18n::tr(kPlaceBodyDraft)) : std::string()));
+        g.set_place_key(ss(askPlace ? std::string(cascade::i18n::tr("Tell FoxSDR where you are")) : std::string()));
         g.set_face_running(running);
         g.set_face_can_run(key != foxsdr::slintkit::SimpleKey::None);
         g.set_face_note(ss(index < 0 ? (running ? std::string(cascade::i18n::tr("Waiting for the first results...")) : std::string(cascade::i18n::tr("Press Start to see results here."))) : std::string()));
         sigs_.erase("aircraft");
     }
-    if (kind == FaceKind::Aircraft) { publishAircraft(row, state); }
+    if (kind == FaceKind::Aircraft) {
+        kit_.faceFrameMap(row.file, haveHome, state.rxLatDeg, state.rxLonDeg);   // once per opening: around the receiver, or around what is heard
+        publishAircraft(row, state);
+    }
 }
 
 void SimpleViewPublisher::tick(const FoxReceiverState& state) {
@@ -307,9 +426,29 @@ void SimpleViewPublisher::tick(const FoxReceiverState& state) {
     if (!wasUp_) { sigs_.clear(); }
     wasUp_ = true;
     rail_ = railOf(plugins_.lists().rows);
-    const std::string chosen = railChoiceAfter(rail_, session_.chosen());
-    session_.choose(chosen);
-    publishRail(rail_);
+    if (resume_ && !memory_.started.empty() && !plugins_.lists().rows.empty()) {
+        // open on what Simple left running the last time, so that it is seen and one press puts it away; nothing is started or stopped here
+        resume_ = false;
+        for (const RailItem& r : rail_) {
+            if (r.running && r.runId == memory_.started.back().runId) { session_.choose(r.id); }
+        }
+    }
+    const std::string before = session_.chosen();
+    shown_ = shortRailOf(rail_, before, memory_.recent);
+    const std::string chosen = before == kMoreId ? railChoiceAfter(shown_, before) : railChoiceAfter(rail_, before);
+    if (chosen != before) {
+        session_.choose(chosen);
+        shown_ = shortRailOf(rail_, chosen, memory_.recent);
+    }
+    publishRail(shown_);
+    publishNote(state);
+    if (chosen == kMoreId) {
+        sigs_.erase("face");
+        sigs_.erase("radio");
+        publishMore();
+        return;
+    }
+    sigs_.erase("more");
     if (chosen == kRadioId) {
         release(false);
         shownFile_.clear();
@@ -325,7 +464,7 @@ void SimpleViewPublisher::tick(const FoxReceiverState& state) {
 
 std::string SimpleViewPublisher::stateLine() const {
     std::string rail;
-    for (const RailItem& r : rail_) { rail += (rail.empty() ? "" : ",") + r.id; }
+    for (const RailItem& r : shown_) { rail += (rail.empty() ? "" : ",") + r.id; }
     return std::string("view=") + (session_.simple() ? "simple" : "standard") + ";face=" + std::to_string(ui_.global<::SimpleView>().get_face()) + ";rail=" + rail + ";chosen=" + session_.chosen() +
            ";stations=" + std::to_string(stations_.count());
 }

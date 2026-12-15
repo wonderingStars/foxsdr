@@ -18,7 +18,7 @@ expect "Minimise" right <= "1024"
 # three rows, each named with its line (the one that crosses to the other program says so), the face in front checked and the others not
 +1 expect "Simple. Big buttons, the things most people do" checked equals "false"
 +1 expect "Standard. Every control Showing now." checked equals "true"
-+1 expect "Legacy. The old window This window closes and reopens." checked equals "false"
++1 expect "Classic. The old window. This window closes and reopens." checked equals "false"
 +1 shot "mode-switch-open-1024.png"
 # Simple: at once, the list closes, the key now says Simple, and the view switch is up
 +1 press "Simple. Big buttons, the things most people do"

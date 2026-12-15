@@ -1131,6 +1131,8 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     out.pluginMenus = pluginMenusSaved(out.pluginMenus);   // only the two words; anything else is never chosen (core/plugin_menus.hpp)
     getString(j, "uiLook", out.uiLook);
     if (out.uiLook != "simple" && out.uiLook != "standard" && out.uiLook != "classic") { out.uiLook.clear(); }   // only the three words; anything else is never chosen
+    getString(j, "simpleMemory", out.simpleMemory);
+    if (out.simpleMemory.size() > 1024) { out.simpleMemory.clear(); }   // the Simple view's text is under 512 bytes (slint simple_view_logic): more is not ours
     getString(j, "screenLook", out.screenLook);
     if (out.screenLook.size() > 512) { out.screenLook.clear(); }   // the Slint window's eight choices are under 300 bytes (slint screenlook_logic): more is not ours
     out.spectrumAverageMs = static_cast<int>(
@@ -2163,6 +2165,7 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["spectrumAverageMs"] = cfg.spectrumAverageMs;
     j["view3d"] = cfg.view3d;
     j["screenLook"] = cfg.screenLook;
+    j["simpleMemory"] = cfg.simpleMemory;
     j["pluginMenus"] = cfg.pluginMenus;
     j["uiLook"] = cfg.uiLook;
     j["mapTrailStyle"] = cfg.mapTrailStyle;

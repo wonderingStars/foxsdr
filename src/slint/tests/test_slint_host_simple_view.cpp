@@ -7,7 +7,9 @@
 #include "view3d_prefs.hpp"
 #include "core/plugin_abi.h"
 #include "test_check.hpp"
+#include "simple_view_names.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <string>
@@ -164,14 +166,16 @@ void stations() {
     quiet.addFrame(noise.data(), 4, centre, span);
     quiet.addFrame(noise.data(), noise.size(), centre, 0.0);
     CHECK(quiet.count() == 0u);
-    // more than eight: the eight strongest, still lowest first
+    // more than the face holds (twelve since 0.99.122; it was eight): the strongest of them, still lowest first. Two captures, as a look across the band gives them.
     StationList many(band);
-    std::vector<double> nine;
-    for (int i = 0; i < 9; ++i) { nine.push_back(97.1e6 + i * 200e3); }
-    const std::vector<float> g = frame(4096, centre, span, nine);
-    many.addFrame(g.data(), g.size(), centre, span);
-    many.addFrame(g.data(), g.size(), centre, span);
-    CHECK(many.count() == 9u);
+    for (const double c : {98.0e6, 100.4e6}) {
+        std::vector<double> nine;
+        for (int i = 0; i < 9; ++i) { nine.push_back(c - 0.8e6 + i * 200e3); }
+        const std::vector<float> g = frame(4096, c, span, nine);
+        many.addFrame(g.data(), g.size(), c, span);
+        many.addFrame(g.data(), g.size(), c, span);
+    }
+    CHECK(many.count() > StationList::kMaxListed);
     CHECK(many.listed().size() == StationList::kMaxListed);
     const std::vector<Station> sorted = many.listed();
     for (std::size_t i = 1; i < sorted.size(); ++i) { CHECK(sorted[i - 1].hz < sorted[i].hz); }
@@ -400,6 +404,197 @@ void writeChoice() {
     CHECK(withSimpleChoice(off, false) == off);
 }
 
+// ------------------------------------------------------------------------------------------------ lane SV2 (0.99.122): the short list, the names, the switching
+// The first `n` plugins of the real catalogue as installed decoders (every one with a face), asleep as an AUTO plugin no page wants is.
+std::vector<PluginRow> fullSet(std::size_t n) {
+    std::vector<PluginRow> rows;
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto& c = foxsdr::simpleviewtest::kCatalogue[i];
+        PluginRow r = row(c.name, (std::string(c.id) + "-1.0.0.dll").c_str(), c.id, CASCADE_CAP_DECODER);
+        r.asleep = true;
+        r.presets.push_back(foxsdr::slintkit::Preset{});   // every decoder here has a channel of its own, so starting one retunes
+        rows.push_back(r);
+    }
+    return rows;
+}
+const RailItem* byRunId(const std::vector<RailItem>& v, const std::string& id) {
+    for (const RailItem& it : v) { if (it.runId == id) { return &it; } }
+    return nullptr;
+}
+
+void shortList() {
+    const std::vector<RailItem> all = railOf(fullSet(60));
+    CHECK(all.size() == 61u);
+    // nothing running, nothing used yet: the radio, what a beginner knows, "More" - never sixty keys
+    const std::vector<RailItem> s = shortRailOf(all, kRadioId, {});
+    CHECK(s.size() <= kShortList + 2u);
+    CHECK(!s.empty() && s.front().id == kRadioId);
+    CHECK(!s.empty() && s.back().id == kMoreId);
+    CHECK(byRunId(s, "adsb-decoder") != nullptr);
+    CHECK(byRunId(s, "ais-decoder") != nullptr);
+    // the chosen one, the running ones and the recent ones are on it, whatever their names
+    std::vector<PluginRow> rows = fullSet(60);
+    rows[40].asleep = false;   // running
+    const std::string runningId = rows[40].runId, chosenId = rows[50].runId, recentId = rows[55].runId;
+    const std::vector<RailItem> all2 = railOf(rows);
+    const std::vector<RailItem> s2 = shortRailOf(all2, railIdOf(rows[50].file), {recentId});
+    CHECK(s2.size() <= kShortList + 2u);
+    CHECK(byRunId(s2, runningId) != nullptr);
+    CHECK(byRunId(s2, chosenId) != nullptr);
+    CHECK(byRunId(s2, recentId) != nullptr);
+    // the order does not move when the choice moves between keys that are already on it
+    const std::vector<RailItem> a = shortRailOf(all, railIdOf("adsb-decoder-1.0.0.dll"), {}), b = shortRailOf(all, railIdOf("ais-decoder-1.0.0.dll"), {});
+    CHECK(a.size() == b.size());
+    for (std::size_t i = 0; i < a.size() && i < b.size(); ++i) { CHECK(a[i].id == b[i].id); }
+    // few enough to show: every one, and no "More"
+    for (const std::size_t n : {0u, 3u, 6u}) {
+        const std::vector<RailItem> few = shortRailOf(railOf(fullSet(n)), kRadioId, {});
+        CHECK(few.size() == n + 1u);
+        CHECK(few.empty() || few.back().id != kMoreId);
+    }
+    // the search: by either name, any case
+    CHECK(searchRail(all, "").size() == all.size());
+    const std::vector<RailItem> found = searchRail(all, "lojack");
+    CHECK(found.size() == 1u && found[0].runId == "companion-trunkfmt");
+    CHECK(searchRail(all, "zzzz no such thing").empty());
+}
+
+void shortNames() {
+    CHECK(shortPluginName("Signal Identifier (MIL-STD-188-110, STANAG 4285, PACTOR and reference table)") == "Signal Identifier");
+    CHECK(shortPluginName("Radiosondes: RS92, MRZ, LMS6, MK2A - rs1729 radiosonde decoders companion") == "Radiosondes: RS92, MRZ, LMS6, MK2A");
+    CHECK(shortPluginName("POCSAG Pager Decoder") == "POCSAG Pager");
+    CHECK(shortPluginName("Decoder") == "Decoder");
+    CHECK(shortPluginName("(odd)") == "(odd)");
+    const std::vector<RailItem> r = railOf(fullSet(60));
+    const RailItem* air = byRunId(r, "adsb-decoder");
+    const RailItem* sea = byRunId(r, "ais-decoder");
+    CHECK(air != nullptr && air->label == "Aircraft" && air->full == "ADS-B Aircraft Decoder");
+    CHECK(sea != nullptr && sea->label == "Ships" && sea->full == "AIS Ship Tracking Decoder");
+    // two plugins never get the same words on their keys
+    for (std::size_t i = 1; i < r.size(); ++i) {
+        for (std::size_t j = i + 1; j < r.size(); ++j) { CHECK(r[i].label != r[j].label); }
+    }
+    const std::vector<RailItem> twins = railOf({row("Pager (UK)", "a.dll", "a", CASCADE_CAP_DECODER), row("Pager (US)", "b.dll", "b", CASCADE_CAP_DECODER)});
+    CHECK(twins.size() == 3u && twins[1].label != twins[2].label);
+}
+
+void memory() {
+    Memory m;
+    m.recent = {"ais-decoder", "adsb-decoder"};
+    m.started = {{"acars-decoder", 0, false}, {"dab", 2, true}};
+    m.haveRadio = true;
+    m.tunedHz = 98.4e6;
+    m.centreHz = 98.2e6;
+    m.bandwidthHz = 180e3;
+    m.demod = 2;
+    const Memory b = memoryOf(memoryText(m));
+    CHECK(b.recent == m.recent);
+    CHECK(b.started.size() == 2u && b.started[0].runId == "acars-decoder" && b.started[0].modeBefore == 0 && !b.started[0].wasRunning && b.started[1].modeBefore == 2 && b.started[1].wasRunning);
+    CHECK(b.haveRadio && b.tunedHz == 98.4e6 && b.centreHz == 98.2e6 && b.bandwidthHz == 180e3 && b.demod == 2u);
+    CHECK(memoryOf("").recent.empty() && memoryOf("garbage;;=:").started.empty() && !memoryOf("radio=nan,1,2,3").haveRadio);
+    CHECK(memoryText(m).size() < 512u);
+    for (const char* id : {"a", "b", "c", "d", "e", "f", "g", "h", "b"}) { noteRecent(m, id); }
+    CHECK(m.recent.size() == kShortList && m.recent[0] == "b" && m.recent[1] == "h");
+}
+
+// The radio as it stands on an FM station, and the three kinds of plugin a switch meets.
+RadioIn onFm(bool running = true) {
+    RadioIn r;
+    r.running = running;
+    r.tunedHz = 98.4e6;
+    r.centreHz = 98.2e6;
+    r.spanHz = 2.4e6;
+    r.demod = kDemodWfm;
+    r.bandwidthHz = 180e3;
+    return r;
+}
+std::string opsText(const SwitchPlan& p) {
+    std::string out;
+    for (const PluginOp& o : p.ops) {
+        out += o.kind == PluginOpKind::Stop ? "stop " : o.kind == PluginOpKind::Start ? "start " : "mode ";
+        out += o.file;
+        if (o.kind == PluginOpKind::RunMode) { out += " " + std::to_string(o.mode); }
+        if (o.endMute) { out += " unmute"; }
+        out += ";";
+    }
+    return out;
+}
+
+void switching() {
+    std::vector<PluginRow> rows = fullSet(8);   // [0] ADS-B, [1] AIS, [2] ACARS, all AUTO and asleep
+    const std::string adsb = rows[0].file, acars = rows[2].file;
+    Memory m;
+    // choosing ACARS starts it, and remembers where the radio was
+    SwitchPlan p = planSwitch(m, rows, {}, onFm(), railIdOf(acars));
+    CHECK(opsText(p) == "start " + acars + ";");
+    CHECK(p.first.empty() && p.last.empty());
+    CHECK(m.started.size() == 1u && m.haveRadio && m.tunedHz == 98.4e6);
+    // now it runs, pinned by the start, and holds the sound; choosing the radio stops it, hands it back AUTO and puts the station back
+    rows[2].asleep = false;
+    rows[2].runMode = 1;
+    RadioIn onAcars = onFm();
+    onAcars.tunedHz = 131.725e6;
+    onAcars.demod = 0;
+    p = planSwitch(m, rows, {acars}, onAcars, kRadioId);
+    CHECK(opsText(p) == "stop " + acars + " unmute;mode " + acars + " 0;");
+    bool tuned = false, mode = false;
+    for (const Act& a : p.last) { tuned = tuned || (a.kind == ActKind::Tune && a.value == 98.4e6); mode = mode || (a.kind == ActKind::SetMode && a.value == kDemodWfm); }
+    CHECK(tuned && mode);
+    CHECK(m.started.empty() && !m.haveRadio);
+    // from one activity to another: the first stops, the second starts, and the remembered station is still the FM one
+    rows = fullSet(8);
+    m = Memory{};
+    (void)planSwitch(m, rows, {}, onFm(), railIdOf(acars));
+    rows[2].asleep = false;
+    rows[2].runMode = 1;
+    p = planSwitch(m, rows, {acars}, onAcars, railIdOf(adsb));
+    CHECK(opsText(p) == "stop " + acars + " unmute;mode " + acars + " 0;start " + adsb + ";");
+    CHECK(p.last.empty() && m.tunedHz == 98.4e6 && m.started.size() == 1u);
+    // A STOPPED RADIO is started first for a decoder
+    m = Memory{};
+    p = planSwitch(m, fullSet(8), {}, onFm(false), railIdOf(adsb));
+    CHECK(p.first.size() == 1u && p.first[0].kind == ActKind::Run && p.first[0].value == 1.0);
+    // WHAT THE PERSON STARTED IS NEVER STOPPED: pinned in Standard (run mode 1), holding the sound, and the radio is chosen
+    rows = fullSet(8);
+    rows[2].asleep = false;
+    rows[2].runMode = 1;
+    m = Memory{};
+    p = planSwitch(m, rows, {acars}, onAcars, kRadioId);
+    CHECK(p.ops.empty() && p.first.empty() && p.last.empty());
+    // ...and choosing it, then leaving it, does not stop it either
+    p = planSwitch(m, rows, {acars}, onFm(), railIdOf(acars));
+    CHECK(m.started.empty());
+    p = planSwitch(m, rows, {acars}, onAcars, kRadioId);
+    for (const PluginOp& o : p.ops) { CHECK(o.kind != PluginOpKind::Stop); }
+    // one that was already being fed on AUTO is handed back AUTO, not stopped
+    rows = fullSet(8);
+    rows[1].asleep = false;
+    m = Memory{};
+    (void)planSwitch(m, rows, {}, onFm(), railIdOf(rows[1].file));
+    rows[1].runMode = 1;
+    p = planSwitch(m, rows, {}, onFm(), kRadioId);
+    CHECK(opsText(p) == "mode " + rows[1].file + " 0;");
+    // one the person had STOPPED goes back to stopped
+    rows = fullSet(8);
+    rows[1].asleep = false;
+    rows[1].stopped = true;
+    rows[1].runMode = 2;
+    m = Memory{};
+    p = planSwitch(m, rows, {}, onFm(), railIdOf(rows[1].file));
+    CHECK(opsText(p) == "start " + rows[1].file + ";");
+    rows[1].stopped = false;
+    rows[1].runMode = 1;
+    p = planSwitch(m, rows, {}, onFm(), kRadioId);
+    CHECK(opsText(p) == "stop " + rows[1].file + ";");
+    // a tool with nothing to run, and a plugin switched off, are not started
+    rows = {row("Map pictures", "calc.dll", "calc", CASCADE_CAP_BASEMAP)};   // nothing that runs
+    m = Memory{};
+    CHECK(planSwitch(m, rows, {}, onFm(), railIdOf("calc.dll")).ops.empty());
+    rows = fullSet(1);
+    rows[0].switchedOff = true;
+    CHECK(planSwitch(m, rows, {}, onFm(), railIdOf(rows[0].file)).ops.empty());
+}
+
 }  // namespace
 
 int main() {
@@ -414,5 +609,9 @@ int main() {
     aircraft();
     acts();
     session();
+    shortList();
+    shortNames();
+    memory();
+    switching();
     return testSummary("test_slint_host_simple_view");
 }

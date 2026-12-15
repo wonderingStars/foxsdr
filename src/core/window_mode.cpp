@@ -44,7 +44,7 @@ std::string faceName(Face f) {
     switch (f) {
         case Face::Simple: return tr("Simple");
         case Face::Standard: return tr("Standard");
-        case Face::Legacy: return tr("Legacy");
+        case Face::Legacy: return tr("Classic");   // the person reads "Classic" (0.99.122; the first-run setup uses the same word)
     }
     return tr("Standard");
 }
@@ -71,8 +71,13 @@ std::vector<Choice> choices(Face inFront) {
         c.current = f == inFront;
         c.otherWindow = (f == Face::Legacy) != (inFront == Face::Legacy);
         c.line = faceLine(f);
-        if (c.otherWindow) { c.line += std::string(" ") + tr("This window closes and reopens."); }
         c.accessible = c.name + ". " + c.line;
+        // the two sentences are two lines on screen (0.99.121 ran them together: "The old window This window closes and reopens.") and two sentences read aloud
+        if (c.otherWindow) {
+            const std::string reopens = tr("This window closes and reopens.");
+            c.line += "\n" + reopens;
+            c.accessible += ". " + reopens;
+        }
         if (c.current) { c.accessible += std::string(" ") + tr("Showing now."); }
         out.push_back(std::move(c));
     }

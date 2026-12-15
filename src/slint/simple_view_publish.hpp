@@ -28,6 +28,8 @@ struct Hooks {
     std::function<void(const std::vector<Act>&)> act;                    // the acts, as the Standard view's keys send them (main.cpp turns each into one command)
     std::function<std::string()> loadText;                              // the interface half's view3d text
     std::function<void(const std::string&)> saveText;                   // ...and its saver
+    std::function<std::string()> loadMemory;                            // what Simple remembers on this PC (the config key "simpleMemory"): the plugins used lately and what Simple itself started
+    std::function<void(const std::string&)> saveMemory;                 // ...and its saver. Nothing of it is sent anywhere.
     std::function<std::int32_t(std::uint64_t, FoxSpectrumInfo&, float*, std::uint32_t)> spectrum;   // read_spectrum's contract
     std::function<void()> lookAgain;                                    // the first run's FM look, started again (core/first_sound_host.hpp)
     std::function<bool()> looking;                                      // ...and whether it is running
@@ -50,6 +52,12 @@ public:
     std::string stateLine() const;
 
 private:
+    void pick(const std::string& id);             // a key of the column or of "More": stop what Simple started, start the new one, bring the radio back
+    void carryOut(const std::string& id);         // planSwitch's plan, sent
+    void keepMemory();                            // saves what changed
+    std::vector<std::string> muteFiles() const;   // the module files of the plugins that hold the sound
+    void publishMore();
+    void publishNote(const FoxReceiverState& state);
     void publishRail(const std::vector<RailItem>& rail);
     void publishRadio(const FoxReceiverState& state);
     void publishPlugin(const RailItem& item, const FoxReceiverState& state);
@@ -68,7 +76,16 @@ private:
     std::vector<float> bins_;
     std::uint64_t spectrumSeq_ = 0;
     FoxReceiverState state_{};
-    std::vector<RailItem> rail_;
+    std::vector<RailItem> rail_;     // every activity
+    std::vector<RailItem> shown_;    // the column as it is drawn (shortRailOf)
+    Memory memory_;
+    std::string memorySaved_;
+    std::string typed_;              // the search box of "More"
+    std::string freqNote_;           // "" or why what was typed was not tuned
+    std::map<std::int64_t, std::string> names_;   // station names heard (RDS), by 100 kHz channel, while the program runs
+    std::int64_t tunedChannel_ = 0;
+    int tunedTicks_ = 0;             // ticks on this channel: a name is only believed once the tuning has settled
+    bool resume_ = false;            // the first tick opens on what Simple left running
     std::map<std::string, std::string> sigs_;
     std::string shownFile_;          // the plugin whose page the face is drawing now ("" none)
     bool wired_ = false;

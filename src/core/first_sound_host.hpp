@@ -36,6 +36,8 @@ public:
     FirstSoundHost(Io io, Band band, std::vector<std::string> allowedDrivers = {}, std::string traceDir = {});
 
     void tick(const FoxReceiverState& state, double nowS);
+    // Before the first tick: "look for stations again" with the radio that is open (Controller::lookAgain).
+    void lookAgain() { controller_.lookAgain(); }
 
     bool finished() const { return controller_.finished(); }
     Result result() const { return controller_.result(); }

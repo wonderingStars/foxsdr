@@ -18,8 +18,8 @@ export { SimpleView, SimpleRailRow, SimpleChip, SimpleFact }
 export { PageTab, MapModel, MapExtras, MapTarget, LegendRow, TableRow, PresetKeyModel, SettingField, MapJModel, GpsRow }
 
 export component SimpleViewSpecimen inherits Window {
-    width: 1280px;
-    height: 800px;
+    width: root.view-w;
+    height: root.view-h;
     background: Theme.bg;
     in property <length> view-w: 1280px;
     in property <length> view-h: 800px;

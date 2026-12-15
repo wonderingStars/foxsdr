@@ -141,6 +141,7 @@ AppConfig seedConfig() {
     c.interfaceScale = "100";
     // the Slint window's remembered spectrum and waterfall choices: both windows must give the text back as it was (the classic one carries it unread)
     c.screenLook = "trace=3;map=7;speed=2;stamps=1;shape=1;peaks=1;step=6250;zoom=band:Seed band";
+    c.simpleMemory = "recent=adsb-decoder,dab;started=dab:0:0;radio=98400000,98200000,180000,2";
     c.uiTheme = "night";
     c.volume = 0.0f;   // SILENT (silent_run.hpp), and still away from the default (0.5): a lost volume shows
     c.stereoEnabled = true;

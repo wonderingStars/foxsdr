@@ -110,6 +110,7 @@ struct Radio {
         v.wfm = wfm;
         v.sampleRateHz = rate;
         v.centreHz = centre;
+        v.tunedHz = tuned;
         v.sourcePicks = picks;
         if (open) { v.rates = offered; }
         ++seq;
@@ -370,6 +371,67 @@ void testThePersonWins() {
     });
     CHECK(c4.result() == fsn::Result::Playing);
     CHECK_NEAR(c4.station().hz, 95.8e6, 1.0);
+}
+
+// "LOOK FOR STATIONS AGAIN" (0.99.122). The Simple view's key is pressed with the radio open and playing; in 0.99.121 the look ended at once ("the person took over": a radio was
+// already open), no sweep ever ran, and the list held only what was within the tuned span.
+std::size_t centresAsked(const Radio& r) {
+    std::size_t n = 0;
+    for (const std::string& s : r.log) { n += s == "centre" ? 1u : 0u; }
+    return n;
+}
+
+void testLookAgainSweepsTheBandWithTheOpenRadio() {
+    Radio r;
+    r.open = true;
+    r.picks = 3;                      // the person chose sources before; none during the look
+    r.wfm = true;
+    r.rate = 2400000.0;
+    r.centre = r.tuned = 94.8e6;
+    r.air = {{89.1e6, -66.0, 80000.0}, {94.8e6, -55.0, 80000.0}, {104.9e6, -48.0, 80000.0}};
+    fsn::Controller c;
+    c.lookAgain();
+    drive(c, r);
+    std::printf("      a look asked for again ended: %s, %zu centres asked\n", fsn::resultName(c.result()), centresAsked(r));
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK(centresAsked(r) >= 10);
+    CHECK(!logged(r, "open") && !logged(r, "rate") && !logged(r, "scan"));
+    CHECK_NEAR(r.tuned, 94.8e6, 1.0);          // back where the person was listening, not the strongest
+    CHECK_NEAR(r.rate, 2400000.0, 1.0);
+    CHECK(c.line().empty());                   // nothing to announce: they asked, and the list shows it
+
+    // tuned outside the band when it was asked for: the strongest station is where it ends
+    Radio far = Radio{};
+    far.open = true;
+    far.rate = 2048000.0;
+    far.centre = far.tuned = 145.5e6;
+    far.air = {{104.9e6, -48.0, 80000.0}};
+    fsn::Controller c2;
+    c2.lookAgain();
+    drive(c2, far);
+    CHECK(c2.result() == fsn::Result::Playing);
+    CHECK_NEAR(far.tuned, 104.9e6, 1.0);
+
+    // the person's hand still wins: a tune during the look ends it, and nothing is tuned back
+    Radio hand = Radio{};
+    hand.open = true;
+    hand.rate = 2048000.0;
+    hand.centre = hand.tuned = 94.8e6;
+    fsn::Controller c3;
+    c3.lookAgain();
+    drive(c3, hand, 40.0, [&](Radio& radio, double t) { if (t > 2.0) { radio.centre = 145.5e6; } });
+    CHECK(c3.result() == fsn::Result::UserTookOver);
+    CHECK(!logged(hand, "tune"));
+
+    // a source chosen during the look ends it too
+    Radio pick = Radio{};
+    pick.open = true;
+    pick.rate = 2048000.0;
+    pick.picks = 1;
+    fsn::Controller c4;
+    c4.lookAgain();
+    drive(c4, pick, 40.0, [&](Radio& radio, double t) { if (t > 2.0) { radio.picks = 2; } });
+    CHECK(c4.result() == fsn::Result::UserTookOver);
 }
 
 void testAStoppedReceiverIsStartedAndSlowStepsStayInBudget() {
@@ -984,6 +1046,7 @@ int main(int argc, char** argv) {
     testAFailedOpenIsLeftToTheProgramsOwnWords();
     testASlowOpenIsWaitedFor();
     testThePersonWins();
+    testLookAgainSweepsTheBandWithTheOpenRadio();
     testAChoiceOfSourceEndsIt();
     testWhereItRuns();
     testAStoppedReceiverIsStartedAndSlowStepsStayInBudget();

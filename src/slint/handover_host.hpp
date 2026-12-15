@@ -45,7 +45,7 @@ public:
         if (b.any()) {
             asking_ = true;
             Sheet s;
-            s.title = tr("Switch to the Legacy window?");
+            s.title = tr("Switch to the Classic window?");
             s.text = h::busyQuestion(b, h::Window::Legacy);
             s.goLabel = tr("Switch");
             s.stayLabel = tr("Stay here");

@@ -164,6 +164,7 @@ struct ConfigFieldInfo {
     X(spectrumAverageMs,       Interface, false) \
     X(view3d,                  Interface, false) \
     X(screenLook,              Interface, false) \
+    X(simpleMemory,            Interface, false) \
     X(pluginMenus,             Interface, false) \
     X(uiLook,                  Interface, false) \
     X(mapTrailStyle,           Interface, false) \
