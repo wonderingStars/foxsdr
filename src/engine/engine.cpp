@@ -1012,10 +1012,12 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
         }
     } else {
         const int nextMs = cascade::sink::nextAudioLead(starvedBeyondStops, leadMs, audioBufferMs_);
-        if (nextMs == leadMs && starvedBeyondStops < starved &&
+        if (nextMs == leadMs && starvedBeyondStops < starved && !radioShort &&
             starved >= static_cast<std::uint64_t>(cascade::sink::kAudioLeadStarvedPerMinute)) {
             // The discount is why nothing steps; say so, or the digest above
-            // reads as a raise the code forgot.
+            // reads as a raise the code forgot. NOT in a minute the radio's shortfall emptied (round 3, 0.99.121): there the count was zeroed
+            // by the shortfall rule, not by stops, and the line that says so is "the radio delivered only P%" above; this one would read
+            // "116 of the 116 starved callbacks came with receiver stops" for a receiver nobody stopped (a real-radio run, USB 2 B200).
             if (opensThisMinute == 0) {
                 cascade::core::diagLogf(
                     "audio: buffer kept at %d ms - %llu of the %llu starved callbacks came with "
