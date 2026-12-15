@@ -141,6 +141,21 @@ int logLinesWith(const std::string& text) {
     return n;
 }
 
+// How many lines containing `text` come AFTER the newest line containing `marker` (the log is a ring of 256 lines: a count of the whole ring moves
+// when old lines fall out of it, so a test that writes its own marker counts only what happened since).
+int logLinesAfter(const std::string& marker, const std::string& text) {
+    const std::vector<std::string> lines = cascade::core::DiagLog::instance().ringSnapshot();
+    std::size_t from = 0;
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        if (lines[i].find(marker) != std::string::npos) { from = i + 1; }
+    }
+    int n = 0;
+    for (std::size_t i = from; i < lines.size(); ++i) {
+        if (lines[i].find(text) != std::string::npos) { ++n; }
+    }
+    return n;
+}
+
 // THE FEED ROW: how many `audiolead` issue reports are on disk in `dir` (the write is a worker's: wait for it first).
 int audioleadReports(const fs::path& dir) {
     (void)cascade::core::issue::waitForWritesForTest(3000);
@@ -1060,6 +1075,31 @@ int main() {
         starve(out, 3);
         Access::closeMinute(app, -1.0);
         CHECK(Access::leadNow(app) == 480);
+    }
+
+    // --- 14b. THE "CAME WITH RECEIVER STOPS" LINE IS ABOUT STOPS, NOT ABOUT A SHORT RADIO (0.99.121, round 3) --------------------------------
+    // A real-radio run (a USB 2 B200 at 61.44 MS/s delivering 2%) logged "116 of the 116 starved callbacks came with receiver stops" every minute
+    // with no stop at all: the shortfall rule zeroes the count that raises the buffer, and the older "kept" branch read that zero as "all of them
+    // were discounted". The line goes into report tails and sends the reader after stops that never happened. A shortfall minute must not take it;
+    // a minute with real stops still does.
+    {
+        th::TestWindow app;
+        cascade::sink::AudioOut& out = Access::audio(app);
+        out.close();
+        cascade::core::diagLogf("test marker: round 3 stops line");
+        const char* kMark = "test marker: round 3 stops line";
+        starve(out, 5);
+        Access::closeMinute(app, 0.02);                                   // the radio delivered 2%, nobody stopped anything
+        CHECK(logLinesAfter(kMark, "audio: buffer kept at 120 ms - the radio delivered only 2% of its samples") == 1);
+        CHECK(logLinesAfter(kMark, "came with receiver stops") == 0);     // the shortfall line says it; this one says nothing
+        CHECK(Access::leadNow(app) == 120);
+
+        // The old behaviour is intact: three stops and three starved callbacks in a minute are discounted and said so.
+        for (int i = 0; i < 3; ++i) { Access::noteStop(app); starveOnce(out); }
+        Access::closeMinute(app);
+        CHECK(Access::leadNow(app) == 120);
+        CHECK(logLinesAfter(kMark, "audio: buffer kept at 120 ms - 3 of the 3 starved callbacks came with receiver stops") == 1);
+        CHECK(logLinesAfter(kMark, "came with receiver stops") == 1);
     }
 
     std::error_code gone;
