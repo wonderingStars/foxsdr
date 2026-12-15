@@ -149,7 +149,7 @@ bool applyOutcomeToConfig(const SetupOutcome& o, AppConfig* cfg);
 // ---- the look: which program opens ---------------------------------------------------------------------------------------------------------------------------------
 struct LaunchTarget {
     std::string program;         // "foxsdr-slint.exe" or "cascade.exe"
-    bool lookHonoured = true;    // false: the chosen look cannot open in this install (the Store package ships only the classic window program)
+    bool lookHonoured = true;    // false: the chosen look cannot open in this install (no install answers so since 2026-12-15: the Store package now holds both programs)
 };
 LaunchTarget launchTargetFor(Look look, bool storePackage);
 

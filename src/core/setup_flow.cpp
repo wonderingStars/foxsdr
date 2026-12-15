@@ -177,11 +177,9 @@ bool lookFromWord(const std::string& w, Look& out) {
 LaunchTarget launchTargetFor(Look look, bool storePackage) {
     LaunchTarget t;
     if (look == Look::Classic) { t.program = "cascade.exe"; return t; }
-    if (storePackage) {   // the Store package ships only the classic window program (installer/msix/build-msix.ps1)
-        t.program = "cascade.exe";
-        t.lookHonoured = false;
-        return t;
-    }
+    // 2026-12-15, lane ST1: the Store package holds foxsdr-slint.exe beside cascade.exe (installer/msix/build-msix.ps1), so a package answers as an install does and every look is honoured.
+    // `storePackage` stays in the signature (callers pass it, and a future package without the new program would branch on it here); `lookHonoured` stays false-able for the same reason.
+    (void)storePackage;
     t.program = "foxsdr-slint.exe";
     return t;
 }
