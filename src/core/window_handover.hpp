@@ -17,8 +17,8 @@
 // starts THIS window's own program again, marked with the failure, and the window that opens says the sentence (the note in kFromEnv). Nobody is left with no window.
 //
 // THE CHOICE IS REMEMBERED in a one-word file beside the settings file (window-choice: "legacy" or "new"), written when a hand-over has started the other program. The new window's
-// start reads it: a person who last chose Legacy gets Legacy at the next start of the main entry. The Legacy program (cascade.exe) always opens Legacy, so the "FoxSDR (Legacy)"
-// Start-menu entry opens what it says; a window started by a hand-over (kFromEnv present) never hands back, so there is no loop.
+// start reads it: a person who last chose Legacy gets Legacy at the next start of the main entry. The Legacy program (cascade.exe) opens Legacy, so the "FoxSDR (Legacy)"
+// Start-menu entry opens what it says (the one exception is the Store package, whose only tile starts cascade.exe: see packagedClassicShouldHandOver); a window started by a hand-over (kFromEnv present) never hands back, so there is no loop.
 //
 // TEST SEAMS (environment, read here and nowhere else; a person never sets them):
 //   FOXSDR_HANDOVER_RECORD=<file>     launch() appends one line saying what it WOULD start (after the lock check) and starts nothing: a drive script asserts the request
@@ -69,6 +69,15 @@ std::string choicePath(const std::string& configPath);
 Window readChoice(const std::string& configPath);
 // Written whole and renamed into place (never a half-written word). False when there is no settings file or the folder takes no file.
 bool writeChoice(const std::string& configPath, Window w);
+// True when the one-word file EXISTS (a window choice was made on this profile at some time). readChoice answers New for "no file" and for "new" alike; this tells them apart.
+bool choiceRecorded(const std::string& configPath);
+
+// THE MICROSOFT STORE COPY (2026-12-15, lane ST1): the package holds both programs, and its tile, pins and `foxsdr` alias start cascade.exe (installer/msix/AppxManifest.xml: the
+// entry point stays what every existing Store profile already opens). A packaged cascade.exe therefore hands over to the new window when the person has CHOSEN it: setup done, the
+// window-choice file exists and says new (a person who picked Simple or Standard in the setup, or "Switch to the new window" in this window, wrote it), and this process was not itself
+// started by a hand-over (kFromEnv: never hands back, so there is no loop). With no file - every Store profile made before this version - nothing changes: it stays the Classic window.
+// An installed copy never hands over from here (its "FoxSDR (Legacy)" Start-menu entry means Legacy; its main entry is foxsdr-slint.exe itself).
+bool packagedClassicShouldHandOver(bool packaged, bool setupDone, bool handoverPresent, bool choiceRecorded, Window choice);
 
 // ---- the mark on a started window ---------------------------------------------------------------------------------------------------------------------------------------
 struct Marker {

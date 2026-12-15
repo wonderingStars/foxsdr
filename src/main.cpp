@@ -45,6 +45,7 @@
 #include "core/diag_log.hpp"
 #include "core/engine_measure.hpp"
 #include "core/sentinel.hpp"
+#include "core/package_identity.hpp"
 #include "core/window_handover.hpp"
 #include "engine/engine_service.hpp"
 #include "engine/fox_engine_api.hpp"
@@ -70,9 +71,10 @@ int main(int argc, char** argv) {
     // before this window exists. Whatever happens the window then opens: setup that was closed unfinished is asked for again at the next start, and a setup program that cannot
     // be started never traps anyone. A `--frames` run is a test or a tool and never starts another program. THE HOOKS ARE THE REAL ONES (0.99.121 join, core/setup_handover.hpp): the
     // new window program is started and does NOT get waited for - it shows the setup before its own window - so when it was started THIS window ends here, before the engine, the settings
-    // lock or the window exist (two programs would fight for the lock). Where the new program is not beside this one (the Store package) the window opens as before.
+    // lock or the window exist (two programs would fight for the lock). Where the new program is not beside this one the window opens as before (the Store package holds it since 2026-12-15).
+    cascade::gui::firststart::HandOver handOver = cascade::gui::firststart::HandOver::NotNeeded;
     {
-        const cascade::gui::firststart::HandOver handOver = cascade::gui::firststart::handOverToSetupIfNeeded(boot.frames >= 0,
+        handOver = cascade::gui::firststart::handOverToSetupIfNeeded(boot.frames >= 0,
             cascade::gui::firststart::classicSetupHooks([](const std::string& sentence) { cascade::core::diagLogf("setup: %s", sentence.c_str()); }));
         if (handOver == cascade::gui::firststart::HandOver::SetupHandedOver) {
             cascade::core::diagLogf("setup: the new window was started to show the first-time setup; this window ends");
@@ -89,6 +91,24 @@ int main(int argc, char** argv) {
     // and the window are gone when it starts the new window, which the person chose in "Window layout" (this program always opens the Legacy window: that is what its Start-menu
     // entry says; only a window started by a hand-over carries a sentence to say).
     cascade::core::handover::HandoverAtExit handoverExit;
+
+    // THE STORE COPY (2026-12-15, lane ST1; installer/msix/README.md 14.4): the package's one tile, pins and `foxsdr` alias start THIS program, and the package holds the new window beside
+    // it. A person who chose Simple or Standard (the setup, or "Switch to the new window", wrote the window-choice file as "new") gets the new window at every later start, as an installed
+    // copy does. A profile made before this version has no file and keeps opening this window. An installed copy never gets here (its "FoxSDR (Legacy)" entry means Legacy), and a
+    // window started by a hand-over never hands back (boot.handover.present).
+    if (boot.frames < 0 && cascade::core::handover::packagedClassicShouldHandOver(cascade::core::runningInPackage(), handOver != cascade::gui::firststart::HandOver::SetupMissing, boot.handover.present,
+            cascade::core::handover::choiceRecorded(boot.configPath), cascade::core::handover::readChoice(boot.configPath)) &&
+        cascade::core::handover::preflight(cascade::core::handover::Window::New).empty()) {
+        cascade::core::handover::Request r;
+        r.from = cascade::core::handover::Window::Legacy;
+        r.target = cascade::core::handover::Window::New;
+        r.configPath = boot.configPath;
+        r.safePlugins = boot.safePlugins;
+        handoverExit.set(r);
+        cascade::core::sentinelSetEnabled(false);
+        cascade::core::diagLogf("handover: the Store copy opens the new window the person chose; this window ends");
+        return 0;
+    }
     int exitCode = 0;
     bool softglRelaunch = false;
     {
