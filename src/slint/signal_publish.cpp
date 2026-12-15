@@ -1276,7 +1276,7 @@ void SignalPublisher::publish(const FoxReceiverState& state) {
     if (firstPublishMs_ < 0) { firstPublishMs_ = nowMs; }
     {
         const char* opt = std::getenv("FOXSDR_SCAN_ON_START");
-        if (scanOnStartDue(scanAsked_, bounded_, opt != nullptr && opt[0] == '1', nowMs - firstPublishMs_)) { scanAsked_ = true; send(opScanOnOpen()); }
+        if (scanOnStartDue(scanAsked_, bounded_, opt != nullptr && opt[0] == '1', nowMs - firstPublishMs_)) { scanAsked_ = true; send(opScanAtStart()); }   // KM2: marked as the window's own, so the network search is not sent for it (row 120)
     }
     // The lists and facts are read at 10 Hz (and at once after a gesture): the ImGui window reads them every frame, this one does not need a thirtieth of a second.
     if (!forceRead_ && haveModels_ && nowMs - lastReadMs_ < 100) { return; }

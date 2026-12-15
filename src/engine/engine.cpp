@@ -10291,7 +10291,9 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             // The Source list opening: the lazy first SoapySDR scan, or the
             // whole scan a partial one left owed.
             scanNative();
-            startNetworkRadioSearch(/*userAsked=*/true);   // lane F2
+            // KM2 (row 120, the Slint window): ival[0] = 1 is the window's OWN search at start (cmd::makeScanOnStart), not the person looking: it lists the radios, but the
+            // network broadcast goes out only where a radio of that kind is saved or open. Every other sender (ival[0] = 0) is a person opening the Source list.
+            startNetworkRadioSearch(/*userAsked=*/c.ival[0] != 1);   // lane F2
             if (!soapyScanned_ || (soapyScanPartial_ && !soapyScanGated())) { scanSoapy(); }
             return res;
         case FOXAPP_OP_SCAN_NATIVE_ONLY:
