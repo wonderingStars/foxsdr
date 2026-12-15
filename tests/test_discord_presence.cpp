@@ -161,8 +161,13 @@ public:
     void stop() {
         stop_ = true;
         if (thread_.joinable()) {
-            for (int i = 0; i < 100 && !done_; ++i) {
-                ::CancelSynchronousIo(thread_.native_handle());
+            // A stand-in thread waiting in ConnectNamedPipe for a client is let go by BEING a client for a moment: it then sees stop_ and ends. (CancelSynchronousIo was used here
+            // before and sometimes never came back from the kernel: 3 of 40 runs of this test hung inside that call, the stand-in thread still in ConnectNamedPipe, 2026-12-15.)
+            const std::string name = base_ + std::to_string(index_);
+            const std::wstring wname(name.begin(), name.end());
+            for (int i = 0; i < 500 && !done_; ++i) {
+                HANDLE c = ::CreateFileW(wname.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+                if (c != INVALID_HANDLE_VALUE) { ::CloseHandle(c); }
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
             }
             thread_.join();

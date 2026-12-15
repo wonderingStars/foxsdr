@@ -243,6 +243,22 @@ void testHappyPath() {
     CHECK(s.setCenterFrequencyHz(7010000.0));
     CHECK(g_fx.get(kFreq) == 7010000);
     {
+        // THE SAMPLES QUEUED BEFORE THE RETUNE come out first: the stand-in makes samples 20 times faster than real time into the source's ring (1,048,576 samples) and nothing has read
+        // since start(), so by the time the retune is acknowledged the ring already holds some of the old tuning's samples, as many as the stand-in made in the meantime (a few thousand to
+        // some hundred thousand, depending on how fast this PC got from start() to here). Dropping a FIXED 20,000 of them, as this test did, measured a mix of the old and the new tone about
+        // 1 run in 14 (tone 3890 Hz instead of 5004.8 Hz, 2026-12-15). So: read blocks until the NEW tone shows (the stand-in's own tone, the one thing that says its retune reached the stream), counting
+        // what came before it; that count can never be more than the ring holds. A source that never delivered the new tone would end the loop at the cap and fail the check below.
+        std::size_t stale = 0;
+        bool fresh = false;
+        for (int blocks = 0; blocks < 400 && !fresh; ++blocks) {
+            const auto b = collect(s, 8192);
+            if (b.size() < 8192) { break; }
+            fresh = std::fabs(toneHz(b, s.sampleRateHz()) - expectedHz(7015000, 7010000)) < 100.0;
+            if (!fresh) { stale += b.size(); }
+        }
+        std::printf("  samples of the old tuning read after the retune: %zu\n", stale);
+        CHECK(fresh);
+        CHECK(stale <= 1048576u + 16384u);   // the ring's size and one buffer: never more than what was queued
         collect(s, 20000);
         const auto x = collect(s, 600000);
         CHECK(x.size() == 600000);
