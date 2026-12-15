@@ -594,5 +594,14 @@ int main() {
         CHECK(h.near(kBarX + kPadX + 3, aMid, keyBg));                                      // and the Workbench filling comes back
     }
 
+    // 8. 0.99.122: long labels in a narrow bar - every key stays inside the bar (the released one drew the last one off the window)
+    {
+        const int top = 560 + kPadY, mid = top + kKeyH / 2;
+        const std::vector<Span> keys = runsOnRow(f0, mid, kBarX + 1, kBarX + kBarW - 1, panel);
+        CHECKV(keys.size() == 4, "the first row has %zu runs (wanted four keys)", keys.size());
+        CHECK(f0.countInk(kBarX + kBarW - kPadX + 2, top, kW, top + kKeyH, panel) == f0.countInk(kBarX + kBarW, top, kW, top + kKeyH, panel));   // the right padding is bare
+        CHECK(f0.countInk(kBarX + kBarW, top, kW, top + kKeyH, bg) == 0);                                                                           // and nothing is past the bar
+    }
+
     return testSummary("test_slint_presets");
 }

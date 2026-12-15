@@ -154,5 +154,17 @@ export component PresetsSpecimen inherits Window {
         labels: ["RESET", "CLEAR LOG"];
         pressed(i) => { root.plated-by("G", i); }
     }
+    // H (0.99.122): four LONG labels, more than the bar is wide at its keys' own widths - the keys give way (their words elide), none leaves the bar
+    Rectangle { x: 10px; y: 560px; width: 500px; height: 67px; background: Theme.panel; }
+    PresetBar {
+        x: 10px; y: 560px; width: 500px;
+        columns: 4;
+        presets: [
+            { label: "ACARS 131.550 MHz (N America)", lit: false, mine: false, tooltip: "" },
+            { label: "ACARS 131.725 MHz (Europe)", lit: false, mine: false, tooltip: "" },
+            { label: "ACARS 131.525 MHz (Europe)", lit: false, mine: false, tooltip: "" },
+            { label: "ACARS 130.025 MHz (N America)", lit: false, mine: false, tooltip: "" },
+        ];
+    }
     TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
 }
