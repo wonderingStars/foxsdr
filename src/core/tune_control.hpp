@@ -98,16 +98,21 @@ inline std::string nearestTunableSentence(double nearestHz) {
 // Measured on a USRP B200 (range 70 MHz - 6 GHz): a request for 7.000 MHz
 // answered 30.800 MHz, and a WEFAX preset for 3.853 MHz answered 34.000 MHz,
 // with nothing on screen or in the log saying so.
+//
+// `userShiftHz` (lane KM2, 0.99.121): the figures are the RADIO's centre, but the person typed a DIAL frequency, which is the centre plus the program's tuning offset
+// (the VFO's distance from the centre: tuned 7.100 MHz with the offset at 0.300 MHz asks the radio for 6.800 MHz). A sentence that printed the centre named a frequency the person
+// never typed. Every figure printed here is shifted by it - the request, the answer, the range's ends - and nothing is judged on a shifted figure: the comparison above and the range
+// rule use the centre as they always did. 0 (the default) prints the figures as given.
 inline std::string tuneMismatchMessage(double requestHz, double answeredHz, bool hasRange,
                                         double rangeLoHz, double rangeHiHz,
-                                        bool isPluginPreset) {
+                                        bool isPluginPreset, double userShiftHz = 0.0) {
     if (std::fabs(answeredHz - requestHz) <= kTuneMismatchToleranceHz) { return {}; }
 
-    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz) +
-                       " - it answered " + detail::formatTuneFreq(answeredHz) + ".";
+    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz + userShiftHz) +
+                       " - it answered " + detail::formatTuneFreq(answeredHz + userShiftHz) + ".";
     if (hasRange) {
-        msg += " Its range is " + detail::formatTuneFreq(rangeLoHz) + " to " +
-               detail::formatTuneFreq(rangeHiHz) + ".";
+        msg += " Its range is " + detail::formatTuneFreq(rangeLoHz + userShiftHz) + " to " +
+               detail::formatTuneFreq(rangeHiHz + userShiftHz) + ".";
     }
     if (isPluginPreset) {
         msg += " This preset needs a receiver that covers that band.";
@@ -144,15 +149,16 @@ inline bool fileTuneMissed(bool sourceIsFile, double gotHz, double wantedHz, dou
     return !(std::fabs(gotHz - wantedHz) <= tol);
 }
 
+// `userShiftHz`: see tuneMismatchMessage (lane KM2) - printed figures only, the request and the range edges (and the nearest edge named) are the dial's.
 inline std::string tuneRefusedMessage(double requestHz, bool hasRange, double rangeLoHz,
-                                      double rangeHiHz, bool isPluginPreset) {
+                                      double rangeHiHz, bool isPluginPreset, double userShiftHz = 0.0) {
     if (!hasRange || !(rangeHiHz > rangeLoHz)) { return {}; }
     if (requestHz >= rangeLoHz && requestHz <= rangeHiHz) { return {}; }
-    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz) +
+    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz + userShiftHz) +
                       " - it stayed where it was. Its range is " +
-                      detail::formatTuneFreq(rangeLoHz) + " to " +
-                      detail::formatTuneFreq(rangeHiHz) + ".";
-    msg += detail::nearestTunableSentence(requestHz < rangeLoHz ? rangeLoHz : rangeHiHz);   // lane KM1: the range's own edge nearest to the request
+                      detail::formatTuneFreq(rangeLoHz + userShiftHz) + " to " +
+                      detail::formatTuneFreq(rangeHiHz + userShiftHz) + ".";
+    msg += detail::nearestTunableSentence((requestHz < rangeLoHz ? rangeLoHz : rangeHiHz) + userShiftHz);   // lane KM1: the range's own edge nearest to the request
     if (isPluginPreset) {
         msg += " This preset needs a receiver that covers that band.";
     }
@@ -163,12 +169,12 @@ inline std::string tuneRefusedMessage(double requestHz, bool hasRange, double ra
 //
 // tuneRefusedMessage above says nothing for a refusal inside the published range, because that is a busy driver. A radio that publishes a GAP (the Elonics E4000 has
 // none between 975 and 1300 MHz: DeviceSource::frequencyGapHz) is the exception: a request strictly inside the gap is a fact about the radio, and the dial stayed.
-inline std::string tuneGapMessage(double requestHz, bool hasGap, double gapLoHz, double gapHiHz, bool isPluginPreset) {
+inline std::string tuneGapMessage(double requestHz, bool hasGap, double gapLoHz, double gapHiHz, bool isPluginPreset, double userShiftHz = 0.0) {
     if (!hasGap || !(gapHiHz > gapLoHz)) { return {}; }
     if (!(requestHz > gapLoHz && requestHz < gapHiHz)) { return {}; }   // the edges are tunable
-    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz) + " - it stayed where it was. Its tuner has a gap from " +
-                      detail::formatTuneFreq(gapLoHz) + " to " + detail::formatTuneFreq(gapHiHz) + ".";
-    msg += detail::nearestTunableSentence((requestHz - gapLoHz) <= (gapHiHz - requestHz) ? gapLoHz : gapHiHz);   // lane KM1: the nearer edge of the gap (the edges are tunable)
+    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz + userShiftHz) + " - it stayed where it was. Its tuner has a gap from " +
+                      detail::formatTuneFreq(gapLoHz + userShiftHz) + " to " + detail::formatTuneFreq(gapHiHz + userShiftHz) + ".";
+    msg += detail::nearestTunableSentence(((requestHz - gapLoHz) <= (gapHiHz - requestHz) ? gapLoHz : gapHiHz) + userShiftHz);   // lane KM1: the nearer edge of the gap (the edges are tunable)
     if (isPluginPreset) {
         msg += " This preset needs a receiver that covers that band.";
     }

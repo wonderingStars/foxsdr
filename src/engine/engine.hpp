@@ -2082,8 +2082,9 @@ private:
     // A tune the converter could not deliver, or the radio refused or moved,
     // stated in AIR terms. "" when no converter is on (the plain sentences in
     // core/tune_control.hpp speak then).
+    // `userShiftHz` (lane KM2): the tuning offset, added to every AIR figure printed (the request, the answer, the range's ends) so they are the dial's; "at the radio" stays the radio's.
     std::string converterTuneNote(double requestAirHz, bool refused, double answeredAirHz,
-                                  bool isPluginPreset);
+                                  bool isPluginPreset, double userShiftHz = 0.0);
     // The AIR centre a source switch carries to the next radio, or no value
     // when the installed source has none to give. Judged at the RADIO: a
     // readback at or below 0 Hz is a device that was never tuned, while the
