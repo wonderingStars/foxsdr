@@ -82,6 +82,25 @@ inline std::string nearestTunableSentence(double nearestHz) {
     return cascade::core::formatText(i18n::tr(" The nearest it can tune is %s."), formatTuneFreq(nearestHz).c_str());
 }
 
+// LANE KM3 (0.99.121, round 3): EVERY SENTENCE A PERSON READS FROM A REFUSAL IS A WHOLE SENTENCE WITH ITS OWN KEY, looked up in the window's language and filled with the figures. These used to be
+// joined from English literals ("This radio cannot tune to " + figure + " - it stayed where it was."), so in a German window only the "nearest" sentence came out German and the rest stayed
+// English. One sentence per key (word order differs between languages: the %s places are filled by the catalogue's own order only when the translation keeps them in the same sequence, which
+// addCatalogue enforces); the sentences of one message are joined with a single space. The English is word for word what it was. What leaves the machine (a report) is turned back into
+// English by i18n::englishOf at its own site, not here.
+inline std::string cannotTuneAnswered(double requestHz, double answeredHz) {
+    return cascade::core::formatText(i18n::tr("This radio cannot tune to %s - it answered %s."), formatTuneFreq(requestHz).c_str(), formatTuneFreq(answeredHz).c_str());
+}
+inline std::string cannotTuneStayed(double requestHz) {
+    return cascade::core::formatText(i18n::tr("This radio cannot tune to %s - it stayed where it was."), formatTuneFreq(requestHz).c_str());
+}
+inline std::string itsRangeSentence(double loHz, double hiHz) {
+    return cascade::core::formatText(i18n::tr("Its range is %s to %s."), formatTuneFreq(loHz).c_str(), formatTuneFreq(hiHz).c_str());
+}
+inline std::string itsGapSentence(double loHz, double hiHz) {
+    return cascade::core::formatText(i18n::tr("Its tuner has a gap from %s to %s."), formatTuneFreq(loHz).c_str(), formatTuneFreq(hiHz).c_str());
+}
+inline std::string presetNeedsBandSentence() { return i18n::tr("This preset needs a receiver that covers that band."); }
+
 }  // namespace detail
 
 // Empty when the device landed within tolerance of what was asked - the
@@ -108,14 +127,12 @@ inline std::string tuneMismatchMessage(double requestHz, double answeredHz, bool
                                         bool isPluginPreset, double userShiftHz = 0.0) {
     if (std::fabs(answeredHz - requestHz) <= kTuneMismatchToleranceHz) { return {}; }
 
-    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz + userShiftHz) +
-                       " - it answered " + detail::formatTuneFreq(answeredHz + userShiftHz) + ".";
+    std::string msg = detail::cannotTuneAnswered(requestHz + userShiftHz, answeredHz + userShiftHz);
     if (hasRange) {
-        msg += " Its range is " + detail::formatTuneFreq(rangeLoHz + userShiftHz) + " to " +
-               detail::formatTuneFreq(rangeHiHz + userShiftHz) + ".";
+        msg += " " + detail::itsRangeSentence(rangeLoHz + userShiftHz, rangeHiHz + userShiftHz);
     }
     if (isPluginPreset) {
-        msg += " This preset needs a receiver that covers that band.";
+        msg += " " + detail::presetNeedsBandSentence();
     }
     return msg;
 }
@@ -154,13 +171,10 @@ inline std::string tuneRefusedMessage(double requestHz, bool hasRange, double ra
                                       double rangeHiHz, bool isPluginPreset, double userShiftHz = 0.0) {
     if (!hasRange || !(rangeHiHz > rangeLoHz)) { return {}; }
     if (requestHz >= rangeLoHz && requestHz <= rangeHiHz) { return {}; }
-    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz + userShiftHz) +
-                      " - it stayed where it was. Its range is " +
-                      detail::formatTuneFreq(rangeLoHz + userShiftHz) + " to " +
-                      detail::formatTuneFreq(rangeHiHz + userShiftHz) + ".";
+    std::string msg = detail::cannotTuneStayed(requestHz + userShiftHz) + " " + detail::itsRangeSentence(rangeLoHz + userShiftHz, rangeHiHz + userShiftHz);
     msg += detail::nearestTunableSentence((requestHz < rangeLoHz ? rangeLoHz : rangeHiHz) + userShiftHz);   // lane KM1: the range's own edge nearest to the request
     if (isPluginPreset) {
-        msg += " This preset needs a receiver that covers that band.";
+        msg += " " + detail::presetNeedsBandSentence();
     }
     return msg;
 }
@@ -172,11 +186,10 @@ inline std::string tuneRefusedMessage(double requestHz, bool hasRange, double ra
 inline std::string tuneGapMessage(double requestHz, bool hasGap, double gapLoHz, double gapHiHz, bool isPluginPreset, double userShiftHz = 0.0) {
     if (!hasGap || !(gapHiHz > gapLoHz)) { return {}; }
     if (!(requestHz > gapLoHz && requestHz < gapHiHz)) { return {}; }   // the edges are tunable
-    std::string msg = "This radio cannot tune to " + detail::formatTuneFreq(requestHz + userShiftHz) + " - it stayed where it was. Its tuner has a gap from " +
-                      detail::formatTuneFreq(gapLoHz + userShiftHz) + " to " + detail::formatTuneFreq(gapHiHz + userShiftHz) + ".";
+    std::string msg = detail::cannotTuneStayed(requestHz + userShiftHz) + " " + detail::itsGapSentence(gapLoHz + userShiftHz, gapHiHz + userShiftHz);
     msg += detail::nearestTunableSentence(((requestHz - gapLoHz) <= (gapHiHz - requestHz) ? gapLoHz : gapHiHz) + userShiftHz);   // lane KM1: the nearer edge of the gap (the edges are tunable)
     if (isPluginPreset) {
-        msg += " This preset needs a receiver that covers that band.";
+        msg += " " + detail::presetNeedsBandSentence();
     }
     return msg;
 }

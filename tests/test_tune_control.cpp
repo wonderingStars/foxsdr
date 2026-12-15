@@ -2038,5 +2038,67 @@ int main() {
         CHECK(tuneGapMessage(975.0e6, true, 975.0e6, 1300.0e6, false, kOff).empty());   // an edge is tunable
     }
 
+    // LANE KM3 (0.99.121, round 3): EVERY SENTENCE OF A REFUSAL IS SAID IN THE WINDOW'S LANGUAGE, numbers unchanged. In a German window a typed 7.1 MHz read "This radio cannot tune to 7.100 MHz -
+    // it stayed where it was. Its range is 24.300 MHz to 1.766 GHz. Die naechste einstellbare Frequenz ist 24.300 MHz." (the front was joined from English literals and no catalogue could hold it).
+    // A made-up catalogue ("zz-km3", ASCII, the translation of each sentence is its English with the words changed, the %s places in the same order) stands for a real one: the keys are
+    // looked up exactly as a real catalogue's would be, and the figures come from the same code that prints them in English.
+    {
+        using cascade::gui::tuneGapMessage;
+        using cascade::gui::tuneMismatchMessage;
+        using cascade::gui::tuneRefusedMessage;
+        constexpr double kOff = 0.3e6;
+        const std::string en_r = tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, true, kOff);
+        const std::string en_m = tuneMismatchMessage(6.8e6, 30.0e6, true, 24.0e6, 1766.0e6, true, kOff);
+        const std::string en_g = tuneGapMessage(1090.0e6, true, 975.0e6, 1300.0e6, true, kOff);
+        const char* const catalogue =
+            "{\"code\":\"zz-km3\",\"name\":\"Zed\",\"englishName\":\"Zed KM3\",\"machine\":true,\"strings\":{"
+            "\"This radio cannot tune to %s - it answered %s.\":\"Zed radio nie moze %s - zed odpowiedzial %s.\","
+            "\"This radio cannot tune to %s - it stayed where it was.\":\"Zed radio nie moze %s - zed zostal.\","
+            "\"Its range is %s to %s.\":\"Zed zakres %s do %s.\","
+            "\"Its tuner has a gap from %s to %s.\":\"Zed tuner ma luke od %s do %s.\","
+            "\" The nearest it can tune is %s.\":\" Zed najblizsza %s.\","
+            "\"This preset needs a receiver that covers that band.\":\"Zed preset potrzebuje pasma.\"}}";
+        std::string err;
+        CHECK(cascade::i18n::addCatalogue(catalogue, &err));
+        CHECK(cascade::i18n::setLanguage("zz-km3") == "zz-km3");
+        const std::string zz_r = tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, true, kOff);
+        const std::string zz_m = tuneMismatchMessage(6.8e6, 30.0e6, true, 24.0e6, 1766.0e6, true, kOff);
+        const std::string zz_g = tuneGapMessage(1090.0e6, true, 975.0e6, 1300.0e6, true, kOff);
+        std::printf("      %s\n      %s\n      %s\n", zz_r.c_str(), zz_m.c_str(), zz_g.c_str());
+        CHECK(zz_r == "Zed radio nie moze 7.100 MHz - zed zostal. Zed zakres 24.300 MHz do 1.766 GHz. Zed najblizsza 24.300 MHz. Zed preset potrzebuje pasma.");
+        CHECK(zz_m == "Zed radio nie moze 7.100 MHz - zed odpowiedzial 30.300 MHz. Zed zakres 24.300 MHz do 1.766 GHz. Zed preset potrzebuje pasma.");
+        CHECK(zz_g == "Zed radio nie moze 1.090 GHz - zed zostal. Zed tuner ma luke od 975.300 MHz do 1.300 GHz. Zed najblizsza 975.300 MHz. Zed preset potrzebuje pasma.");
+        CHECK(zz_r.find("This radio") == std::string::npos && zz_r.find("Its range") == std::string::npos && zz_m.find("it answered") == std::string::npos && zz_g.find("tuner has a gap") == std::string::npos);
+        // the optional sentences are still optional: no range, no preset
+        CHECK(tuneMismatchMessage(6.8e6, 30.0e6, false, 0.0, 0.0, false, kOff) == "Zed radio nie moze 7.100 MHz - zed odpowiedzial 30.300 MHz.");
+        // what leaves the machine is English again (reports carry English whatever the window shows)
+        CHECK(cascade::i18n::englishOf(zz_r) == en_r);
+        CHECK(cascade::i18n::englishOf(zz_m) == en_m);
+        CHECK(cascade::i18n::englishOf(zz_g) == en_g);
+        // with English back in force the very same calls give the English of before
+        CHECK(cascade::i18n::setLanguage("en") == "en");
+        CHECK(tuneRefusedMessage(6.8e6, true, 24.0e6, 1766.0e6, true, kOff) == en_r);
+        CHECK(en_r == "This radio cannot tune to 7.100 MHz - it stayed where it was. Its range is 24.300 MHz to 1.766 GHz. The nearest it can tune is 24.300 MHz. This preset needs a receiver that covers that band.");
+        CHECK(en_m == "This radio cannot tune to 7.100 MHz - it answered 30.300 MHz. Its range is 24.300 MHz to 1.766 GHz. This preset needs a receiver that covers that band.");
+        CHECK(en_g == "This radio cannot tune to 1.090 GHz - it stayed where it was. Its tuner has a gap from 975.300 MHz to 1.300 GHz. The nearest it can tune is 975.300 MHz. This preset needs a receiver that covers that band.");
+    }
+
+    // LANE LT1 (0.99.121, round 3): THE SHIPPED GERMAN AND POLISH CATALOGUES SAY THE WHOLE REFUSAL, in the words of the sentence that joins them (" The nearest it can tune is %s." was already
+    // translated; the four sentences before it are the round-3 keys). The made-up catalogue above proves the lookup; this proves a real language reads as one message: 7.100 MHz asked of a radio
+    // that covers 24.300 MHz to 1.766 GHz and stayed where it was. The two lines are printed so that a person who reads the language can read them.
+    {
+        using cascade::gui::tuneRefusedMessage;
+        const std::string en = tuneRefusedMessage(7.1e6, true, 24.3e6, 1766.0e6, false);
+        CHECK(en == "This radio cannot tune to 7.100 MHz - it stayed where it was. Its range is 24.300 MHz to 1.766 GHz. The nearest it can tune is 24.300 MHz.");
+        CHECK(cascade::i18n::setLanguage("de") == "de");
+        const std::string de = tuneRefusedMessage(7.1e6, true, 24.3e6, 1766.0e6, false);
+        CHECK(cascade::i18n::setLanguage("pl") == "pl");
+        const std::string pl = tuneRefusedMessage(7.1e6, true, 24.3e6, 1766.0e6, false);
+        std::printf("      de: %s\n      pl: %s\n", de.c_str(), pl.c_str());
+        CHECK(de == "Dieser Empfänger lässt sich nicht auf 7.100 MHz abstimmen - er blieb, wo er war. Sein Bereich reicht von 24.300 MHz bis 1.766 GHz. Die nächste einstellbare Frequenz ist 24.300 MHz.");
+        CHECK(pl == "To radio nie może dostroić się do 7.100 MHz - zostało tam, gdzie było. Jego zakres to od 24.300 MHz do 1.766 GHz. Najbliższa częstotliwość, na jaką można się dostroić, to 24.300 MHz.");
+        CHECK(cascade::i18n::setLanguage("en") == "en");
+    }
+
     return testSummary("test_tune_control");
 }
