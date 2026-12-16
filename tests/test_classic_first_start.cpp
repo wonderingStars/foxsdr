@@ -84,8 +84,10 @@ void pureParts() {
     using cascade::core::patch::NodeKind;
     Graph g;
     CHECK(fsx::patchHasNothingBuilt(g));                                  // nothing at all
+    CHECK(fsx::saysPatchIsEmpty(g));                                      // ...and the words may say so
     const auto radio = g.addNode(NodeKind::Radio, "Radio");
     CHECK(fsx::patchHasNothingBuilt(g));                                  // the starter patch: one radio, nothing wired
+    CHECK(!fsx::saysPatchIsEmpty(g));                                     // a node is on the canvas: "empty" would contradict it
     g.addNode(NodeKind::Radio, "Second radio");
     CHECK(fsx::patchHasNothingBuilt(g));                                  // radios only
     const auto chan = g.addNode(NodeKind::Channel, "Channel");
@@ -214,7 +216,7 @@ struct Result {
     bool finished = false;
     bool receiverView = false;
     bool patchView = false;
-    bool emptyHelp = false;      // the grey sentence about an empty patch
+    bool emptyHelp = false;      // the grey help of a patch with nothing built
     bool cannotRun = false;      // the red "This patch cannot run."
     bool firstSoundLine = false;
     cascade::core::AppConfig saved;
@@ -254,7 +256,7 @@ Result once(const std::string& self, const fs::path& dir, Seed seed) {
 }
 
 void show(const char* what, const Result& r) {
-    std::printf("  %s: receiver view %d, patch view %d, empty-patch sentence %d, red cannot-run %d, first sound line %d, saved view %s, source %s\n", what, r.receiverView ? 1 : 0,
+    std::printf("  %s: receiver view %d, patch view %d, empty-patch help %d, red cannot-run %d, first sound line %d, saved view %s, source %s\n", what, r.receiverView ? 1 : 0,
                 r.patchView ? 1 : 0, r.emptyHelp ? 1 : 0, r.cannotRun ? 1 : 0, r.firstSoundLine ? 1 : 0, r.saved.mainView.c_str(), r.saved.sourceKind.c_str());
 }
 

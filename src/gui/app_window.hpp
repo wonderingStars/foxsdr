@@ -3582,6 +3582,9 @@ private:
     std::string patchBlueprintNote_;
     void drawPatchInspectorFoldKey();
     float patchBandRight_ = 0.0f;
+    // Where the transport row (dome, ALL OFF, PRESETS, the status line) ends this frame, so the information pane never lies over it.
+    float patchTransportRight_ = 0.0f;
+    float patchTransportBottom_ = 0.0f;
     bool patchInspectorFolded_ = false;
     // How many parts have been dropped from the bin, used only to
     // stagger the next one so a run of clicks does not stack every

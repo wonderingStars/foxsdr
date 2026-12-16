@@ -224,6 +224,7 @@ void AppWindow::drawPatchTransport() {
     if (ImGui::Button(trId("ALL OFF###patchalloff"), ImVec2(150.0f, kR * 1.7f))) {
         uiSubmit(cascade::core::cmd::QueuedCommand{cascade::core::cmd::make(FOXAPI_OP_PATCH_ALL_OFF), {}});
     }
+    cascade::gui::census::rect("patch:alloff", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
     ImGui::PopStyleColor(4);
     if (ImGui::IsItemHovered()) {
         ImGui::SetTooltip("%s", tr("Switch every radio off and stop the patch. START switches\n"
@@ -259,8 +260,19 @@ void AppWindow::drawPatchTransport() {
         if (n.on) { ++on; }
     }
     ImGui::SameLine();
-    ImGui::SetCursorScreenPos(
-        ImVec2(ImGui::GetCursorScreenPos().x + 8.0f, at.y + kR * 1.1f - ImGui::GetTextLineHeight() * 0.5f));
+    const float lineX = ImGui::GetCursorScreenPos().x + 8.0f;
+    const float lineRoom = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x - lineX;
+    // WHERE THE ROW ENDS, for the information pane beside the band (app_window.cpp): the wider of the two lines, so the pane does not
+    // move when START is pressed.
+    {
+        std::string stopped, open;
+        cascade::core::formatUtf8(stopped, radios == 1 ? tr("STOPPED - %zu of %zu radio switched on")
+                                                       : tr("STOPPED - %zu of %zu radios switched on"), radios, radios);
+        cascade::core::formatUtf8(open, radios == 1 ? tr("RUNNING - %zu of %zu radio open") : tr("RUNNING - %zu of %zu radios open"),
+                                  radios, radios);
+        patchTransportRight_ = lineX + std::max(ImGui::CalcTextSize(stopped.c_str()).x, ImGui::CalcTextSize(open.c_str()).x);
+        patchTransportBottom_ = at.y + kR * 2.3f;
+    }
     std::string line;
     if (running) {
         // Singular and plural as whole keys: an English "s" handed in by %s
@@ -277,7 +289,13 @@ void AppWindow::drawPatchTransport() {
                       on, radios);
         ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::vec(cascade::gui::theme::kInkMuted));
     }
+    // WHOLE, on a narrow page too: a line longer than the room beside the keys goes onto a second one.
+    const float lineH = ImGui::CalcTextSize(line.c_str(), nullptr, false, lineRoom).y;
+    ImGui::SetCursorScreenPos(ImVec2(lineX, at.y + kR * 1.1f - lineH * 0.5f));
+    ImGui::PushTextWrapPos(lineX + lineRoom - ImGui::GetWindowPos().x);
     ImGui::TextUnformatted(line.c_str());
+    ImGui::PopTextWrapPos();
+    cascade::gui::census::rect("patch:status", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y, ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
     ImGui::PopStyleColor();
 
     // Below the dome, for whatever comes next on the page.

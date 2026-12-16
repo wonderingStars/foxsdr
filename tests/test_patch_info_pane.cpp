@@ -128,19 +128,22 @@ std::string patchText(float panX, float panY) {
 }
 
 Result once(const std::string& tag, const std::string& script, const std::string& size,
-            float panX = 0.0f, float panY = 0.0f) {
+            float panX = 0.0f, float panY = 0.0f, const std::string& language = "",
+            const std::string& patch = "") {
     Result r;
     const fs::path cfg = g_dir / (tag + ".json");
     const fs::path census = g_dir / (tag + ".census");
     {
         std::ofstream f(cfg, std::ios::binary | std::ios::trunc);
         f << "{ \"telemetryEnabled\": false, \"updateCheckEnabled\": false, "
-             "\"sourceKind\": \"siggen\", \"uiTheme\": \"today\", \"interfaceScale\": \"100\" }\n";
+             "\"sourceKind\": \"siggen\", \"uiTheme\": \"today\", \"interfaceScale\": \"100\"";
+        if (!language.empty()) { f << ", \"language\": \"" << language << "\""; }
+        f << " }\n";
     }
     const fs::path pp = g_dir / (tag + ".patch");
     {
         std::ofstream f(pp, std::ios::binary | std::ios::trunc);
-        f << patchText(panX, panY);
+        f << (patch.empty() ? patchText(panX, panY) : patch);
     }
     setEnv("CASCADE_CONFIG_TEST", cfg.string());
     setEnv("FOXSDR_UI_CENSUS", census.string());
@@ -282,6 +285,55 @@ void atSize(const std::string& size) {
     CHECK(key.x0 >= strip.x0 && key.x1 <= strip.x1);  // the way back is on the strip
 }
 
+bool overlaps(const Rect& a, const Rect& b) {
+    return a.x0 < b.x1 - 0.5f && b.x0 < a.x1 - 0.5f && a.y0 < b.y1 - 0.5f && b.y0 < a.y1 - 0.5f;
+}
+
+// NOTHING LIES OVER THE TRANSPORT ROW (0.99.122): in a 1024 x 700 window the information pane was drawn over the PRESETS key and over the
+// status line beside it. Where the row needs that room the pane goes below it; where there is room it stays at the top of the band.
+void clearOfTheRow(const std::string& size, const std::string& language, bool roomBesideTheRow) {
+    std::printf("  the row at %s, %s\n", size.c_str(), language.empty() ? "en" : language.c_str());
+    const Result r = once("row-" + size + "-" + language, "", size, 0.0f, 0.0f, language);
+    CHECK(r.ok);
+    const bool drawn = has(r, "patch:info") && has(r, "patch:alloff") && has(r, "patchpresets") &&
+                       has(r, "patch:status") && has(r, "view:patch");
+    CHECK(drawn);
+    if (!r.ok || !drawn) { return; }
+    const Rect info = r.rects.at("patch:info");
+    const Rect off = r.rects.at("patch:alloff");
+    const Rect presets = r.rects.at("patchpresets");
+    const Rect status = r.rects.at("patch:status");
+    const Rect page = r.rects.at("view:patch");
+    const Rect canvas = r.rects.at("patch:canvas");
+    std::printf("    info %.0f..%.0f x %.0f..%.0f, presets to %.0f, status %.0f..%.0f x %.0f..%.0f, page to %.0f\n",
+                info.x0, info.x1, info.y0, info.y1, presets.x1, status.x0, status.x1, status.y0, status.y1, page.x1);
+    CHECK(!overlaps(info, off));
+    CHECK(!overlaps(info, presets));
+    CHECK(!overlaps(info, status));
+    CHECK(status.x1 <= page.x1 + 0.5f);   // the whole line is on the page
+    CHECK(info.y1 <= canvas.y0);
+    CHECK(info.x1 <= page.x1 + 0.5f);
+    CHECK(info.y1 - info.y0 >= pv::kPatchInfoMinH - 0.5f);
+    for (int i = 0; i < 7; ++i) {
+        const std::string key = "patchpart:" + std::to_string(i);
+        if (has(r, key.c_str())) { CHECK(!overlaps(info, r.rects.at(key))); }
+    }
+    if (roomBesideTheRow) { CHECK(info.y0 <= off.y0); }   // as it was: the top of the band, beside the row
+    else { CHECK(info.y0 >= status.y1); }                 // below the row
+}
+
+// "THIS PATCH IS EMPTY." is not said over a canvas that holds a node (the starter Radio); the rest of the help is.
+void theStarterRadioIsNotAnEmptyPatch() {
+    std::printf("  the starter radio alone\n");
+    const std::string starter =
+        "foxsdr-patch 6\nview 0 0 1\nnode 1 0 0 40 40 0 0 100000000 0 - siggen 2000000 1 -50 0 Radio\n";
+    const Result r = once("starter", "", "1600x1000", 0.0f, 0.0f, "", starter);
+    CHECK(r.ok);
+    CHECK(r.items.count("patch:empty-help") == 1);
+    CHECK(r.items.count("patch:empty-sentence") == 0);
+    CHECK(r.items.count("patch:cannot-run") == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -307,6 +359,11 @@ int main() {
 
     atSize("1366x768");
     atSize("1920x1080");
+    clearOfTheRow("1024x700", "", false);
+    clearOfTheRow("1024x700", "de", false);
+    clearOfTheRow("1600x1000", "", true);
+    clearOfTheRow("1920x1080", "", true);
+    theStarterRadioIsNotAnEmptyPatch();
 
     const int rc = testSummary("test_patch_info_pane");
     if (rc == 0) {

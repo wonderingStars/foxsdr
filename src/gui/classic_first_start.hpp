@@ -38,6 +38,9 @@ inline bool patchHasNothingBuilt(const cascade::core::patch::Graph& g) {
                        [](const cascade::core::patch::Node& n) { return n.kind == cascade::core::patch::NodeKind::Radio; });
 }
 
+// "This patch is empty." is said only when the canvas holds no node at all: over the starter Radio node the words contradict what is seen. The rest of the help stays.
+inline bool saysPatchIsEmpty(const cascade::core::patch::Graph& g) { return g.nodes().empty(); }
+
 // --- 3. the hand-over to the first-time setup --------------------------------------------------------------------------------------------------------------------------------
 enum class SetupRun {
     Unavailable,   // there is no setup program to start (the stand-in; or it could not be started): carry on and open

@@ -58,7 +58,10 @@ void AppWindow::drawPatchInfoPane(float x, float y, float w, float h) {
         if (nothingBuilt) {
             cascade::gui::census::note("patch:empty-help");
             ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::vec(cascade::gui::theme::kInkMuted));
-            ImGui::TextWrapped("%s", tr("This patch is empty."));
+            if (cascade::gui::firststart::saysPatchIsEmpty(patchDraft_)) {   // (not over a canvas that shows the starter Radio node)
+                cascade::gui::census::note("patch:empty-sentence");
+                ImGui::TextWrapped("%s", tr("This patch is empty."));
+            }
             ImGui::TextWrapped("%s", tr(
                 "A patch is a chain you build yourself. It starts at a radio and ends at something "
                 "you can hear or see. To start one, add a part with the buttons on the left, then "
