@@ -170,6 +170,7 @@ public:
     };
     void setTrace(std::function<void(const FrameTrace&)> f) { trace_ = std::move(f); }
     // The line to show, already translated; "" while there is none (before the end, and after a quiet end: no radio, a failed open, the person took over).
+    const char* logText() const;   // how it ended, for the log: no frequency (the log travels in problem reports)
     std::string line() const;
     // why a look asked for again did not happen, as one sentence for the page that asked; "" for a look that ran and for the first run's own.
     std::string refusal() const;
@@ -228,6 +229,7 @@ private:
     double scanStartS_ = 0.0;
     // 0.99.121
     bool fromNow_ = false;           // countPicksFromNow
+    bool wentBack_ = false;          // ...and whether it ended back there
     bool again_ = false;             // a look asked for again (lookAgain)
     double returnHz_ = 0.0;          // ...the frequency the person was on when they asked
     std::uint64_t picksBase_ = 0;    // ...and the sources they had chosen by then

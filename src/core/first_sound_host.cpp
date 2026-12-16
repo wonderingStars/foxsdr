@@ -192,7 +192,7 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
         line_ = controller_.line();
         // (no frequency: this log travels in problem reports) how it ended, how long it took, how many looks, and what the signal judge heard
         const cascade::core::signal::Finding& f = controller_.signal();
-        cascade::core::diagLogf("first sound: %s after %.1f s (%d look%s, signal %s%s)", resultName(controller_.result()), controller_.elapsedS(), controller_.looksTaken(),
+        cascade::core::diagLogf("first sound: %s after %.1f s (%d look%s, signal %s%s)", controller_.logText(), controller_.elapsedS(), controller_.looksTaken(),
                                 controller_.looksTaken() == 1 ? "" : "s", f.heard ? "heard" : "not heard", f.backgroundKnown ? "" : ", no background");
     }
 }

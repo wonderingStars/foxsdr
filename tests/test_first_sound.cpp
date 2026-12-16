@@ -494,6 +494,75 @@ void testLookAgainNeverChoosesASource() {
     CHECK(first.refusal().empty());
 }
 
+// "LOOK FOR STATIONS AGAIN" FROM AN EMPTY PLACE (0.99.122; on a real stick the radio went back to the noise between two stations with eleven found). Back only when
+// the look heard something there, however weak.
+void testLookAgainLeavesAnEmptyPlace() {
+    const auto look = [](Radio& r, double fromHz) {
+        r.open = true;
+        r.rate = 2048000.0;
+        r.centre = r.tuned = fromHz;
+        fsn::Controller c;
+        c.lookAgain();
+        drive(c, r);
+        return c.result();
+    };
+    const std::vector<Signal> two = {{99.8e6, -48.0, 80000.0}, {100.4e6, -55.0, 80000.0}};
+
+    Radio empty;   // noise between two stations
+    empty.air = two;
+    CHECK(look(empty, 100.1e6) == fsn::Result::Playing);
+    CHECK_NEAR(empty.tuned, 99.8e6, 1.0);
+
+    Radio close;   // 100 kHz from a station's middle, still outside it
+    close.air = two;
+    CHECK(look(close, 100.3e6) == fsn::Result::Playing);
+    CHECK_NEAR(close.tuned, 99.8e6, 1.0);
+
+    Radio strong;
+    strong.air = two;
+    CHECK(look(strong, 100.4e6) == fsn::Result::Playing);
+    CHECK_NEAR(strong.tuned, 100.4e6, 1.0);
+
+    Radio weak;   // 8 dB over the floor and narrow: not a "station" to the search, somebody's listening all the same
+    weak.air = two;
+    weak.air.push_back({97.3e6, -92.0, 20000.0});
+    CHECK(look(weak, 97.3e6) == fsn::Result::Playing);
+    CHECK_NEAR(weak.tuned, 97.3e6, 1.0);
+
+    Radio none;   // nothing found at all: back to where they were
+    CHECK(look(none, 100.1e6) != fsn::Result::Playing);
+    CHECK_NEAR(none.tuned, 100.1e6, 1.0);
+
+    Radio deaf;   // no frame was ever judged at that place: nothing is known about it, so back
+    deaf.air = two;
+    deaf.frames = [&deaf](double centre, double span, std::uint64_t seq) {
+        if (std::fabs(centre - 92.0e6) < 0.4 * span) { return std::vector<float>{}; }
+        return frame(centre, span, deaf.air, 2048, static_cast<unsigned>(seq));
+    };
+    CHECK(look(deaf, 92.0e6) == fsn::Result::Playing);
+    CHECK_NEAR(deaf.tuned, 92.0e6, 1.0);
+
+    // what the log says: what happened, never a frequency
+    const auto said = [](Radio& r, double fromHz, bool again) {
+        r.open = again;
+        r.rate = 2048000.0;
+        r.centre = r.tuned = fromHz;
+        fsn::Controller c;
+        if (again) { c.lookAgain(); }
+        drive(c, r);
+        return std::string(c.logText());
+    };
+    Radio l1, l2, l3, l4, l5;
+    l1.air = l2.air = l4.air = l5.air = two;
+    CHECK(said(l1, 100.1e6, true) == "looked again, nothing to go back to, playing the strongest station");
+    CHECK(said(l2, 100.4e6, true) == "looked again, back to where the person was");
+    CHECK(said(l3, 100.1e6, true) == "looked again, no station found, back to where the person was");
+    CHECK(said(l4, 145.5e6, true) == "looked again, nothing to go back to, playing the strongest station");   // from outside the band
+    CHECK_NEAR(l4.tuned, 99.8e6, 1.0);
+    CHECK(said(l5, 100.0e6, false) == fsn::resultName(fsn::Result::Playing));                                 // the first run's search says what it always said
+    CHECK_NEAR(l5.tuned, 99.8e6, 1.0);
+}
+
 void testAChoiceOfSourceEndsIt() {
     // chosen before any radio is listed; the radio appears afterwards and is left alone
     Radio r;
@@ -1250,6 +1319,7 @@ int main(int argc, char** argv) {
     testThePersonWins();
     testLookAgainSweepsTheBandWithTheOpenRadio();
     testLookAgainNeverChoosesASource();
+    testLookAgainLeavesAnEmptyPlace();
     testAChoiceOfSourceEndsIt();
     testWhereItRuns();
     testAStoppedReceiverIsStartedAndSlowStepsStayInBudget();
