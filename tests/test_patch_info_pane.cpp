@@ -129,7 +129,7 @@ std::string patchText(float panX, float panY) {
 
 Result once(const std::string& tag, const std::string& script, const std::string& size,
             float panX = 0.0f, float panY = 0.0f, const std::string& language = "",
-            const std::string& patch = "") {
+            const std::string& patch = "", const std::string& extra = "") {
     Result r;
     const fs::path cfg = g_dir / (tag + ".json");
     const fs::path census = g_dir / (tag + ".census");
@@ -138,6 +138,7 @@ Result once(const std::string& tag, const std::string& script, const std::string
         f << "{ \"telemetryEnabled\": false, \"updateCheckEnabled\": false, "
              "\"sourceKind\": \"siggen\", \"uiTheme\": \"today\", \"interfaceScale\": \"100\"";
         if (!language.empty()) { f << ", \"language\": \"" << language << "\""; }
+        f << extra;
         f << " }\n";
     }
     const fs::path pp = g_dir / (tag + ".patch");
@@ -334,9 +335,61 @@ void theStarterRadioIsNotAnEmptyPatch() {
     CHECK(r.items.count("patch:cannot-run") == 0);
 }
 
+// A PLUGIN'S NAME IS AS LONG AS ITS AUTHOR MADE IT (0.99.122): a decoder key wider than the room beside the help box ran under it, text on
+// text. No key lies under the box at any size; a shortened one gives its whole name when pointed at; where there is room nothing changes.
+void longNames(const std::string& size, const std::string& language, bool roomy) {
+    std::printf("  long plugin names at %s, %s\n", size.c_str(), language.empty() ? "en" : language.c_str());
+    const std::string tag = "long-" + size + "-" + language;
+    const Result r = once(tag, "", size, 0.0f, 0.0f, language);
+    CHECK(r.ok);
+    CHECK(has(r, "patch:info"));
+    if (!r.ok || !has(r, "patch:info")) { return; }
+    const Rect info = r.rects.at("patch:info");
+    const Rect page = r.rects.at("view:patch");
+    int keys = 0;
+    int shortened = 0;
+    for (int i = 0; i < 8; ++i) {
+        const std::string name = "patchdec:" + std::to_string(i);
+        if (!has(r, name.c_str())) { continue; }
+        ++keys;
+        const Rect k = r.rects.at(name);
+        std::printf("    key %d %.0f..%.0f x %.0f..%.0f, box %.0f..%.0f x %.0f..%.0f\n", i, k.x0, k.x1, k.y0, k.y1, info.x0, info.x1,
+                    info.y0, info.y1);
+        CHECK(!overlaps(info, k));
+        CHECK(k.x1 <= page.x1 + 0.5f);
+        if (r.items.count("patchdec:elided:" + std::to_string(i)) == 0) { continue; }
+        ++shortened;
+        char script[96];
+        std::snprintf(script, sizeof script, "20 screen %.0f %.0f\n", k.cx(), k.cy());
+        const Result hover = once(tag + "-hover" + std::to_string(i), script, size, 0.0f, 0.0f, language);
+        CHECK(hover.ok);
+        CHECK(hover.items.count("patchdec:tipname:" + std::to_string(i)) == 1);
+    }
+    CHECK(keys == 2);
+    if (roomy) { CHECK(shortened == 0); }         // both names are set whole
+    else { CHECK(shortened >= 1); }               // the longer one cannot be
+}
+
+// THE PICTURE ROW FOLDS as a map row does, instead of losing its last letters (German at 1024 cut "-Bild").
+void pictureRowIsWhole(const std::string& size, const std::string& language) {
+    std::printf("  the picture row at %s, %s\n", size.c_str(), language.empty() ? "en" : language.c_str());
+    const Result r = once("rail-" + size + "-" + language, "", size, 0.0f, 0.0f, language, "", ", \"railBank\": 1");
+    CHECK(r.ok);
+    int cutRows = 0;
+    for (const std::string& item : r.items) {
+        if (item.rfind("raillabel:cut:", 0) != 0) { continue; }
+        std::printf("    %s\n", item.c_str());
+        if (item.find("Analogue TV") != std::string::npos || item.find("HF telegraphy") != std::string::npos) { ++cutRows; }
+    }
+    CHECK(cutRows == 0);
+    bool drawn = false;
+    for (const auto& [name, rc] : r.rects) { drawn = drawn || name.rfind("switchrow:Analogue", 0) == 0; }
+    CHECK(drawn);                                 // the row is there to be judged
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
     std::printf("test_patch_info_pane\n");
     g_dir = fs::temp_directory_path() / ("cascade-info-pane-" + std::to_string(pid()));
     std::error_code ec;
@@ -364,6 +417,25 @@ int main() {
     clearOfTheRow("1600x1000", "", true);
     clearOfTheRow("1920x1080", "", true);
     theStarterRadioIsNotAnEmptyPatch();
+
+    // two installed decoders with long names, from here on
+    setEnv("FOXSDR_FAKE_PACKAGE", "FoxSDR.StoreTest_1.0.0.0_x64__test");   // the plugins folder is then the scratch one
+    const fs::path plugins = g_dir / "local" / "foxsdr" / "plugins";
+    fs::create_directories(plugins, ec);
+    CHECK(argc >= 3);   // the two long-named modules (tests/CMakeLists.txt)
+    for (int a = 1; a < argc; ++a) {
+        const fs::path dll = argv[a];
+        fs::copy_file(dll, plugins / dll.filename(), fs::copy_options::overwrite_existing, ec);
+        CHECK(!ec);
+    }
+    longNames("1024x700", "", false);
+    longNames("1024x700", "de", false);
+    longNames("1366x768", "", false);
+    longNames("1366x768", "de", false);
+    longNames("1600x1000", "", true);
+    longNames("1600x1000", "de", true);
+    pictureRowIsWhole("1024x700", "de");
+    pictureRowIsWhole("1024x700", "");
 
     const int rc = testSummary("test_patch_info_pane");
     if (rc == 0) {

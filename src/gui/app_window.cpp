@@ -2967,6 +2967,7 @@ void railPlateLabel(ImDrawList* dl, const ImVec2& rowTL, const ImVec2& rowBR,
     }
     labelPx = oneLine;
     const ImVec2 ts = f->CalcTextSizeA(labelPx, FLT_MAX, 0.0f, shown);
+    if (ts.x > right - left + 0.5f) { cascade::gui::census::note("raillabel:cut:", shown); }
     const ImVec2 at(left, (rowTL.y + rowBR.y) * 0.5f - ts.y * 0.5f);
     // PER-GLYPH CLIPPING, not a wrap width: a wrap would push the tail of a
     // long name onto a second line the row has no height for, which is a worse
@@ -3390,7 +3391,7 @@ bool benchSwitchRow(const char* label, bool on, const char* chipText,
                                 : (on ? theme::toneHex(0xEFE7D2, 255, theme::ink::CtrlText)
                                       : theme::toneHex(0xD8CFB4, 255, theme::ink::CtrlText,
                                                        theme::ink::Ctrl)),
-                       std::strstr(label, "###mappage:") != nullptr);
+                       std::strstr(label, "###mappage:") != nullptr || std::strstr(label, "###imgrow:") != nullptr);
     }
 
     if (chipText != nullptr) {
@@ -13378,6 +13379,7 @@ void AppWindow::drawPatchView() {
         }
 
         // The decoder row. Engraved caption, then a key per plugin.
+        const float rowLeft = ImGui::GetCursorScreenPos().x;
         ImGui::PushStyleColor(ImGuiCol_Text,
                               cascade::gui::theme::vec(cascade::gui::theme::kInkMuted));
         ImGui::TextUnformatted(tr("Decoders"));
@@ -13434,15 +13436,29 @@ void AppWindow::drawPatchView() {
                                        : tr("%s (audio)");
             std::string shown;
             cascade::core::formatUtf8(shown, shownFmt, info.name.c_str());
+            // NO KEY UNDER THE INFORMATION PANE (0.99.122): a plugin names itself, and a name longer than the room beside the pane ran under
+            // it. Such a name is cut short - the name, not the "(picture)" or "(audio)" after it - and given whole in the key's tip.
+            const float keyPad = ImGui::GetStyle().FramePadding.x * 2.0f;
+            const float keyRoom = rowRight - rowLeft;
+            std::string drawn = shown;
+            const bool cut = ImGui::CalcTextSize(shown.c_str()).x + keyPad > keyRoom;
+            for (std::string name = info.name; !name.empty() && ImGui::CalcTextSize(drawn.c_str()).x + keyPad > keyRoom;) {
+                while (!name.empty() && (static_cast<unsigned char>(name.back()) & 0xC0u) == 0x80u) { name.pop_back(); }   // whole UTF-8
+                if (!name.empty()) { name.pop_back(); }
+                while (!name.empty() && name.back() == ' ') { name.pop_back(); }
+                cascade::core::formatUtf8(drawn, shownFmt, (name + "...").c_str());
+            }
             std::string label;
-            cascade::core::formatUtf8(label, "%s###dec%zu", shown.c_str(), i);
-            const float keyW = ImGui::CalcTextSize(label.c_str(), nullptr, true).x +
-                               ImGui::GetStyle().FramePadding.x * 2.0f;
+            cascade::core::formatUtf8(label, "%s###dec%zu", drawn.c_str(), i);
+            const float keyW = ImGui::CalcTextSize(label.c_str(), nullptr, true).x + keyPad;
+            if (cut) { cascade::gui::census::note("patchdec:elided:", static_cast<int>(i)); }
             if (!cascade::gui::patch::keyWraps(ImGui::GetItemRectMax().x, keySpacing, keyW,
                                                 rowRight)) {
                 ImGui::SameLine();
             }
             if (ImGui::Button(label.c_str())) { pressedDecoder = static_cast<int>(i); }
+            cascade::gui::census::rect("patchdec:", static_cast<int>(i), ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y,
+                                       ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
             if (ImGui::IsItemHovered()) {
                 // Four whole sentences rather than one built from fragments,
                 // so each can be translated as a sentence.
@@ -13457,7 +13473,13 @@ void AppWindow::drawPatchView() {
                                            "Wire it from a demodulator.")
                                       : tr("%s\nAudio input, any rate\n"
                                            "Wire it from a demodulator."));
-                ImGui::SetTooltip(tipFmt, info.key.c_str());
+                std::string tip;
+                cascade::core::formatUtf8(tip, tipFmt, info.key.c_str());
+                if (cut) {
+                    tip = shown + "\n" + tip;
+                    cascade::gui::census::note("patchdec:tipname:", static_cast<int>(i));
+                }
+                ImGui::SetTooltip("%s", tip.c_str());
             }
         }
 

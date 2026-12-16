@@ -290,6 +290,22 @@ set_target_properties(image_probe_fixture PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_image/$<CONFIG>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_image/$<CONFIG>")
 
+# THE SAME, UNDER TWO OF THE LONGEST NAMES IN THE CATALOGUE, for test_patch_info_pane: a decoder key wider than the room beside the Patch page's
+# help box, and a picture row too long for one line of the rail.
+set(_longnames "tv|Analogue TV (EXPERIMENTAL, luminance)" "hf|HF telegraphy: ARQ-E, SITOR, CIS 36-50, CROWD36 - OnAir companion")
+foreach(_long IN LISTS _longnames)
+    string(REPLACE "|" ";" _p "${_long}")
+    list(GET _p 0 _id)
+    list(GET _p 1 _name)
+    add_library(longname_${_id}_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/image_probe_plugin.cpp")
+    target_include_directories(longname_${_id}_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+    target_compile_definitions(longname_${_id}_fixture PRIVATE "FIXTURE_NAME=\"${_name}\"")
+    set_target_properties(longname_${_id}_fixture PROPERTIES
+        PREFIX ""
+        LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_longname/$<CONFIG>"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_longname/$<CONFIG>")
+endforeach()
+
 # A REAL PLUGIN MODULE WITH A PRESET, for test_plugin_inuse_app (0.99.73): a text decoder with one
 # preset, so that the two gestures that tune a plugin - pressing the preset (which pins the plugin)
 # and merely opening its window (which must not) - both have something to apply. Its own directory.
@@ -940,6 +956,10 @@ foreach(src ${CASCADE_TESTS})
         add_dependencies(${name} rescan_probe_a image_probe_fixture preset_probe_fixture cascade)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:rescan_probe_a>"
                  "$<TARGET_FILE:image_probe_fixture>" "$<TARGET_FILE:preset_probe_fixture>")
+    elseif(name STREQUAL "test_patch_info_pane")
+        # Runs the real cascade.exe; the two long-named decoders are fitted for the parts bin and the rail's picture row.
+        add_dependencies(${name} longname_tv_fixture longname_hf_fixture cascade)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:longname_tv_fixture>" "$<TARGET_FILE:longname_hf_fixture>")
     elseif(name STREQUAL "test_plugin_pathpick_app")
         # Runs the real cascade.exe (built first) with the settings fixture module fitted, presses
         # the BROWSE key its PATH field draws (0.99.74) with the file dialog's answer given by the
