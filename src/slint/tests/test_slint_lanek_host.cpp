@@ -468,6 +468,104 @@ void backupFoldersOffThread() {
     CHECK(publish.find("keeper->resetStamps()") == std::string::npos);
 }
 
+// THE CHOSEN PROFILE WHILE A READ IS OUT (0.99.122): the first read that arrives after a save decides; a choice the person makes meanwhile stands. Driven through the calls the
+// window makes (lanek_publish.cpp: saved, choose, forgetProfile, refresh, pick).
+void backupProfileChoice() {
+    struct Disk {
+        std::mutex m;
+        std::condition_variable cv;
+        bool open = true;
+        std::vector<std::string> names{"Alpha", "Bravo"};
+        void set(bool o) { { std::lock_guard<std::mutex> lk(m); open = o; } cv.notify_all(); }
+        void put(std::vector<std::string> n) { std::lock_guard<std::mutex> lk(m); names = std::move(n); }
+    };
+    auto disk = std::make_shared<Disk>();
+    auto read = [disk] {
+        std::unique_lock<std::mutex> lk(disk->m);
+        disk->cv.wait_for(lk, std::chrono::seconds(4), [&] { return disk->open; });
+        return BackupListing{{}, disk->names, {}};
+    };
+    auto arrive = [](BackupFolders& f) {
+        for (int i = 0; i < 300; ++i) {
+            if (f.refresh()) { return true; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return false;
+    };
+    auto picked = [](const BackupFolders& f) {
+        const int i = f.pick();
+        return i >= 0 && i < static_cast<int>(f.shown().profiles.size()) ? f.shown().profiles[static_cast<std::size_t>(i)] : std::string();
+    };
+    // saved, and the read brings it: it is chosen
+    {
+        BackupFolders f(read, false);
+        CHECK(arrive(f));
+        disk->put({"Alpha", "Bravo", "Charlie"});
+        f.saved("Charlie");
+        CHECK(arrive(f) && picked(f) == "Charlie");
+    }
+    // saved and gone again before the read (the profile was deleted): the next choice stays through later reads
+    {
+        disk->put({"Alpha", "Bravo"});
+        BackupFolders f(read, false);
+        CHECK(arrive(f));
+        disk->set(false);
+        f.saved("Charlie");
+        f.forgetProfile("Charlie");
+        disk->set(true);
+        CHECK(arrive(f));
+        f.choose(1);
+        CHECK(arrive(f) && picked(f) == "Bravo");
+        CHECK(arrive(f) && picked(f) == "Bravo");
+    }
+    // a read that does not bring the saved name decides too: what the person chooses afterwards stays
+    {
+        disk->put({"Alpha", "Bravo"});
+        BackupFolders f(read, false);
+        CHECK(arrive(f));
+        f.saved("Never there");
+        CHECK(arrive(f) && f.pick() == -1);
+        disk->put({"Alpha", "Bravo", "Never there"});   // the name turns up later (a sync): that read was not the one that decides
+        CHECK(arrive(f) && f.pick() == -1);
+        f.choose(0);
+        CHECK(arrive(f) && picked(f) == "Alpha");
+    }
+    // a row chosen while the read after a save is still out wins over the saved name
+    {
+        disk->put({"Alpha", "Bravo"});
+        BackupFolders f(read, false);
+        CHECK(arrive(f));
+        disk->set(false);
+        disk->put({"Alpha", "Bravo", "Charlie"});
+        f.saved("Charlie");
+        CHECK(!f.refresh());
+        f.choose(1);                                    // Bravo, on the list still shown
+        disk->set(true);
+        CHECK(arrive(f) && picked(f) == "Bravo");
+    }
+    // SAVING "Home" OVER "home" with the program's own files: the saved profile is the chosen one, under whatever spelling the file system kept
+    {
+        const KeeperDirs d = freshDirs("pickcase");
+        SettingsKeeper k(d);
+        std::string err;
+        spit(d.settings / "config.json", "{}");
+        CHECK(k.saveProfile("home", true, "1.0", err));
+        BackupFolders f([d] { const SettingsKeeper r(d); return BackupListing{{}, r.profileNames(), {}}; }, true);
+        CHECK(f.refresh());
+        CHECK(k.saveProfile("Home", true, "1.0", err));
+        f.saved("Home");
+        CHECK(f.refresh());
+        const std::vector<std::string> names = k.profileNames();
+        for (const std::string& n : names) { std::printf("profile on disk after saving \"Home\" over \"home\": %s\n", n.c_str()); }
+#ifdef _WIN32
+        CHECK(names.size() == 1);
+        CHECK(f.pick() == 0);
+#else
+        CHECK(names.size() == 2 && picked(f) == "Home");
+#endif
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -478,6 +576,7 @@ int main() {
     rows();
     record();
     exportAndBackup();
+    backupProfileChoice();
     importAndPending();
     profiles();
     reset();

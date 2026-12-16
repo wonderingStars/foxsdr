@@ -42,6 +42,7 @@ struct RunOutcome {
     bool shown = false;                            // a window was put up
     bool openedFoxSdr = false;                     // the person pressed "Open FoxSDR" (or closed the window, or the sheet ended)
     bool setupFinished = false;                    // the whole setup ran to its end
+    bool firstTimeSetup = false;                   // the first-time setup was offered (new or updating person), not the radio sheet
     bool sheetFixPressed = false;
     bool backToLegacy = false;                     // an existing Legacy person was offered setup and kept that look: the caller hands back to the Legacy window
     cascade::core::setup::FinishResult finish;

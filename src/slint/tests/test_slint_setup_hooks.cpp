@@ -21,6 +21,7 @@
 
 #include "core/app_commands.hpp"
 #include "core/config.hpp"
+#include "core/engine_vocab.hpp"   // kNativeRowBase
 #include "setup_win_hooks.hpp"
 #include "test_check.hpp"
 
@@ -205,6 +206,29 @@ void testNoOutputToApply() {
     CHECK(!selectOutputByName(emptyList, "Speakers (Realtek)") && sent2.empty());
 }
 
+// ---- two radios of one kind: the one the person chose is the one selected (0.99.122) --------------------------------------------------------------------------
+void testTheSecondOfTwoRadiosIsTheOnePicked() {
+    EngineIo e;
+    e.readList = [](std::uint32_t list, std::uint32_t index, FoxListItem* out) -> std::int32_t {
+        if (list != FOXAPI_LIST_DEVICES) { return 0; }
+        const std::uint32_t first = static_cast<std::uint32_t>(cascade::core::kNativeRowBase);
+        if (index < first || index >= first + 2) { return static_cast<std::int32_t>(index); }
+        if (out) {
+            out->id = 70 + (index - first);
+            std::snprintf(out->detail, sizeof(out->detail), "rtlsdr:serial=%u", index - first + 1);
+        }
+        return static_cast<std::int32_t>(index) + 1;
+    };
+    e.fact = [](const std::string& key, std::string& out) {
+        if (key == "fact.source.id.70") { out = "rtlsdr:serial=1"; return true; }
+        if (key == "fact.source.id.71") { out = "rtlsdr:serial=2"; return true; }
+        return false;
+    };
+    CHECK(rowFor(e, "rtlsdr", 0) == "rtlsdr:serial=1");
+    CHECK(rowFor(e, "rtlsdr", 1) == "rtlsdr:serial=2");   // "rtlsdr:0bda:2838:1", the second one chosen
+    CHECK(rowFor(e, "rtlsdr", 2).empty());
+}
+
 // ---- the radio an existing person has, put back after a check (0.99.122) ---------------------------------------------------------------------------------------------------------
 struct SourceEngine {
     std::int64_t now = 0;
@@ -330,6 +354,7 @@ int main() {
     testEverySourceKindAndNone();
     testTheChosenOutputIsApplied();
     testNoOutputToApply();
+    testTheSecondOfTwoRadiosIsTheOnePicked();
     testNothingOnTheAir();
     testAStationIsHeard();
     testALookCutShortIsUndecided();

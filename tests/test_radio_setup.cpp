@@ -981,6 +981,31 @@ void testAnRx888WithoutWinUsbIsNamed() {
     }
 }
 
+// ON A REAL PC (0.99.122): the bus walk keeps only the ids it is asked about, so without the two FX3 ids the guess above could never appear; a machine built by hand does not show that.
+void testTheBusWalkKeepsTheFx3IdsAndAGuessIsFollowedUp() {
+    CHECK(rs::busNodeWanted(0x04b4, 0x00f3));
+    CHECK(rs::busNodeWanted(0x04b4, 0x00f1));
+    CHECK(rs::busNodeWanted(0x0bda, 0x2838));
+    CHECK(!rs::busNodeWanted(0x04b4, 0x8613));
+    CHECK(rs::findKnownDevice(0x04b4, 0x00f3) == nullptr);   // the table still claims neither
+    const auto fx3 = [](std::uint16_t pid, const char* service, unsigned problem) {
+        Inventory inv = machine();
+        inv.usb.push_back(node(0x04b4, pid, "USB\\VID_04B4\\1", -1, service, "", problem));
+        return rs::assess(inv);
+    };
+    const Findings before = fx3(0x00f3, "", 28);
+    // The row the first-time setup shows the guess under claims no more than the device's maker.
+    CHECK(before.items.size() == 1 && before.items[0].deviceName == "Cypress FX3");
+    // The driver goes on: the guess is gone because the device is bound, not because it was unplugged.
+    const std::vector<std::string> bound = rs::recheckSentences(before, fx3(0x00f3, "WinUSB", 0));
+    CHECK(bound.size() == 1 && bound[0] == "Checked again: Cypress FX3 is ready. Choose it in the Source section.");
+    // It came back as its second identity, which needs the driver too: not ready, and not gone.
+    const std::vector<std::string> second = rs::recheckSentences(before, fx3(0x00f1, "", 28));
+    CHECK(second.size() == 1 && contains(second[0], "Cypress FX3 is still not ready"));
+    const std::vector<std::string> gone = rs::recheckSentences(before, rs::assess(machine()));
+    CHECK(gone.size() == 1 && contains(gone[0], "is no longer on the USB ports"));
+}
+
 // THE NOTICE IS NOT A FINDING: the findings are counted anonymously and filed as radio_found events (noteFindings reads f.items), so the placeholder must change none of them.
 // It reaches the page and the log through Findings::vmware and nothing else.
 void testTheVmwareNoticeIsNoFinding() {
@@ -1149,6 +1174,7 @@ int main() {
     testTheVmwareFakeMachines();
     testTheNoticeClearsWhenTheDeviceGoes();
     testAnRx888WithoutWinUsbIsNamed();
+    testTheBusWalkKeepsTheFx3IdsAndAGuessIsFollowedUp();
     testTheRealProbe();
     return testSummary("test_radio_setup");
 }

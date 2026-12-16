@@ -423,6 +423,7 @@ RunOutcome runAtStart(RunInputs in) {
         in.origin = cs::Origin::Update;
         in.guard = guard;
         RunOutcome o = runSetup(std::move(in));
+        o.firstTimeSetup = o.shown;   // a setup that could not open was not gone through
         o.backToLegacy = o.setupFinished ? o.finish.look == cs::Look::Classic : legacy;
         return o;
     }
@@ -430,7 +431,9 @@ RunOutcome runAtStart(RunInputs in) {
         in.mode = cs::SetupHost::Mode::Setup;
         in.origin = cs::Origin::NewProfile;
         in.guard = guard;
-        return runSetup(std::move(in));
+        RunOutcome o = runSetup(std::move(in));
+        o.firstTimeSetup = o.shown;
+        return o;
     }
     if (guard != cs::RunGuard::Ok) { return none; }   // the sheet installs a driver: only as the ordinary user
     cascade::core::AppConfig cfg;

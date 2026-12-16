@@ -80,6 +80,7 @@ void publishView(SetupWindow& win, const cascade::core::setup::SetupView& v, uns
         for (const auto& c : v.countries) { cs.push_back(ss(c)); }
         win.set_countries(std::make_shared<slint::VectorModel<slint::SharedString>>(std::move(cs)));
     }
+    win.set_country_show_at(v.countryShowAt);
     win.set_country_index(v.countryIndex);
     win.set_town(ss(v.town));
     win.set_privacy_line(ss(v.privacyLine));

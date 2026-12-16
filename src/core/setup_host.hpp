@@ -146,6 +146,7 @@ struct SetupView {
     // Location
     std::vector<std::string> countries;   // names, through tr()
     int countryIndex = -1;
+    int countryShowAt = -1;         // the list opens here: the chosen country, else the one Windows is set to (shown, not chosen)
     std::string town;
     std::string privacyLine;
     // Privacy

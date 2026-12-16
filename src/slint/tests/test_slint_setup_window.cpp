@@ -116,6 +116,49 @@ void privacyIsReadable(slint::ComponentHandle<SetupWindow>& win) {
     (void)foxsdr::slinttest::render(win->window(), kW, kH);
 }
 
+// The country list opens where it is told to (0.99.122): the same page drawn at the top of the list and at a country far down it differs; the chosen mark stays none.
+void listOpensAtTheCountry(slint::ComponentHandle<SetupWindow>& win) {
+    const int was = win->get_country_show_at();
+    const auto screen = win->get_screen();
+    const auto reopen = [&](int at) {
+        win->set_country_show_at(at);
+        win->set_screen("privacy");   // the page is built anew when it is shown again
+        (void)foxsdr::slinttest::render(win->window(), 640, 560);
+        win->set_screen(screen);
+        return foxsdr::slinttest::render(win->window(), 640, 560);
+    };
+    const Frame top = reopen(-1);
+    const Frame far = reopen(100);
+    bool differs = false;
+    for (int y = 0; y < 560 - 70 && !differs; ++y) {
+        for (int x = 0; x < 640 && !differs; ++x) { differs = !far.near(x, y, top.at(x, y), 0); }
+    }
+    CHECK(differs);
+    (void)reopen(was);
+}
+
+// A tile's name takes a second line rather than losing its end ("Small antenna from the box" at the smallest window).
+void antennaNamesAreWhole(slint::ComponentHandle<SetupWindow>& win) {
+    const auto items = win->get_items();
+    CHECK(items->row_count() > 0);
+    const auto with = [&](const char* name) {
+        auto one = std::make_shared<slint::VectorModel<SetupItem>>();
+        SetupItem it = *items->row_data(0);
+        it.title = name;
+        one->push_back(it);
+        win->set_items(one);
+        return foxsdr::slinttest::render(win->window(), 640, 560);
+    };
+    const Frame a = with("Small antenna from the box");
+    const Frame b = with("Small antenna from the WWW");
+    bool seen = false;
+    for (int y = 0; y < 560 - 70 && !seen; ++y) {
+        for (int x = 0; x < 640 && !seen; ++x) { seen = !b.near(x, y, a.at(x, y), 0); }
+    }
+    CHECK(seen);
+    win->set_items(items);
+}
+
 void updatedPictures(slint::ComponentHandle<SetupWindow>& win) {
     Updated u("u01");
     const auto shot = [&](const char* name) {
@@ -143,9 +186,11 @@ void updatedPictures(slint::ComponentHandle<SetupWindow>& win) {
     CHECK(u.host->act("sound.yes"));
     u.pump();
     shot("U10-antennas");
+    antennaNamesAreWhole(win);
     next();
     shot("U11-location");
     privacyIsReadable(win);
+    listOpensAtTheCountry(win);
     next();
     shot("U12-plugins");
     CHECK(u.host->act("plug.choose"));

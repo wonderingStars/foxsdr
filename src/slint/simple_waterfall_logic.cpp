@@ -776,6 +776,18 @@ std::vector<Act> Controller::drag(double frac, double widthPx) {
 
 void Controller::dragEnd() { dragging_ = false; }
 
+std::vector<Known> Controller::amStations() const {
+    if (!onAm()) { return {}; }
+    std::vector<Known> out = knownNow(BandKind::Am);
+    constexpr std::size_t kAmKeys = 12;   // as many station keys as the page shows (simple_view_logic.hpp kMaxListed)
+    if (out.size() > kAmKeys) {           // the person's own bookmarks first, then the strongest
+        std::stable_sort(out.begin(), out.end(), [](const Known& a, const Known& b) { return a.bookmark != b.bookmark ? a.bookmark : a.snrDb > b.snrDb; });
+        out.resize(kAmKeys);
+    }
+    std::sort(out.begin(), out.end(), [](const Known& a, const Known& b) { return a.hz < b.hz; });
+    return out;
+}
+
 std::vector<Act> Controller::step(int steps) {
     if (steps == 0 || !view_.window.valid()) { return {}; }
     seek_ = BandKind::None;

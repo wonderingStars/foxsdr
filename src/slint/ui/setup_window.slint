@@ -237,6 +237,7 @@ component ItemRow inherits Rectangle {
                 font-family: Theme.font-ui;
                 font-size: 15px;
                 font-weight: 600;
+                wrap: root.mode == 2 ? word-wrap : no-wrap;   // a tick-box tile has room for a second line ("Small antenna from the box")
                 overflow: elide;
             }
             if root.item.sub != "" : Text {
@@ -300,6 +301,7 @@ export component SetupWindow inherits Window {
     in property <float> progress: -1.0;
     in property <[string]> countries;
     in property <int> country-index: -1;
+    in property <int> country-show-at: -1;
     in property <string> town;
     in property <string> privacy-line;
     in property <bool> usage-reports: true;
@@ -467,12 +469,14 @@ export component SetupWindow inherits Window {
                 // welcome, antennas and looks: cards in a grid
                 if root.screen == "welcome" || root.screen == "antennas" || root.screen == "look" : Rectangle {   // not-translated: the host's own action word
                     property <int> cols: root.screen == "look" ? 1 : 2;   // not-translated: the host's own action word
-                    height: Math.ceil(root.items.length / self.cols) * (root.screen == "look" ? 84px : 62px) + 4px;   // not-translated: the host's own action word
+                    // an antenna's name may take two lines on a small window, so its tile is taller
+                    property <length> pitch: root.screen == "look" ? 84px : root.screen == "antennas" ? 78px : 62px;   // not-translated: the host's own action word
+                    height: Math.ceil(root.items.length / self.cols) * self.pitch + 4px;
                     for it[i] in root.items : ItemRow {
                         x: mod(i, parent.cols) * (parent.width / parent.cols);
-                        y: Math.floor(i / parent.cols) * (root.screen == "look" ? 84px : 62px);   // not-translated: the host's own action word
+                        y: Math.floor(i / parent.cols) * parent.pitch;
                         width: parent.width / parent.cols - 8px;
-                        height: root.screen == "look" ? 76px : 54px;   // not-translated: the host's own action word
+                        height: parent.pitch - 8px;
                         item: it;
                         mode: root.screen == "antennas" ? 2 : root.screen == "look" ? 1 : 0;   // not-translated: the host's own action word
                         pressed => { root.act(root.screen == "antennas" ? "ant.toggle" : "look", i, it.id); }   // not-translated: the host's own action word
@@ -534,8 +538,9 @@ export component SetupWindow inherits Window {
                     spacing: 8px;
                     // ABOVE the lists (0.99.122): under them, the town matches pushed most of it below the foot on a small window
                     Text { text: root.privacy-line; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
+                    Text { text: @tr("Country"); color: Theme.muted; font-size: 12px; }
                     Rectangle {
-                        height: root.items.length > 0 ? 100px : 150px;   // shorter while town matches show, so they stay on screen
+                        height: root.items.length > 0 ? 90px : 130px;   // shorter while town matches show, so they stay on screen
                         border-radius: 8px;
                         background: Theme.field;
                         border-width: 1px;
@@ -543,6 +548,8 @@ export component SetupWindow inherits Window {
                         clip: true;
                         cl := Flickable {
                             content-height: cn.preferred-height;
+                            // opens one row above the country chosen, or the one Windows is set to (0.99.122); once, so a click never moves the list
+                            init => { self.viewport-y = -max(0px, min((root.country-show-at - 1) * 30px, root.countries.length * 30px - 90px)); }
                             cn := VerticalLayout {
                                 for c[i] in root.countries : Rectangle {
                                     height: 30px;

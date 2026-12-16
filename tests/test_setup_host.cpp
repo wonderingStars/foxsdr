@@ -35,6 +35,8 @@
 
 #include "core/config.hpp"
 #include "core/countries.hpp"
+#include "core/first_sound.hpp"
+#include "core/first_sound.hpp"
 #include "core/plugin_repo.hpp"
 #include "core/radio_setup.hpp"
 #include "core/setup_look.hpp"
@@ -306,7 +308,16 @@ void driveToLook(Rig& r) {
     int gb = -1;
     for (std::size_t i = 0; i < cs.size(); ++i) { if (std::string_view(cs[i].code) == "GB") { gb = static_cast<int>(i); } }
     CHECK(gb >= 0);
+    {   // the list opens at the country Windows is set to, and nothing is chosen by that (0.99.122)
+        int here = -1;
+        const std::string cc = cascade::core::firstsound::systemCountry();
+        for (std::size_t i = 0; i < cs.size(); ++i) { if (std::string_view(cs[i].code) == cc) { here = static_cast<int>(i); } }
+        CHECK(here >= 0);                                             // this computer has a region the list holds
+        CHECK(r.host->view().countryShowAt == here);
+        CHECK(r.host->view().countryIndex == -1);
+    }
     CHECK(r.host->act("loc.country", gb));
+    CHECK(r.host->view().countryShowAt == gb);
     CHECK(r.host->act("loc.town", 0, "Manchester"));
     CHECK(r.host->act("loc.place", 0));
     CHECK(r.host->act("next"));
@@ -331,6 +342,7 @@ void testWholeRunAndTheEnd() {
     CHECK(r.host->act("privacy", 0));
     CHECK(r.host->act("finish"));
     CHECK(r.screen() == Screen::Done);
+    CHECK(r.host->view().subtitle == "Press Open FoxSDR to start. It then plays the strongest station it finds.");   // true beside a button that is still to be pressed
     const FinishResult& f = r.host->result();
     CHECK(f.done && f.configSaved && f.faceSaved && f.classic && f.playing);
     CHECK(f.program == "cascade.exe" || f.program.find("cascade") != std::string::npos);

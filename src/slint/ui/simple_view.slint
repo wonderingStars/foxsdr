@@ -14,7 +14,7 @@ import { Key } from "keys.slint";
 import { PageTab, PageBody } from "pages.slint";
 import { ScrollThumb } from "table.slint";
 import { TipTimer } from "tooltip.slint";
-import { SimpleWaterfall } from "simple_waterfall.slint";
+import { SimpleWaterfall, SimpleWaterfallModel } from "simple_waterfall.slint";   // lit 2 = the AM band: the FM look has no key there
 
 export struct SimpleRailRow { id: string, label: string, selected: bool, running: bool, full: string }
 export struct SimpleChip { label: string, on: bool, accessible: string }
@@ -436,7 +436,7 @@ component SimpleRadioFace inherits Rectangle {
             }
         }
         if !root.held && SimpleView.stations-note != "" : Text { text: SimpleView.stations-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
-        if !root.held : HorizontalLayout {
+        if !root.held && SimpleWaterfallModel.lit != 2 : HorizontalLayout {
             alignment: start;
             Key {
                 height: 44px;
@@ -447,7 +447,8 @@ component SimpleRadioFace inherits Rectangle {
                 clicked => { SimpleView.look-again(); }
             }
         }
-        SimpleWaterfall { vertical-stretch: 1; }   // the band's picture, to tune by: all the room that is left (ui/simple_waterfall.slint)
+        if !root.held : SimpleWaterfall { vertical-stretch: 1; }   // the band's picture, to tune by: all the room that is left (ui/simple_waterfall.slint)
+        if root.held : Rectangle { vertical-stretch: 1; }
     }
 }
 

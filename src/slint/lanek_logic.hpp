@@ -167,6 +167,10 @@ public:
     // Window thread, every few ticks and after a change: starts a read unless one is running, and takes what an earlier one found. True when new lists arrived.
     bool refresh();
     const BackupListing& shown() const { return shown_; }
+    // THE CHOSEN PROFILE is kept here, beside the list it is a row of: -1 for none. It follows the name when a new list arrives.
+    int pick() const { return pick_; }
+    void choose(int row);                        // the person chose a row (-1: none)
+    void saved(const std::string& name);         // this program has just saved a profile: chosen when a read brings it
     // The folders were just changed by this program: an answer read before that is dropped (it finishes on its own, into nothing).
     void reread();
     // A profile the person has just deleted is not offered while the next read is out.
@@ -176,6 +180,8 @@ private:
     ReadFn read_;
     bool inline_;
     BackupListing shown_;
+    int pick_ = -1;
+    std::string wanted_;                         // a profile just saved, not yet seen in a read
     std::unique_ptr<foxsdr::slintasync::AsyncList<BackupListing>> list_;
 };
 

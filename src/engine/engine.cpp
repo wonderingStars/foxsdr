@@ -12,6 +12,7 @@
 #include "core/companion_programs.hpp"   // companion applications shelf
 #include "core/raw_file_id.hpp"
 #include "core/plugin_repo_helper.hpp"   // wire-c
+#include "core/preset_rate.hpp"
 
 #include "core/band_mode.hpp"
 #include "core/gain_write_log.hpp"
@@ -2575,41 +2576,15 @@ void Engine::finishDeviceOpen(DeviceOpenResult r) {
     // A non-fatal rate refusal still carries its reason.
     if (!r.error.empty()) { rx().sourceError_ = r.error; }
 
-    // Panel mirrors, then gain priming — all quick register writes, unlike
-    // the make() that just finished on the worker. One shared function with
-    // the synchronous config restore, which used to keep its own copy of this
-    // and had already drifted from it.
+    // Panel mirrors. The gains were written by the open's worker (writeOpenGains, 0.99.122): a driver's gain write has no limit on its time, and this is the
+    // engine's pass. One shared function with the synchronous config restore, which used to keep its own copy of this and had already drifted from it.
     //
     // A RECOVERY REOPEN DOES NOT PUT THE REMEMBERED AUTO GAIN BACK (the last
     // argument): it is the same radio to the user, whose own state a moment ago
     // (r.recoveryAgc) is applied below, after the gains, exactly as before.
-    adoptDeviceMirrors(*r.dev, r.kind, r.args, r.requestRateHz, !r.recovery);
-    if (r.recovery) {
-        // THE GAINS THE USER HAD, written over the defaults just primed: a
-        // reopen after a driver fault is the same radio to the user, and a
-        // receiver that came back 20 dB quieter would read as the fault
-        // having broken something. By NAME, not by index - the stage list is
-        // read back from the device above, and a driver may answer it in a
-        // different order than it did last time. The slider mirror follows
-        // only a set the driver accepted.
-        for (std::size_t i = 0; i < r.recoveryGainNames.size() && i < r.recoveryGainsDb.size();
-             ++i) {
-            for (std::size_t g = 0; g < rx().deviceGainNames_.size(); ++g) {
-                if (rx().deviceGainNames_[g] != r.recoveryGainNames[i]) { continue; }
-                if (!r.dev->lastCallDidNotAnswer() &&
-                    r.dev->setGainDb(rx().deviceGainNames_[g],
-                                     static_cast<double>(r.recoveryGainsDb[i]))) {
-                    rx().deviceGainsDb_[g] = r.recoveryGainsDb[i];
-                }
-            }
-        }
-        if (r.recoveryAgc && rx().deviceAgcSupported_ && !r.dev->lastCallDidNotAnswer() && r.dev->setAutoGain(true)) {
-            rx().deviceAgc_ = true;
-            // ...and written down for this radio again (0.99.73): it was on, and
-            // the memory should say so even if nothing wrote it earlier.
-            rememberAutoGain(*r.dev, r.args, true);
-        }
-    }
+    adoptDeviceMirrors(*r.dev, r.kind, r.args, r.requestRateHz, !r.recovery, r.gains.has_value() ? &*r.gains : nullptr);
+    // (A recovery reopen's gains and automatic gain were put back by writeOpenGains; the memory is told that automatic gain was on, 0.99.73.)
+    if (r.gains.has_value() && r.gains->recoveryAgcOn) { rememberAutoGain(*r.dev, r.args, true); }
     // The antenna is settled by adoptDeviceMirrors above, on the same rule it
     // always used: apply the saved port if this device has one by that name,
     // then report what the driver actually chose.
@@ -2812,6 +2787,14 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
             }
         }
     }
+    // The gain memories travel with the request: the worker writes the gains (writeOpenGains).
+    r.gains.reset();
+    r.gainRequest = openGainRequest(!r.recovery);
+    if (r.recovery) {
+        r.gainRequest.recoveryNames = r.recoveryGainNames;
+        r.gainRequest.recoveryGainsDb = r.recoveryGainsDb;
+        r.gainRequest.recoveryAgc = r.recoveryAgc;
+    }
     // An Airspy's own memory travels with the request (see airspyAtOpen).
     r.airspyAtOpen.reset();
     if (r.kind == "airspy" || r.kind == "hydrasdr") {
@@ -2929,6 +2912,9 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
         if (r.kind == "sdrplay" && r.preTuneRadioHz.has_value()) {
             (void) dev->setCenterFrequencyHz(*r.preTuneRadioHz);
         }
+        // THE GAINS, HERE AND NOT ON THE ENGINE'S PASS (0.99.122): nothing else holds this radio yet, and a driver that takes seconds over one write holds only this
+        // worker, under the same "slow radio" clock as the open.
+        r.gains = writeOpenGains(*dev, r.kind, r.args, r.gainRequest);
         r.dev = std::move(dev);
         return std::move(r);
         };
@@ -3100,7 +3086,7 @@ void Engine::armSavedRadioArrival(cascade::core::health::RadioReason why) {
     cascade::core::diagLogf("source: the saved radio will be opened when it is plugged in");
 }
 
-bool Engine::savedRadioListed() const {
+bool Engine::savedRadioListed(bool acceptWaiting) const {
     const cascade::gui::RememberedSource& keep = rx().restoreKeep_;
     if (keep.kind == "soapy") {
         // The restore's own rule first: a dongle this product drives itself, by the saved serial. Then the SoapySDR row: the same arguments, or the
@@ -3114,10 +3100,14 @@ bool Engine::savedRadioListed() const {
         }
         return false;
     }
+    int waiting = 0;
     for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
         if (d.driver == keep.kind && d.args == keep.nativeArgs) { return true; }
+        if (d.driver == "rx888" && d.label.rfind(cascade::source::kRx888WaitingLabel, 0) == 0) { ++waiting; }
     }
-    return false;
+    // AN RX888 JUST PLUGGED IN IS A BOOTLOADER: its row has Cypress's serial, and the saved one is the running firmware's. Exactly one waiting radio stands
+    // for a saved RX888; the driver sends the firmware and then accepts only the saved serial (source/rx888_source.cpp, resolveDevice).
+    return acceptWaiting && keep.kind == "rx888" && waiting == 1 && !cascade::source::argValue(keep.nativeArgs, "serial").empty();
 }
 
 bool Engine::savedRadioHeldOff() const {
@@ -3129,7 +3119,7 @@ void Engine::pollSavedRadioRetry() {
     pollUsbDropReopen();   // a radio that dropped during the session (each radio's pass comes through here)
     // A SAVED RADIO THAT WAS NOT PLUGGED IN, and a USB device has arrived since: opened once, when the lists show it (armSavedRadioArrival).
     if (rx().savedRadioAwaited_ && rx().savedRadioArrived_ && rx().device_ == nullptr && rx().sourceKind_ == "siggen" && !rx().deviceOpenPending_ &&
-        !soapyScanPending_ && !savedRadioHeldOff() && savedRadioListed()) {
+        !soapyScanPending_ && !savedRadioHeldOff() && savedRadioListed(/*acceptWaiting=*/true)) {
         rx().savedRadioAwaited_ = false;     // once a session
         rx().savedRadioRetryAttempts_ = 0;   // a radio that then answers "busy" is waited out from the beginning
         cascade::core::diagLogf("source: the saved radio has been plugged in - opening it");
@@ -4254,9 +4244,159 @@ std::vector<cascade::gui::SourceRowKey> Engine::sourceRowKeys() const {
     return keys;
 }
 
+OpenGains writeOpenGains(cascade::source::DeviceSource& dev, const std::string& kind, const std::string& args, const OpenGainRequest& want) {
+    OpenGains out;
+    const bool airspy = cascade::gui::asAirspy(&dev) != nullptr;
+    // AGC probe doubling as initialization: explicitly select manual gain
+    // mode (matching the unchecked box). A device that says it has no gain
+    // mode gets the documented "grey the checkbox" answer, not an error.
+    //
+    // NOT FOR AN AIRSPY: its two AGC switches belong to its gain mode, which
+    // was put back straight after open(), and switching them off here would undo
+    // a remembered Free mode with its AGCs on. The mirror reads what it is.
+    if (airspy) {
+        out.agcSupported = true;
+        out.agc = dev.autoGain();
+    } else {
+        // (A RADIO THAT HAS JUST NOT ANSWERED is not written to again here: lastCallDidNotAnswer, drivers finding 1 of the 0.99.118 review. The box still says what
+        // the driver supports.)
+        out.agcSupported = dev.autoGainSupported() && (dev.lastCallDidNotAnswer() || dev.setAutoGain(false));
+    }
+
+    // THE GAINS, AND THEIR REAL RANGES. The sliders were 0..60 dB for every
+    // stage of every radio; they are now what the driver says it will accept.
+    out.ranges = dev.gains();
+    out.gainsDb.assign(out.ranges.size(), 0.0f);
+    for (std::size_t i = 0; i < out.ranges.size(); ++i) {
+        if (kind == "soapy") {
+            // UNCHANGED FOR A SOAPY DEVICE, deliberately. FoxSDR has always
+            // pushed a mid-dial 30 dB into every stage of a Soapy radio at
+            // open, because a vendor module's boot gain is whatever the last
+            // application left behind, and the B200 on this bench has been
+            // opened that way for months. Clamped into the stage's real range
+            // now, which is the only difference: 30 dB into a MIXER that
+            // stops at 16.1 used to be silently clamped by the driver and is
+            // now clamped by something that can say what it did.
+            const double db = std::min(std::max(static_cast<double>(kSoapyGainDefaultDb), out.ranges[i].minDb), out.ranges[i].maxDb);
+            dev.setGainDb(out.ranges[i].name, db);
+        }
+        // A NATIVE DRIVER IS LEFT ALONE, and this is the difference that
+        // matters. Both native drivers put the radio into a KNOWN STATE as
+        // part of open() and say so in their headers - a middling manual gain
+        // on the RTL-SDR, LNA 16 / VGA 16 / amp off on the HackRF - chosen for
+        // that hardware. Overwriting it with a panel constant would throw away
+        // the one thing the driver knows that the panel does not.
+        out.gainsDb[i] = static_cast<float>(dev.gainDb(out.ranges[i].name));
+    }
+    const auto stageNamed = [&out](const std::string& name) {
+        std::size_t i = 0;
+        while (i < out.ranges.size() && out.ranges[i].name != name) { ++i; }
+        return i;
+    };
+
+    // THE MANUAL GAIN THE USER LEFT THIS RADIO AT (0.99.75): the 30 dB pushed into every
+    // stage of a Soapy radio just above is a boot value, and the owner runs his B200 at
+    // 76 dB - every start began 46 dB down. Whatever stage the user last set on THIS radio
+    // (the same key as the switch below: driver and serial, the whole args for a radio with
+    // no serial) is put back here: only for a stage the radio still reports, clamped into
+    // that stage's own range, and the mirror is read back so the dial and the sliders show
+    // what the radio TOOK. After the push and the first readback, because it overrides the
+    // one and is read in place of the other; BEFORE the remembered auto gain below, so a
+    // radio that comes back on auto gain has the user's numbers under it, to return to
+    // when the switch goes off.
+    //
+    // ONLY ON AN ORDINARY OPEN (restoreRemembered): a recovery reopen after a driver fault
+    // gets the gains the user had a moment ago, below. NOT AN AIRSPY: its gains are
+    // part of its gain mode, which airspyMemory_ already puts back. A refused stage is
+    // skipped without a word - it is the radio's to turn down - and one line says what went
+    // back, so a gain that came back different from the dial's last position can be traced.
+    if (want.restoreRemembered && !airspy) {
+        const auto mem = want.manualMemory.find(cascade::core::biasTeeRadioKey(dev.driverKey(), args));
+        if (mem != want.manualMemory.end()) {
+            std::string restored;
+            for (const auto& [stage, wantDb] : mem->second) {
+                const std::size_t i = stageNamed(stage);
+                if (i >= out.ranges.size()) { continue; }  // the radio no longer has it
+                double db = wantDb;
+                if (out.ranges[i].maxDb > out.ranges[i].minDb) { db = std::min(std::max(db, out.ranges[i].minDb), out.ranges[i].maxDb); }
+                if (dev.lastCallDidNotAnswer()) {   // the radio has just not answered: the rest are not tried (drivers finding 1 of the 0.99.118 review)
+                    cascade::core::diagLogf("source: manual gain not put back: the radio did not answer");
+                    break;
+                }
+                if (!dev.setGainDb(stage, db)) { continue; }
+                const double took = dev.gainDb(stage);
+                out.gainsDb[i] = static_cast<float>(took);
+                char one[96];
+                std::snprintf(one, sizeof one, "%s%s %.1f", restored.empty() ? "" : ", ", stage.c_str(), took);
+                restored += one;
+            }
+            if (!restored.empty()) { cascade::core::diagLogf("source: manual gain restored - %s", restored.c_str()); }
+        }
+    }
+
+    // THE AUTO GAIN THE USER LEFT THIS RADIO ON (0.99.73): the probe above has
+    // put every radio but an Airspy on manual gain, and the sliders have read
+    // the manual values off it - so a radio whose box was ticked when it was
+    // last used is put back on auto gain HERE, after both, and the box and the
+    // greyed sliders then say so (deviceAgc_). Per radio, under the same key as
+    // the bias tee (driver and serial; the whole args for a radio with no
+    // serial). A "false" or no entry leaves the manual gain the probe chose,
+    // which is what every open did before this. Nothing is erased on an open: the
+    // map keeps the radios that are not plugged in.
+    //
+    // NOTHING HERE IS DRIVER-SPECIFIC: every native driver, an rtl_tcp server
+    // and a Soapy device that answers autoGainSupported() gets it through the
+    // same setAutoGain call the box makes. A radio that does not support auto
+    // gain, or refuses the call, stays on manual gain with the box off - said
+    // once in the log, since a user who ticked it last time would otherwise find
+    // it unticked with no reason given.
+    //
+    // NOT AN AIRSPY: its two AGC switches are part of its gain mode, which the
+    // Airspy path put back at open (AppConfig::airspy), and the code above read
+    // them back into agc. And not a recovery reopen (restoreRemembered
+    // false): that applies the state the user had a moment ago.
+    if (want.restoreRemembered && !airspy) {
+        const auto mem = want.autoMemory.find(cascade::core::biasTeeRadioKey(dev.driverKey(), args));
+        if (mem != want.autoMemory.end() && mem->second) {
+            if (dev.lastCallDidNotAnswer()) {
+                cascade::core::diagLogf("source: auto gain remembered on, not put back: the radio did not answer");
+            } else if (out.agcSupported && dev.setAutoGain(true)) {
+                out.agc = true;
+            } else {
+                out.autoGainRefused = true;  // (logged, counted and said on the screen by adoptDeviceMirrors)
+            }
+        }
+    }
+
+    // THE GAINS THE USER HAD, after a fault (recovery reopen), written over the defaults just primed: it is the same radio to the user, and a
+    // receiver that came back 20 dB quieter would read as the fault having broken something. By NAME, not by index - the stage list is
+    // read back from the device above, and a driver may answer it in a different order than it did last time. The slider mirror follows
+    // only a set the driver accepted.
+    for (std::size_t n = 0; n < want.recoveryNames.size() && n < want.recoveryGainsDb.size(); ++n) {
+        const std::size_t g = stageNamed(want.recoveryNames[n]);
+        if (g >= out.ranges.size()) { continue; }
+        if (!dev.lastCallDidNotAnswer() && dev.setGainDb(out.ranges[g].name, static_cast<double>(want.recoveryGainsDb[n]))) {
+            out.gainsDb[g] = want.recoveryGainsDb[n];
+        }
+    }
+    if (want.recoveryAgc && out.agcSupported && !dev.lastCallDidNotAnswer() && dev.setAutoGain(true)) {
+        out.agc = true;
+        out.recoveryAgcOn = true;
+    }
+    return out;
+}
+
+OpenGainRequest Engine::openGainRequest(bool restoreRemembered) const {
+    OpenGainRequest want;
+    want.restoreRemembered = restoreRemembered;
+    want.manualMemory = manualGainMemory_;
+    want.autoMemory = autoGainMemory_;
+    return want;
+}
+
 void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::string& kind,
                                    const std::string& args, double requestRateHz,
-                                   bool restoreRemembered) {
+                                   bool restoreRemembered, const OpenGains* written) {
     adoptHackRfBoardName(dev, args);
     // ONE COPY OF THIS, shared by the worker-thread open and the synchronous
     // config restore. There were two before, and they had already drifted:
@@ -4286,112 +4426,24 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
     const double actualHz = dev.sampleRateHz();
     rx().deviceRateIndex_ = nearestIndex(rx().deviceRatesHz_, actualHz > 0.0 ? actualHz : requestRateHz);
 
-    // AGC probe doubling as initialization: explicitly select manual gain
-    // mode (matching the unchecked box). A device that says it has no gain
-    // mode gets the documented "grey the checkbox" answer, not an error.
-    //
-    // NOT FOR AN AIRSPY: its two AGC switches belong to its gain mode, which
-    // was put back just above, and switching them off here would undo a
-    // remembered Free mode with its AGCs on. The mirror reads what it is.
-    if (cascade::gui::asAirspy(&dev) != nullptr) {
-        rx().deviceAgcSupported_ = true;
-        rx().deviceAgc_ = dev.autoGain();
-    } else {
-        // (A RADIO THAT HAS JUST NOT ANSWERED is not written to again here: lastCallDidNotAnswer, drivers finding 1 of the 0.99.118 review. The box still says what
-        // the driver supports.)
-        rx().deviceAgcSupported_ = dev.autoGainSupported() && (dev.lastCallDidNotAnswer() || dev.setAutoGain(false));
-        rx().deviceAgc_ = false;
+    // THE GAINS: already written (the open's worker), or written here for a caller that opened on its own thread.
+    OpenGains here;
+    if (written == nullptr) {
+        here = writeOpenGains(dev, kind, args, openGainRequest(restoreRemembered));
+        written = &here;
     }
-
-    // THE GAINS, AND THEIR REAL RANGES. The sliders were 0..60 dB for every
-    // stage of every radio; they are now what the driver says it will accept.
-    rx().deviceGainRanges_ = dev.gains();
+    rx().deviceAgcSupported_ = written->agcSupported;
+    rx().deviceAgc_ = written->agc;
+    rx().deviceGainRanges_ = written->ranges;
     rx().deviceGainNames_.clear();
-    rx().deviceGainsDb_.clear();
+    rx().deviceGainsDb_ = written->gainsDb;
     manualGainsBeforeAgc_.clear();  // another radio's numbers are not this one's
-    for (const cascade::source::GainInfo& g : rx().deviceGainRanges_) {
-        rx().deviceGainNames_.push_back(g.name);
-        rx().deviceGainsDb_.push_back(0.0f);
-    }
-    for (std::size_t i = 0; i < rx().deviceGainNames_.size(); ++i) {
-        if (kind == "soapy") {
-            // UNCHANGED FOR A SOAPY DEVICE, deliberately. FoxSDR has always
-            // pushed a mid-dial 30 dB into every stage of a Soapy radio at
-            // open, because a vendor module's boot gain is whatever the last
-            // application left behind, and the B200 on this bench has been
-            // opened that way for months. Clamped into the stage's real range
-            // now, which is the only difference: 30 dB into a MIXER that
-            // stops at 16.1 used to be silently clamped by the driver and is
-            // now clamped by something that can say what it did.
-            const double want = std::min(std::max(static_cast<double>(kSoapyGainDefaultDb),
-                                                  rx().deviceGainRanges_[i].minDb),
-                                         rx().deviceGainRanges_[i].maxDb);
-            dev.setGainDb(rx().deviceGainNames_[i], want);
-        }
-        // A NATIVE DRIVER IS LEFT ALONE, and this is the difference that
-        // matters. Both native drivers put the radio into a KNOWN STATE as
-        // part of open() and say so in their headers - a middling manual gain
-        // on the RTL-SDR, LNA 16 / VGA 16 / amp off on the HackRF - chosen for
-        // that hardware. Overwriting it with a panel constant would throw away
-        // the one thing the driver knows that the panel does not.
-        rx().deviceGainsDb_[i] = static_cast<float>(dev.gainDb(rx().deviceGainNames_[i]));
-    }
-
-    // THE MANUAL GAIN THE USER LEFT THIS RADIO AT (0.99.75): the 30 dB pushed into every
-    // stage of a Soapy radio just above is a boot value, and the owner runs his B200 at
-    // 76 dB - every start began 46 dB down. Whatever stage the user last set on THIS radio
-    // (the same key as the switch below: driver and serial, the whole args for a radio with
-    // no serial) is put back here: only for a stage the radio still reports, clamped into
-    // that stage's own range, and the mirror is read back so the dial and the sliders show
-    // what the radio TOOK. After the push and the first readback, because it overrides the
-    // one and is read in place of the other; BEFORE the remembered auto gain below, so a
-    // radio that comes back on auto gain has the user's numbers under it, to return to
-    // when the switch goes off.
-    //
-    // ONLY ON AN ORDINARY OPEN (restoreRemembered): a recovery reopen after a driver fault
-    // gets the gains the user had a moment ago from its caller. NOT AN AIRSPY: its gains are
-    // part of its gain mode, which airspyMemory_ already puts back. A refused stage is
-    // skipped without a word - it is the radio's to turn down - and one line says what went
-    // back, so a gain that came back different from the dial's last position can be traced.
-    if (restoreRemembered && cascade::gui::asAirspy(&dev) == nullptr) {
-        restoreManualGain(dev, args);
-    }
-
-    // THE AUTO GAIN THE USER LEFT THIS RADIO ON (0.99.73): the probe above has
-    // put every radio but an Airspy on manual gain, and the sliders have read
-    // the manual values off it - so a radio whose box was ticked when it was
-    // last used is put back on auto gain HERE, after both, and the box and the
-    // greyed sliders then say so (deviceAgc_). Per radio, under the same key as
-    // the bias tee (driver and serial; the whole args for a radio with no
-    // serial). A "false" or no entry leaves the manual gain the probe chose,
-    // which is what every open did before this. Nothing is erased on an open: the
-    // map keeps the radios that are not plugged in.
-    //
-    // NOTHING HERE IS DRIVER-SPECIFIC: every native driver, an rtl_tcp server
-    // and a Soapy device that answers autoGainSupported() gets it through the
-    // same setAutoGain call the box makes. A radio that does not support auto
-    // gain, or refuses the call, stays on manual gain with the box off - said
-    // once in the log, since a user who ticked it last time would otherwise find
-    // it unticked with no reason given.
-    //
-    // NOT AN AIRSPY: its two AGC switches are part of its gain mode, which the
-    // Airspy path put back at open (AppConfig::airspy), and the code above read
-    // them back into deviceAgc_. And not a recovery reopen (restoreRemembered
-    // false): the caller applies the state the user had a moment ago.
-    if (restoreRemembered && cascade::gui::asAirspy(&dev) == nullptr) {
-        const auto mem = autoGainMemory_.find(cascade::core::biasTeeRadioKey(dev.driverKey(), args));
-        if (mem != autoGainMemory_.end() && mem->second) {
-            if (dev.lastCallDidNotAnswer()) {
-                cascade::core::diagLogf("source: auto gain remembered on, not put back: the radio did not answer");
-            } else if (rx().deviceAgcSupported_ && dev.setAutoGain(true)) {
-                rx().deviceAgc_ = true;
-            } else {
-                cascade::core::diagWarnf("source: auto gain remembered on but the radio refused it");
-                cascade::core::health::noteRecovered(cascade::core::health::Recovered::GainRefused);
-                // Lane KM1 (row 58): the person left automatic gain on and the radio opened on manual gain: say so on the screen too, and what the program did instead.
-                rx().sourceError_ = cascade::core::autogainnote::addedTo(rx().sourceError_, cascade::core::autogainnote::sentence(rx().deviceAgcSupported_));
-            }
-        }
+    for (const cascade::source::GainInfo& g : rx().deviceGainRanges_) { rx().deviceGainNames_.push_back(g.name); }
+    if (written->autoGainRefused) {
+        cascade::core::diagWarnf("source: auto gain remembered on but the radio refused it");
+        cascade::core::health::noteRecovered(cascade::core::health::Recovered::GainRefused);
+        // Lane KM1 (row 58): the person left automatic gain on and the radio opened on manual gain: say so on the screen too, and what the program did instead.
+        rx().sourceError_ = cascade::core::autogainnote::addedTo(rx().sourceError_, cascade::core::autogainnote::sentence(rx().deviceAgcSupported_));
     }
 
     // THE BIAS TEE, AFTER THE DEVICE IS UP, and only when the radio has one
@@ -6179,6 +6231,8 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
     if (ps.sampleRateHz > 0.0 && rx().device_ != nullptr &&
         rx().pipeline_.activeSource().sampleRateHz() != ps.sampleRateHz) {
         // (CF3: the rate change is a driver call on the radio's lane, bounded in the Stop phase there - radioSetRate; this runs when the radio has answered.)
+        // A decoder that NEEDS a rate is left idle or deaf below it, and a radio's nearest listed rate can be below (0.99.122).
+        const double needHz = std::max(p.iqDecoder != nullptr ? p.iqDecoder->requiredRateHz : 0.0, cascade::core::minimumWorkingRateHz(p.name));
         (void)radioSetRate(ps.sampleRateHz, /*explicitRequest=*/true, [this](bool ok, const std::string& note) {
             if (ok) {
                 // A rate the driver COERCED is said (the refusal stays advisory,
@@ -6199,7 +6253,7 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
                 // rate that moves the tune is part of it and does not drop the "Go back" line a pass later.
                 if (retuneOffer_.have) { retuneOffer_.settled = false; }
             }
-        });
+        }, needHz);
     }
 
     if (ps.bandwidthHz > 0.0) {

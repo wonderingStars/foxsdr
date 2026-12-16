@@ -1134,7 +1134,8 @@ private:
     // The scoped radio's answer: false with no radio open.
     bool radioLeavesControlThread() { return rx().device_ != nullptr && settingsMayRunOffControlThread(rx().sourceKind_); }
     // The open radio's rate, on its lane; `then` runs when it answers (before this returns when it does at once, which is what the answer says).
-    bool radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then);
+    // `needHz` (0.99.122): the rate the pressed plug-in's decoder requires, so that a radio with a fixed list is not left below it (core/preset_rate.hpp).
+    bool radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then, double needHz = 0.0);
     void showDeviceRate();
     void finishGainWrite(const std::string& stage, double asked, FoxCommandResult& out);
     // Frame-loop poll releasing a held retune once its interval has passed.
@@ -1493,8 +1494,9 @@ private:
     void dropRefusedMiricsSoapyRows();
 
     // Fills every panel mirror (rates, gains and their ranges, AGC, antenna)
-    // from an open DeviceSource, priming the hardware where the panel has to
-    // push a value to agree with it. Shared by finishDeviceOpen and
+    // from an open DeviceSource. `written` is what the open's worker did to the
+    // gains (writeOpenGains, receiver.hpp); null, for the synchronous open,
+    // writes them here. Shared by finishDeviceOpen and
     // openDeviceSync so the async and synchronous opens cannot drift apart -
     // they had two copies of this before, and they had already drifted.
     // `args` is what the device was opened with; the RTL-SDR's bias tee rule
@@ -1505,7 +1507,8 @@ private:
     // the reports, which all read the row, say it too. Nothing for any other radio.
     void adoptHackRfBoardName(const cascade::source::IqSource& dev, const std::string& args);
     void adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::string& kind,
-                            const std::string& args, double requestRateHz, bool restoreRemembered = true);
+                            const std::string& args, double requestRateHz, bool restoreRemembered = true, const OpenGains* written = nullptr);
+    [[nodiscard]] OpenGainRequest openGainRequest(bool restoreRemembered) const;  // copies of the two gain memories, for writeOpenGains
 
     // Makes the DSP chain follow activeSource().sampleRateHz() (rate-follow).
     // A pipeline refusal — fractional channel rate — keeps the old chain and
@@ -1847,7 +1850,8 @@ private:
     // A SAVED RADIO THAT WAS NOT PLUGGED IN AT START-UP. The restores call armSavedRadioArrival with the reason class of their failure; a USB arrival
     // (pumpHotplug) marks it; pollSavedRadioRetry opens it, once, when the lists show THAT radio and nothing else has the radios.
     void armSavedRadioArrival(cascade::core::health::RadioReason why);
-    bool savedRadioListed() const;    // restoreKeep_'s radio is among the usable rows of the lists as they stand
+    // acceptWaiting (the arrival only): a saved RX888 also counts as listed when exactly one RX888 row is waiting for its firmware.
+    bool savedRadioListed(bool acceptWaiting = false) const;    // restoreKeep_'s radio is among the usable rows of the lists as they stand
     bool savedRadioHeldOff() const;   // a Patch holds the radios, or the Airband monitor has the receiver: no saved radio is opened under either
     void launchSavedRadioOpen(bool arrival, bool startHeld);   // the open both of the above and the busy retry make, from restoreKeep_
     // The pending open is an rtl_tcp server's (the only open that listens for a cancel): raise its flag, wait up to ~400 ms for the worker to
@@ -2002,8 +2006,6 @@ private:
     // The radio's stage `stage`, as the radio holds it now, into manualGainMemory_ (not an Airspy's, not while the radio gains itself).
     void rememberManualGain(std::size_t stage);
     void rememberAutoGain(cascade::source::DeviceSource& dev, const std::string& args, bool on);
-    // Puts the remembered manual gain back on `dev` after an ordinary open (adoptDeviceMirrors).
-    void restoreManualGain(cascade::source::DeviceSource& dev, const std::string& args);
 
     // THE BIAS TEE. Present only when the OPEN device is one of the native
     // drivers that has one and can say so (see withBiasTee in

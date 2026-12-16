@@ -135,7 +135,6 @@ struct LaneKPublisher::Impl {
     std::string status;               // the sentence the last action left under the section's keys
     int statusTone = kDim;
     std::string importPath;
-    int profilePick = -1;
     std::string profileName;
     std::string syncFolder;
     SheetKind sheet = SheetKind::None;
@@ -326,9 +325,10 @@ struct LaneKPublisher::Impl {
         v.push_back(rNote(tr("An import, a profile switch and a reset take effect when FoxSDR closes: it closes for you, and you start it again.")));
         v.push_back(rHeading(tr("Profiles")));
         const std::vector<std::string>& names = lists().profiles;
-        if (!names.empty()) { v.push_back(rChoice("prof-pick", tr("Profile"), names, profilePick)); }
-        v.push_back(rKeyWhy("prof-use", tr("Use this profile"), profilePick >= 0 && profilePick < static_cast<int>(names.size()), tr("Choose a profile first.")));
-        v.push_back(rKeyWhy("prof-delete", tr("Delete profile"), profilePick >= 0 && profilePick < static_cast<int>(names.size()), tr("Choose a profile first.")));
+        const int picked = profilePick();
+        if (!names.empty()) { v.push_back(rChoice("prof-pick", tr("Profile"), names, picked)); }
+        v.push_back(rKeyWhy("prof-use", tr("Use this profile"), picked >= 0 && picked < static_cast<int>(names.size()), tr("Choose a profile first.")));
+        v.push_back(rKeyWhy("prof-delete", tr("Delete profile"), picked >= 0 && picked < static_cast<int>(names.size()), tr("Choose a profile first.")));
         v.push_back(rField("prof-name", tr("Name for a new profile"), profileName, tr("1 to 40 letters, digits, spaces, dots, dashes or underscores")));
         v.push_back(rKeyWhy("prof-save", tr("Save as profile..."), !profileName.empty(), tr("Type a name for the profile first.")));
         v.push_back(rField("sync-folder", tr("Shared folder for syncing profiles"), syncFolder, tr("A folder both computers can see; empty = off")));
@@ -712,7 +712,7 @@ struct LaneKPublisher::Impl {
     // 0.99.122 the profiles and reset folders after it): this asks, and takes what an earlier read found - a tick or two later than an inline list, on a window that keeps drawing.
     // A bounded run reads inline (its scripts expect the names at once).
     std::unique_ptr<BackupFolders> folders;
-    std::string pickWanted;                    // a profile just saved: picked when a read brings it
+    int profilePick() const { return folders ? folders->pick() : -1; }   // the chosen row of lists().profiles (BackupFolders keeps it)
     const BackupListing& lists() const {
         static const BackupListing kNone;
         return folders ? folders->shown() : kNone;
@@ -726,15 +726,7 @@ struct LaneKPublisher::Impl {
                 return BackupListing{SettingsKeeper::listBundlesIn(dirs.exports), k.profileNames(), k.resetStamps()};
             }, env.bounded);
         }
-        const std::vector<std::string> before = folders->shown().profiles;
-        const std::string picked = !pickWanted.empty() ? pickWanted
-                                   : profilePick >= 0 && profilePick < static_cast<int>(before.size()) ? before[static_cast<std::size_t>(profilePick)] : std::string();
-        if (!folders->refresh()) { return; }
-        profilePick = -1;   // the pick follows the name, whatever row it is on now
-        const std::vector<std::string>& now = folders->shown().profiles;
-        for (std::size_t i = 0; i < now.size(); ++i) {
-            if (now[i] == picked) { profilePick = static_cast<int>(i); pickWanted.clear(); }
-        }
+        folders->refresh();
     }
     // after this program wrote a bundle or a profile: what was read before that is not what is there now
     void rereadFolders() {
@@ -897,7 +889,7 @@ void LaneKPublisher::Impl::act(const std::string& id, const std::string& text) {
         if (!importPreview.ok) { say(formatText(tr("That file cannot be imported: %s"), importPreview.error.c_str()), kErr); return; }
         sheet = SheetKind::ImportConfirm;
     } else if (id == "prof-pick") {
-        profilePick = idx;
+        if (folders) { folders->choose(idx); }
     } else if (id == "prof-name") {
         profileName = trimmed(text);
     } else if (id == "prof-save") {
@@ -905,22 +897,25 @@ void LaneKPublisher::Impl::act(const std::string& id, const std::string& text) {
         std::string err;
         const bool ok = keeper->saveProfile(profileName, true, env.version, err);
         say(ok ? formatText(tr("Saved the profile \"%s\"."), profileName.c_str()) : formatText(tr("The profile was not saved: %s"), err.c_str()), ok ? kGood : kErr);
-        if (ok) { pickWanted = profileName; rereadFolders(); }
+        if (ok && folders) { folders->saved(profileName); }
+        if (ok) { refreshBundles(); }
     } else if (id == "prof-delete") {
         if (!keeper) { return; }
         const std::vector<std::string>& n = lists().profiles;
-        if (profilePick < 0 || profilePick >= static_cast<int>(n.size())) { return; }
+        const int row = profilePick();
+        if (row < 0 || row >= static_cast<int>(n.size())) { return; }
         std::string err;
-        const std::string name = n[static_cast<std::size_t>(profilePick)];
+        const std::string name = n[static_cast<std::size_t>(row)];
         const bool ok = keeper->deleteProfile(name, err);
         if (ok && folders) { folders->forgetProfile(name); }
         say(ok ? formatText(tr("Deleted the profile \"%s\"."), name.c_str()) : formatText(tr("The profile was not deleted: %s"), err.c_str()), ok ? kGood : kErr);
-        profilePick = -1;
+        if (folders) { folders->choose(-1); }
     } else if (id == "prof-use") {
         if (!keeper) { return; }
         const std::vector<std::string>& n = lists().profiles;
-        if (profilePick < 0 || profilePick >= static_cast<int>(n.size())) { return; }
-        switchName = n[static_cast<std::size_t>(profilePick)];
+        const int row = profilePick();
+        if (row < 0 || row >= static_cast<int>(n.size())) { return; }
+        switchName = n[static_cast<std::size_t>(row)];
         switchPlan = keeper->planSwitch(switchName);
         if (!switchPlan.error.empty()) { say(formatText(tr("That profile cannot be used: %s"), switchPlan.error.c_str()), kErr); return; }
         sheet = SheetKind::SwitchConfirm;

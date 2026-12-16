@@ -28,7 +28,7 @@ bool shouldStart(bool firstRun, bool bounded, bool optedIn, bool savedRadioKept,
 bool runsHere(const Startup& s) {
     if (s.optIn != nullptr && s.optIn[0] == '0') { return false; }
     const bool firstRun = s.newProfile || (s.bounded && !s.settingsLoaded);
-    return shouldStart(firstRun, s.bounded || s.testRun, s.optIn != nullptr && s.optIn[0] == '1', s.savedRadioKept, s.radioOpen);
+    return shouldStart(firstRun, s.bounded || s.testRun, s.optIn != nullptr && s.optIn[0] == '1', !s.setupPlays && s.savedRadioKept, !s.setupPlays && s.radioOpen);
 }
 
 Band fmBandFor(std::string_view isoCountry) {
@@ -317,7 +317,7 @@ std::vector<Action> Controller::tick(const View& v) {
         started_ = true;
         startS_ = v.nowS;
         phaseS_ = v.nowS;
-        if (again_) { picksBase_ = v.sourcePicks; }
+        picksBase_ = v.sourcePicks;   // what was chosen before this began (the setup's radio check and its pick) is not somebody taking over
     }
     const auto enter = [&](Phase p) {
         phase_ = p;
@@ -325,6 +325,7 @@ std::vector<Action> Controller::tick(const View& v) {
     };
     // A CHOICE OF A SOURCE IS THE PERSON'S HAND (0.99.119): the signal generator picked again, a file or a sound card leaves no radio open, so the flags below never
     // showed it. The one choice that is ours is our own open.
+    if (adopt_ && phase_ == Phase::Find) { picksBase_ = v.sourcePicks; }   // the engine may count the setup's pick a moment after we start
     if (v.sourcePicks > picksBase_ + (openAsked_ ? 1u : 0u)) {
         end(Result::UserTookOver, v);
         return out;
@@ -343,6 +344,12 @@ std::vector<Action> Controller::tick(const View& v) {
                 } else {
                     returnHz_ = v.tunedHz;
                     enter(Phase::StartScan);
+                }
+            } else if (adopt_) {   // the radio the setup chose: it is the one played, and nothing else is opened if it did not come up
+                if (v.deviceOpen || v.opening) {
+                    enter(Phase::Open);
+                } else if (v.nowS - startS_ >= kOpenWaitS) {
+                    end(Result::OpenFailed, v);
                 }
             } else if (v.deviceOpen || v.opening) {   // a radio we did not ask for: the person's, or the program's own
                 end(Result::UserTookOver, v);
@@ -373,6 +380,7 @@ std::vector<Action> Controller::tick(const View& v) {
         case Phase::Open:
             sawOpening_ = sawOpening_ || v.opening;
             if (v.deviceOpen && !v.opening) {
+                if (adopt_) { soapy_ = v.openIsSoapy; }
                 enter(Phase::Range);
             } else if ((sawOpening_ && !v.opening && v.nowS - phaseS_ > 0.3) || v.nowS - phaseS_ >= kOpenWaitS) {
                 end(Result::OpenFailed, v);   // the program's own sentence says why

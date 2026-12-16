@@ -29,6 +29,7 @@
 #include "source/msi2500.hpp"
 #include "source/rtlsdr_source.hpp"
 #include "usb/test_usb_switch.hpp"
+#include "source/rx888_source.hpp"
 #include "usb/usb_device.hpp"
 
 #if defined(_WIN32)
@@ -202,6 +203,15 @@ const KnownDevice* findKnownDevice(std::uint16_t vid, std::uint16_t pid) {
         if (d.vid == vid && d.pid == pid) { return &d; }
     }
     return nullptr;
+}
+
+bool busNodeWanted(std::uint16_t vid, std::uint16_t pid) {
+    if (findKnownDevice(vid, pid) != nullptr) { return true; }
+    // The RX888's two ids are Cypress FX3's own, so the table does not claim them; assess() still has to see them to say one may be an RX888.
+    for (const cascade::usb::UsbId& id : cascade::source::rx888UsbIds()) {
+        if (id.vid == vid && id.pid == pid) { return true; }
+    }
+    return false;
 }
 
 const char* kindName(Kind k) {
@@ -510,12 +520,13 @@ Findings assess(const Inventory& inv) {
             nodes.push_back(&n);
             winusb = winusb || iequals(n.service, "WinUSB");
         }
+        out.fx3Bound = out.fx3Bound || winusb;
         if (nodes.empty() || winusb) { continue; }
         Finding f;
         f.kind = Kind::WrongDriver;
         f.family = kFamilyRx888;
         f.maybe = true;
-        f.deviceName = "RX888";
+        f.deviceName = "Cypress FX3";   // the row the first-time setup and CHECK AGAIN show: it claims no more than the device's maker
         f.vid = 0x04b4;
         f.pid = pid;
         f.installed = boundOf(nodes).installed;
@@ -585,7 +596,8 @@ std::vector<std::string> recheckSentences(const Findings& before, const Findings
     const auto match = [&](const Finding& was) -> const Finding* {
         for (std::size_t i = 0; i < now.items.size(); ++i) {
             const Finding& x = now.items[i];
-            if (!taken[i] && x.vid == was.vid && x.pid == was.pid && x.family == was.family) {
+            // A guess is followed across its two ids: with the driver on, an RX888 loads its firmware and comes back as the other one.
+            if (!taken[i] && x.vid == was.vid && (x.pid == was.pid || was.maybe) && x.family == was.family) {
                 taken[i] = true;
                 return &x;
             }
@@ -599,7 +611,9 @@ std::vector<std::string> recheckSentences(const Findings& before, const Findings
             if (is != nullptr && is->kind != Kind::Usable) { out.push_back(formatText(tr("Checked again: %s now needs attention. Follow the steps shown for it."), was.deviceName.c_str())); }
             continue;
         }
-        if (is == nullptr) {
+        if (is == nullptr && was.maybe && now.fx3Bound) {
+            out.push_back(ready(was.deviceName));
+        } else if (is == nullptr) {
             out.push_back(formatText(tr("Checked again: %s is no longer on the USB ports. Plug it back in, then press CHECK AGAIN."), was.deviceName.c_str()));
         } else {
             out.push_back(is->kind == Kind::Usable ? ready(is->deviceName) : stillNot(is->deviceName));
@@ -1079,7 +1093,7 @@ Inventory collectInventory() {
                 vmwareBus.push_back({id.vid, id.pid, problemOf(info.DevInst)});
                 continue;
             }
-            if (findKnownDevice(id.vid, id.pid) == nullptr) { continue; }
+            if (!busNodeWanted(id.vid, id.pid)) { continue; }
 
             UsbNode n;
             n.vid = id.vid;

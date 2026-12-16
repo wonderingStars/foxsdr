@@ -1076,6 +1076,120 @@ void testTheHostPicksRadios() {
 }
 // NS1-NEWAPI-END
 
+// --- after a finished first-time setup (0.99.122): the setup opens the chosen radio before the window, and its last page promises the strongest station -------------
+void testAfterTheSetupTheChosenRadioIsPlayed() {
+    fsn::Startup person;
+    person.newProfile = true;
+    person.radioOpen = true;
+    CHECK(!fsn::runsHere(person));       // a radio open for any other reason: left alone, as before
+    person.setupPlays = true;
+    CHECK(fsn::runsHere(person));
+    person.savedRadioKept = true;
+    CHECK(fsn::runsHere(person));
+    person.newProfile = false;           // somebody who updates: never
+    CHECK(!fsn::runsHere(person));
+
+    // the radio is open already, and the setup has chosen sources itself before first sound started (its radio check, then the pick)
+    Radio r;
+    r.air = {{95.8e6, -48.0, 80000.0}};
+    r.open = true;
+    r.picks = 3;
+    fsn::Controller c;
+    c.playTheOpenRadio();
+    drive(c, r);
+    CHECK(c.result() == fsn::Result::Playing);
+    CHECK(!logged(r, "open "));
+    CHECK_NEAR(r.tuned, 95.8e6, 60000.0);
+
+    // the person chooses a source while it looks: their hand still wins
+    Radio hand;
+    hand.air = r.air;
+    hand.open = true;
+    hand.picks = 3;
+    fsn::Controller h;
+    h.playTheOpenRadio();
+    drive(h, hand, 40.0, [](Radio& m, double s) { if (s > 1.0 && m.picks == 3) { ++m.picks; } });
+    CHECK(h.result() == fsn::Result::UserTookOver);
+
+    // the chosen radio did not open: no OTHER radio is opened in its place
+    Radio gone;
+    fsn::Controller g;
+    g.playTheOpenRadio();
+    drive(g, gone);
+    CHECK(g.result() == fsn::Result::OpenFailed);
+    CHECK(gone.log.empty());
+
+    // still opening when first sound starts
+    Radio slow;
+    slow.air = r.air;
+    slow.opening = true;
+    slow.opensLeft = 60;
+    fsn::Controller w;
+    w.playTheOpenRadio();
+    drive(w, slow);
+    CHECK(w.result() == fsn::Result::Playing);
+    CHECK(!logged(slow, "open "));
+
+    // the engine takes up the setup's pick a moment AFTER first sound starts (a busy computer): that count is the setup's, not the person's
+    Radio late;
+    late.air = r.air;
+    fsn::Controller l;
+    l.playTheOpenRadio();
+    bool taken = false;
+    drive(l, late, 40.0, [&taken](Radio& m, double s) { if (!taken && s > 0.5) { taken = true; ++m.picks; m.opening = true; m.opensLeft = 10; } });
+    CHECK(l.result() == fsn::Result::Playing);
+    CHECK(!logged(late, "open "));
+
+    // a source chosen before first sound started is not "the person took over" for a new profile with no radio either (they looked at the radio page and pressed Skip)
+    Radio looked;
+    looked.air = r.air;
+    looked.picks = 2;
+    fsn::Controller k;
+    drive(k, looked);
+    CHECK(k.result() == fsn::Result::Playing);
+    CHECK(logged(looked, "open "));
+}
+
+void testTheHostPlaysTheSecondRadioWhenItIsTheOpenOne() {
+    FakeDesk d;
+    d.rows = {{"rtlsdr:serial=1", "rtlsdr:serial=1"}, {"rtlsdr:serial=2", "rtlsdr:serial=2"}};   // two radios; the setup opened the second
+    fsn::FirstSoundHost h(d.io(), fsn::Band{});
+    h.playTheOpenRadio();
+    FoxReceiverState st = idleState();
+    st.flags = FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_RUNNING;
+    st.sampleRateHz = 2.048e6;
+    for (int i = 0; i < 60; ++i) { h.tick(st, 1000.0 + i * 0.1); }
+    CHECK(opened(d).empty());              // nothing picked over it, least of all the first one listed
+    bool worked = false;
+    for (const FoxCommand& c : d.sent) { worked = worked || c.op == FOXAPI_OP_SET_CENTRE || c.op == FOXAPI_OP_SET_MODE; }
+    CHECK(worked);                         // and the open one is being used
+
+    // and the way the program starts it: the flag from the finished setup reaches the controller
+#ifdef _WIN32
+    _putenv_s("FOXSDR_FIRST_SOUND", "1");
+#else
+    setenv("FOXSDR_FIRST_SOUND", "1", 1);
+#endif
+    FakeDesk p;
+    p.rows = d.rows;
+    fsn::Startup start;
+    start.newProfile = true;
+    start.radioOpen = true;
+    start.setupPlays = true;
+    const auto started = fsn::startFirstSound(start, "nowhere/config.json", p.io());
+    CHECK(started != nullptr);
+    for (int i = 0; started && i < 60; ++i) { started->tick(st, 2000.0 + i * 0.1); }
+    bool used = false;
+    for (const FoxCommand& c : p.sent) { used = used || c.op == FOXAPI_OP_SET_CENTRE || c.op == FOXAPI_OP_SET_MODE; }
+    CHECK(used);
+    CHECK(opened(p).empty());
+#ifdef _WIN32
+    _putenv_s("FOXSDR_FIRST_SOUND", "");
+#else
+    unsetenv("FOXSDR_FIRST_SOUND");
+#endif
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1084,6 +1198,8 @@ int main(int argc, char** argv) {
     testTheScanPlanCoversTheBand();
     testTheScorePicksTheStrongestStationNotASpur();
     testTheWholeRunPlaysTheStrongestStation();
+    testAfterTheSetupTheChosenRadioIsPlayed();
+    testTheHostPlaysTheSecondRadioWhenItIsTheOpenOne();
     testNoStationSaysSo();
     testARefusedRateFallsBack();
     testNoRadioDoesNothing();

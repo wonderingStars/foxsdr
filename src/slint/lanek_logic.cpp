@@ -331,17 +331,34 @@ ImportPreview SettingsKeeper::previewImport(const fs::path& file) const {
 }
 
 bool BackupFolders::refresh() {
+    const std::string picked = !wanted_.empty() ? wanted_
+                               : pick_ >= 0 && pick_ < static_cast<int>(shown_.profiles.size()) ? shown_.profiles[static_cast<std::size_t>(pick_)] : std::string();
     list_->ask();
     std::vector<BackupListing> got;
     if (!list_->take(got) || got.empty()) { return false; }
     shown_ = std::move(got.front());
+    pick_ = -1;
+    for (std::size_t i = 0; i < shown_.profiles.size(); ++i) {
+        if (shown_.profiles[i] == picked) { pick_ = static_cast<int>(i); }
+    }
+    wanted_.clear();   // the first read after a save decides, found or not: a name that never comes must not take later choices away
     return true;
+}
+void BackupFolders::choose(int row) {
+    pick_ = row;
+    wanted_.clear();   // the person's choice stands over a save still being read
+}
+void BackupFolders::saved(const std::string& name) {
+    wanted_ = name;
+    reread();
 }
 void BackupFolders::reread() {
     list_ = std::make_unique<foxsdr::slintasync::AsyncList<BackupListing>>([read = read_] { return std::vector<BackupListing>{read()}; }, inline_);
 }
 void BackupFolders::forgetProfile(const std::string& name) {
     shown_.profiles.erase(std::remove(shown_.profiles.begin(), shown_.profiles.end(), name), shown_.profiles.end());
+    pick_ = -1;
+    wanted_.clear();
     reread();
 }
 

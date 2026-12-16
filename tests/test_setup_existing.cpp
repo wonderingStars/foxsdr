@@ -338,6 +338,7 @@ void testEveryStepStartsFromWhatTheyHave() {
     CHECK(e.viewChoices.empty());
     CHECK(!e.host->radioToRestore());
     CHECK(e.screen() == Screen::Done);
+    CHECK(e.host->view().subtitle == "Press Open FoxSDR to start.");
     for (const ViewItem& it : e.view().items) {
         if (it.title == "Radio") { CHECK(it.sub == "RTL-SDR"); }
         if (it.title == "Plugins") { CHECK(it.sub == "2 installed"); }

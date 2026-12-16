@@ -458,6 +458,7 @@ int main() {
         G.set_sound_stop_label(ss("Stop ACARS and resume sound"));
         Frame muted = show(1024.f, 700.f);
         muted.savePng(shotDir() + "simple-radio-muted-1024x700.png");
+        CHECKV(!box("FM radio"), "the band picture still offers tuning while a plugin has the sound");
         const auto stop = box("Stop ACARS and resume sound");
         CHECKV(stop.has_value(), "the muted radio face has no key to bring the sound back");
         if (stop) { clickOn(*stop); CHECKV(stopped == 1, "sound-stop %d", stopped); CHECKV(stop->x1 <= 1024.f && stop->h() >= 40.f, "the stop key is %.0f..%.0f, %.0f high", stop->x0, stop->x1, stop->h()); }
@@ -468,6 +469,11 @@ int main() {
         (void)show(1024.f, 700.f);
         const auto look = box("Look for stations again");
         CHECKV(look && look->y1 <= 700.f, "the last key of the radio face runs off the window");
+        ui->global<SimpleWaterfallModel>().set_lit(2);   // the AM band: the look is an FM look, so its key is not there
+        (void)show(1024.f, 700.f);
+        CHECKV(!box("Look for stations again").has_value(), "the FM look is offered on AM");
+        ui->global<SimpleWaterfallModel>().set_lit(0);
+        (void)show(1024.f, 700.f);
         const auto field = find("Type a frequency");
         CHECKV(field.size() == 1, "no box to type a frequency (%zu)", field.size());
         if (field.size() == 1) {

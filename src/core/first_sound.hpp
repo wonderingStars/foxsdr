@@ -53,6 +53,7 @@ struct Startup {
     const char* optIn = nullptr;   // FOXSDR_FIRST_SOUND as the environment has it: "1" asks for it in a bounded or test run, "0" switches it off
     bool savedRadioKept = false;
     bool radioOpen = false;
+    bool setupPlays = false;       // the first-time setup was finished with a working radio: its last page says FoxSDR "plays the strongest station it finds"
 };
 bool runsHere(const Startup& s);
 
@@ -110,6 +111,7 @@ struct View {
     double tunedHz = 0.0;            // where the person is listening (a look asked for again goes back there)
     std::vector<double> rates;       // what the open radio offers
     std::uint64_t sourcePicks = 0;   // sources chosen since the engine started (fact.source.picks); our own open is one of them once sent
+    bool openIsSoapy = false;        // the open radio is a SoapySDR one (fact.radio.1.source)
     // the newest spectrum frame (null bins: none newer than the last one seen)
     std::uint64_t frameSeq = 0;
     double frameCentreHz = 0.0;
@@ -139,6 +141,8 @@ public:
     // and changes nothing else, and goes back to the station the person was on when it is done. Call before the first tick. With no radio open nothing is searched for or opened: refusal() says why.
     void lookAgain() { again_ = true; }
     std::vector<Action> tick(const View& v);
+    // Play on the radio that is already open or opening (the one the setup chose); no other radio is ever opened in this mode.
+    void playTheOpenRadio() { adopt_ = true; }
     bool finished() const { return result_ != Result::Pending; }
     Result result() const { return result_; }
     const Station& station() const { return best_; }
@@ -203,6 +207,7 @@ private:
     double phaseS_ = 0.0;
     bool askedScan_ = false;
     bool openAsked_ = false;
+    bool adopt_ = false;             // play the radio that is already open (the setup chose it)
     bool sawOpening_ = false;
     std::vector<double> rates_;
     std::size_t rateIndex_ = 0;
