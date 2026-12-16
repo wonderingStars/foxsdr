@@ -15,6 +15,11 @@
 #include <vector>
 
 #include "setup_win_publish.hpp"
+#include "core/i18n.hpp"
+#ifndef SLINT_FEATURE_EXPERIMENTAL
+#define SLINT_FEATURE_EXPERIMENTAL 1
+#endif
+#include <slint-testing.h>
 #include "render_harness.hpp"
 #include "core/countries.hpp"
 #include "setup_host_world.hpp"
@@ -377,6 +382,37 @@ void footLine() {
     if (stray != 0) { std::printf("      %d rows below the foot's top are not the foot's ground (the last at y=%d of %d)\n", stray, at, kH); }
 }
 
+// 0.99.122: "COUNTRY" AND "FIND" in the chosen language, on the page and to a screen reader. The first start's setup opens before the window's own translations are chosen, so the words
+// come from the host like every other text on these pages: an @tr in this window would stay English there.
+void locationWords() {
+    const struct { const char* lang; const char* country; const char* find; } want[] = {{"en", "Country", "Find"}, {"de", "Land", "Suchen"}, {"fr", "Pays", "Rechercher"},
+        {"ru", "\xD0\xA1\xD1\x82\xD1\x80\xD0\xB0\xD0\xBD\xD0\xB0", "\xD0\x9D\xD0\xB0\xD0\xB9\xD1\x82\xD0\xB8"}};
+    for (const auto& w : want) {
+        cascade::i18n::setLanguage(w.lang);
+        auto win = SetupWindow::create();
+        Rig r("words");
+        unsigned gen = ~0u;
+        foxsdr::setupwin::publishView(*win, r.host->view(), gen, true);
+        win->set_screen("location");
+        (void)foxsdr::slinttest::render(win->window(), kW, kH);
+        const auto shown = [&](const char* label) {
+            int n = 0;
+            for (const auto& e : slint::testing::ElementHandle::find_by_accessible_label(win, label)) { (void)e; ++n; }
+            return n;
+        };
+        CHECK(shown(w.country) >= 1);
+        CHECK(shown(w.find) >= 1);
+        if (shown(w.country) < 1 || shown(w.find) < 1) { std::printf("      %s: \"%s\" %d, \"%s\" %d\n", w.lang, w.country, shown(w.country), w.find, shown(w.find)); }
+    }
+    cascade::i18n::setLanguage("en");
+    // the hint in the empty field is the same word, and no word is left for the window to translate itself
+    std::ifstream in(std::string(CASCADE_SOURCE_ROOT) + "/src/slint/ui/setup_window.slint", std::ios::binary);
+    const std::string ui((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(ui.size() > 1000);
+    CHECK(ui.find("@tr(") == std::string::npos);
+    CHECK(ui.find("height: parent.height; text: root.find-label;") != std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -389,6 +425,7 @@ int main() {
     pictures();
     pressesReach();
     footLine();
+    locationWords();
     std::error_code ec;
     fs::remove_all(baseDir(), ec);
     std::printf("pictures in %s\n", g_out.string().c_str());

@@ -83,6 +83,8 @@ void publishView(SetupWindow& win, const cascade::core::setup::SetupView& v, uns
     win.set_country_show_at(v.countryShowAt);
     win.set_country_index(v.countryIndex);
     win.set_town(ss(v.town));
+    win.set_country_label(ss(cascade::i18n::tr("Country")));
+    win.set_find_label(ss(cascade::i18n::tr("Find")));
     win.set_privacy_line(ss(v.privacyLine));
     win.set_usage_reports(v.usageReports);
     win.set_plugin_count(v.pluginCount);
