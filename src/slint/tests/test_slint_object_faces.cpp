@@ -223,6 +223,15 @@ int main() {
     const char* picDir = std::getenv("FOXSDR_OB1_PICTURES");
     const char* kFace[6] = {"pager", "teleprinter", "counter", "radio", "morse", "strip"};
 
+    // THE EXPERT METER'S DRUM (0.99.122): the state the host builds - fillFigures, the call KitPublisher::fillInstrument makes - carries the register to its last figure.
+    {
+        InstrumentState s{};
+        const double v[8] = {16777217.0, 4.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};   // a count a 32-bit float does not have
+        fillFigures(s, v, [](const std::string& x) { return slint::SharedString(x); });
+        CHECK(std::string(s.meter_text) == "16777217");
+        CHECK(s.meter_cells == 8 && !s.meter_over);
+    }
+
     for (int skin = 0; skin < 6; ++skin) {
         for (const int width : {320, 472, 900}) {
             Options o;
