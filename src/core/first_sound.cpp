@@ -213,6 +213,19 @@ const char* resultName(Result r) {
     return "unknown";
 }
 
+const char* Controller::logText() const {
+    if (!again_ || looks_ == 0) { return resultName(result_); }
+    if (result_ == Result::UserTookOver) { return resultName(result_); }
+    if (wentBack_) {
+        if (result_ == Result::Playing) { return "looked again, back to where the person was"; }
+        if (result_ == Result::Undecided) { return "looked again, the band was not fully looked at, back to where the person was"; }
+        if (result_ == Result::WeakSignal) { return "looked again, only weak signals found, back to where the person was"; }
+        return "looked again, no station found, back to where the person was";
+    }
+    if (result_ == Result::Playing) { return "looked again, nothing to go back to, playing the strongest station"; }
+    return resultName(result_);
+}
+
 std::string Controller::line() const {
     if (again_) { return {}; }   // asked for by a key: the list of stations is the answer, and the person is back where they were
     if (result_ == Result::Playing) { return cascade::i18n::tr(kPlayingEnglish); }
@@ -303,8 +316,13 @@ void Controller::finishLook(std::vector<Action>& out, const View& v) {
         hz = std::floor((band_.loHz + band_.hiHz) / 2.0 / kGridHz) * kGridHz;
         if (unjudged && framesJudged_ > 0) { r = Result::Undecided; }
     }
-    // a look asked for again leaves the person where they were listening, when that was in the band
-    if (again_ && returnHz_ >= band_.loHz - kGridHz / 2.0 && returnHz_ <= band_.hiHz + kGridHz / 2.0) { hz = returnHz_; }
+    // a look asked for again leaves the person where they were listening, when that was in the band - but not on an empty place when stations were found (0.99.122)
+    wentBack_ = again_ && returnHz_ >= band_.loHz - kGridHz / 2.0 && returnHz_ <= band_.hiHz + kGridHz / 2.0;
+    if (wentBack_ && best_.found) {
+        const cascade::core::signal::Place there = look_.at(returnHz_);
+        wentBack_ = !there.judged || there.heard;   // not looked at: nothing is known about it, so back
+    }
+    if (wentBack_) { hz = returnHz_; }
     tunedHz_ = hz;
     out.push_back({Op::Tune, hz, {}});
     end(r, v);

@@ -35,6 +35,12 @@ struct Finding {
     std::size_t steps = 0;         // frames judged
 };
 
+// WHAT WAS HEARD AT ONE FREQUENCY (SignalLook::at).
+struct Place {
+    bool judged = false;   // a frame of the look covered it
+    bool heard = false;    // and something stands above the floor there
+};
+
 class SignalLook {
 public:
     static constexpr std::size_t kMinStepsForBackground = 6;
@@ -50,10 +56,15 @@ public:
     void addStep(const float* binsDb, std::size_t n, double centreHz, double spanHz);
     // The answer for every step added so far. Cheap enough to ask after each step.
     Finding finding() const;
+    // Is there anything AT this frequency? The softer rule, for "may the radio go back to where somebody was listening": one window wide, within kPlaceSlackHz of it,
+    // and kSignalMinDb even with no background known (a wrong yes leaves a person where they were; a wrong no takes a weak station from them).
+    Place at(double hz) const;
+    static constexpr double kPlaceSlackHz = 10000.0;
     std::size_t steps() const { return entries_.size(); }
     void clear();
 
 private:
+    std::vector<float> background() const;   // the radio's own background per offset; zeros with too few steps
     struct Entry {
         double centreHz = 0.0;
         std::vector<float> rel;   // dB over this frame's own floor

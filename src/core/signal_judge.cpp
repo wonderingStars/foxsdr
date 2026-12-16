@@ -41,17 +41,12 @@ void SignalLook::addStep(const float* binsDb, std::size_t n, double centreHz, do
     entries_.push_back(std::move(e));
 }
 
-Finding SignalLook::finding() const {
-    Finding out;
-    out.steps = entries_.size();
-    if (entries_.empty()) { return out; }
+std::vector<float> SignalLook::background() const {
     const std::size_t n = n_;
-    const double binHz = spanHz_ / static_cast<double>(n);
-    out.backgroundKnown = entries_.size() >= kMinStepsForBackground;
     // THE RADIO'S OWN BACKGROUND: per offset from the centre, the 25th percentile over the centres. A station is at one frequency, so it is in the low quarter of
     // an offset's values only if it sits there in at most a quarter of the centres.
     std::vector<float> background(n, 0.0f);
-    if (out.backgroundKnown) {
+    if (entries_.size() >= kMinStepsForBackground) {
         std::vector<float> column(entries_.size());
         const std::size_t q = entries_.size() / 4;
         for (std::size_t i = 0; i < n; ++i) {
@@ -60,6 +55,47 @@ Finding SignalLook::finding() const {
             background[i] = column[q];
         }
     }
+    return background;
+}
+
+Place SignalLook::at(double hz) const {
+    Place out;
+    if (entries_.empty()) { return out; }
+    const double binHz = spanHz_ / static_cast<double>(n_);
+    const std::vector<float> background = this->background();
+    const std::size_t window = std::max<std::size_t>(3, static_cast<std::size_t>(std::lround(kWindowHz / binHz)));
+    const double reach = kPlaceSlackHz + kWindowHz / 2.0;
+    for (const Entry& e : entries_) {
+        if (std::fabs(hz - e.centreHz) + reach > kUsableHalf * spanHz_) { continue; }
+        out.judged = true;
+        const double firstHz = e.centreHz - spanHz_ / 2.0 + binHz / 2.0;
+        const std::size_t from = static_cast<std::size_t>(std::max(0.0, std::ceil((hz - reach - firstHz) / binHz)));
+        const std::size_t to = static_cast<std::size_t>(std::max(0.0, std::floor((hz + reach - firstHz) / binHz)));
+        for (std::size_t i = from; i + window <= to + 1 && i + window <= n_; ++i) {
+            std::size_t usable = 0, above = 0;
+            double power = 0.0;
+            for (std::size_t k = i; k < i + window; ++k) {
+                if (std::fabs(firstHz + static_cast<double>(k) * binHz - e.centreHz) <= kDcHalfHz) { continue; }   // the radio's own centre spike
+                const float r = e.rel[k] - background[k];
+                ++usable;
+                if (r > kBinAboveDb) { ++above; }
+                power += std::pow(10.0, static_cast<double>(r) / 10.0);
+            }
+            if (3 * usable < window || static_cast<double>(above) < kWindowFraction * static_cast<double>(usable)) { continue; }
+            if (10.0 * std::log10(power / static_cast<double>(usable)) >= kSignalMinDb) { out.heard = true; }
+        }
+    }
+    return out;
+}
+
+Finding SignalLook::finding() const {
+    Finding out;
+    out.steps = entries_.size();
+    if (entries_.empty()) { return out; }
+    const std::size_t n = n_;
+    const double binHz = spanHz_ / static_cast<double>(n);
+    out.backgroundKnown = entries_.size() >= kMinStepsForBackground;
+    const std::vector<float> background = this->background();
     const std::size_t window = std::max<std::size_t>(3, static_cast<std::size_t>(std::lround(kWindowHz / binHz)));
     if (window >= n) { return out; }
     const double need = out.backgroundKnown ? kSignalMinDb : kLoneStepMinDb;
