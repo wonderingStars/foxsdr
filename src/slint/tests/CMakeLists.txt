@@ -363,7 +363,7 @@ foreach(src ${_foxsdr_slint_test_sources})
         target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../simple_waterfall_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../host_logic.cpp"
             "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp" "${FOXSDR_REPO_ROOT}/src/core/signal_judge.cpp")
         target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${FOXSDR_REPO_ROOT}/src" "${FOXSDR_REPO_ROOT}/third_party/foxsdr_api")
-        target_link_libraries(${name} PRIVATE slint_i18n)
+        target_link_libraries(${name} PRIVATE slint_i18n cascade_engine)   # the engine library, for the diag_log that ../safe_text.hpp writes to (as test_slint_longlist does)
     elseif(family STREQUAL "scene3d_well")
         # The 3D well in a window (docs 6.64): the specimen sheet is the Slint half, the renderer and its adapter (scene3d_slint.hpp) the C++ half.
         foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/specimens/scene3d_well_specimen.slint")

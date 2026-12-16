@@ -26,6 +26,7 @@
 
 #include "foxsdr_api.h"
 #include "host_logic.hpp"
+#include "safe_text.hpp"
 #include "simple_waterfall_logic.hpp"
 
 namespace foxsdr::swf {
@@ -251,8 +252,8 @@ private:
         model_.set_vfo_half(static_cast<float>(v.vfoHalf));
         model_.set_vfo_shown(v.vfoShown);
         model_.set_lit(v.lit);
-        model_.set_value(slint::SharedString(v.value));
-        model_.set_note(slint::SharedString(v.note));
+        model_.set_value(foxsdr::slintsafe::shared(v.value));
+        model_.set_note(foxsdr::slintsafe::shared(v.note));
         model_.set_stopped(v.stopped);
         model_.set_am_ok(v.amOk);
         std::string sig = "m";
@@ -267,7 +268,7 @@ private:
             for (const Mark& m : v.marks) {
                 MarkRow r{};
                 r.pos = static_cast<float>(m.pos);
-                r.label = slint::SharedString(m.label);
+                r.label = foxsdr::slintsafe::shared(m.label);
                 r.row = m.row;
                 rows.push_back(std::move(r));
             }
@@ -284,7 +285,7 @@ private:
             for (const Tick& t : v.ticks) {
                 TickRow r{};
                 r.pos = static_cast<float>(t.pos);
-                r.label = slint::SharedString(t.label);
+                r.label = foxsdr::slintsafe::shared(t.label);
                 r.major = t.major;
                 rows.push_back(std::move(r));
             }
