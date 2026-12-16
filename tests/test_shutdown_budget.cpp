@@ -457,6 +457,9 @@ const KnownWait kKnownWaits[] = {
     {"src/core/plugin_runner.hpp", "kIqStopStarvedExtra", 1,
      "the same wait, lengthened by at most this much and only while the PC keeps threads of the decoders' priority from running at all (beats::starvedMs): a thread "
      "that was not scheduled is not stuck. Never spent by a thread that is running, so it adds to the 3000 ms above only on a PC whose every core is busy"},
+    {"src/core/iq_decode_worker.cpp", "kStopDrain", 0,
+     "spent on a decoder's own thread, decoding what its audio decoders still had queued; the teardown waits for that thread inside kIqStopWait (above), "
+     "which is counted there and ends at its own deadline however long this takes, so it adds nothing to the shutdown's bound"},
     {"src/core/gps_reader.hpp", "kOpenAbandonWait", 1,
      "GpsReader::stop() at the top of the teardown - the wait for a worker parked inside the "
      "port driver's open, after which the worker is abandoned rather than joined"},
