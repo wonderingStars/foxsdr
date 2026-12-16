@@ -4,12 +4,14 @@
 // for a new person and an existing one, with a radio, without one and with a failed radio check, and holds at EVERY page:
 //   - an enabled key that leads on (unless the page is working by itself), and no key that installs nothing;
 //   - Back leads to the page before it (the first step has no Back).
-// Then the plugins pages themselves: nothing / something ticked, Back and forward, the list's headings, nothing to install and an unreadable data file.
+// Then the plugins pages themselves: nothing / something ticked, Back and forward, the list's headings, nothing to install, an unreadable data file
+// and the street maps, which come whatever is chosen.
 //
 // NOTHING REAL: the stand-ins of setup_host_world.hpp. No radio, no window, no network.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "setup_host_world.hpp"
+#include "core/street_maps.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -46,12 +48,13 @@ struct Walk {
     bool existing;
     Has radio;
     std::string name;
+    fs::path dir;   // the settings folder
 
     Walk(const std::string& tag, bool existingPerson, Has has, std::vector<PluginCatalogEntry> cat = catalogue(), bool catalogueAvailable = true,
          RunGuard guard = RunGuard::Ok, SetupHost::Mode mode = SetupHost::Mode::Setup, int radios = 1, const SetupData* bands = &data())
         : existing(existingPerson), radio(has) {
         name = tag + " (" + (existing ? "existing, " : "new, ") + word(has) + ")";
-        const fs::path dir = freshDir((tag + std::to_string(existing) + std::to_string(static_cast<int>(has))).c_str());
+        dir = freshDir((tag + std::to_string(existing) + std::to_string(static_cast<int>(has))).c_str());
         fs::create_directories(dir);
         if (has != Has::NoRadio) {
             addRtl(w.inv, "USB\\A", true);
@@ -241,6 +244,9 @@ void walkThePluginsPages(bool existing, Has has) {
     k.page();
     k.mainKeyWithNothingTicked();
     k.back({Screen::PluginsAsk});
+    CHECK(k.find(k.view(), "plug.choose") != nullptr);
+    CHECK(k.find(k.view(), "plug.all") != nullptr);
+    CHECK(k.find(k.view(), existing ? "next" : "plug.none") != nullptr);
     k.back({Screen::Location});
     CHECK(k.act("next"));
     CHECK(k.screen() == Screen::PluginsAsk);          // going forward again: the plugins page, not the list
@@ -362,6 +368,46 @@ void nothingToInstall() {
     }
 }
 
+// THE OWNER'S RULE (15 Dec 2026): the street maps are installed whatever is chosen, "No plugins" included. They are never a row, never counted; FINISHING asks for them.
+void theMapsComeWhateverIsChosen() {
+    std::printf("  the street maps come whatever is chosen\n");
+    const std::string maps = cascade::core::kStreetMapsId;
+    const char* const chosen[] = {"nopage", "nolist", "one", "all"};   // "No plugins" on the page, "No plugins" on the list, one ticked, "Install all"
+    for (const bool existing : {false, true}) {
+        for (const Has has : {Has::Radio, Has::NoRadio, Has::FailedCheck}) {
+            for (int c = 0; c < 4; ++c) {
+                Walk k(std::string("maps-") + chosen[c], existing, has);
+                k.toPlugins();
+                const auto saysMaps = [&] {
+                    const SetupView v = k.view();
+                    CHECK(v.includedLine == "Street maps: included");
+                    for (const ViewItem& it : v.items) { CHECK(it.id != maps); }
+                    for (const std::string& id : k.host->flow().fit().installAllIds()) { CHECK(id != maps); }
+                };
+                saysMaps();
+                if (c == 1 || c == 2) {
+                    CHECK(k.act("plug.choose"));
+                    saysMaps();
+                    k.untickAll();
+                }
+                if (c == 2) { CHECK(!k.tickOne().empty()); }
+                CHECK(k.act(c == 2 ? "plug.install" : c == 3 ? "plug.all" : existing ? "next" : "plug.none"));
+                if (c >= 2) {
+                    k.waitInstalled();
+                    CHECK(k.act("next"));
+                }
+                CHECK(k.screen() == Screen::Look);
+                CHECK(!cascade::core::streetMapsWanted(k.dir));   // nothing before it is finished
+                CHECK(k.act("next"));
+                CHECK(k.screen() == Screen::Privacy);
+                CHECK(k.act("finish"));
+                if (!cascade::core::streetMapsWanted(k.dir)) { std::printf("    %s: finished without asking for the maps\n", k.name.c_str()); }
+                CHECK(cascade::core::streetMapsWanted(k.dir));
+            }
+        }
+    }
+}
+
 // THE OTHER PAGES: no store, two radios, the stop screen, the sheet and the place window.
 void theOtherPages() {
     std::printf("  no store, two radios, the stop screen, the sheet, the place\n");
@@ -414,6 +460,7 @@ int main() {
     theDataCannotBeRead();
     theBuildStagesTheData();
     nothingToInstall();
+    theMapsComeWhateverIsChosen();
     theOtherPages();
     std::error_code ec;
     fs::remove_all(baseDir(), ec);
