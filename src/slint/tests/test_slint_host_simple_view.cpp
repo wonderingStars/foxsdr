@@ -580,7 +580,35 @@ void chosenRadioTrouble() {
         out = it->second;
         return true;
     };
-    CHECK(radioTroubleLine(2, read) == cascade::core::dropwarn::sentence(cascade::core::dropwarn::Advice::Busy, false));
+    // Simple says it in its own words: no sample rate (there is no such control), no word for the device (some languages say "SDR" for it), and main's sentence for every unexplained loss
+    namespace dw = cascade::core::dropwarn;
+    const std::string usb = "FoxSDR is losing part of the signal. Try another USB port, or close other programs.";
+    for (const char* v : {"3 busy radio", "3 other radio", "3 link radio"}) {
+        facts["fact.radio.2.dropNote"] = v;
+        CHECKV(radioTroubleLine(2, read) == usb, "%s: '%s'", v, radioTroubleLine(2, read).c_str());
+    }
+    facts["fact.radio.2.dropNote"] = "4 saver radio";
+    CHECK(radioTroubleLine(2, read) == "FoxSDR is losing part of the signal. " + dw::adviceLine(dw::Advice::BatterySaver, false));
+    facts["fact.radio.2.dropNote"] = "4 clock radio";
+    CHECK(radioTroubleLine(2, read) == "FoxSDR is losing part of the signal. " + dw::adviceLine(dw::Advice::SlowClock, false));
+    facts["fact.radio.2.dropNote"] = "5 busy signal";   // the built-in test signal has no USB port: Standard's own words for it, never the sample rate
+    CHECK(radioTroubleLine(2, read) == dw::sentence(dw::Advice::Other, true));
+    for (const auto& lang : cascade::i18n::languages()) {
+        cascade::i18n::setLanguage(lang.code);
+        for (const char* v : {"3 link radio", "4 saver radio", "4 clock radio"}) {
+            facts["fact.radio.2.dropNote"] = v;
+            std::string line = radioTroubleLine(2, read);
+            const std::size_t name = line.find("FoxSDR");
+            if (name != std::string::npos) { line.erase(name, 6); }
+            CHECKV(!line.empty() && line.find("SDR") == std::string::npos, "%s %s: '%s'", std::string(lang.code).c_str(), v, line.c_str());
+        }
+        facts["fact.radio.2.dropNote"] = "3 link radio";
+        if (std::string(lang.code) != "en") { CHECKV(radioTroubleLine(2, read).find("Try another") == std::string::npos && radioTroubleLine(2, read).find("is losing part") == std::string::npos, "%s: untranslated", std::string(lang.code).c_str()); }
+    }
+    cascade::i18n::setLanguage("en");
+    facts["fact.radio.2.dropNote"] = "0 link radio";
+    CHECK(radioTroubleLine(2, read).empty());
+    facts["fact.radio.2.dropNote"] = "3 busy radio";
     CHECK(radioTroubleLine(1, read).empty());          // the other radio's warning is not this one's
     facts["fact.radio.2.dropNote"] = "0 busy radio";   // no episode
     CHECK(radioTroubleLine(2, read).empty());
@@ -647,6 +675,37 @@ void pagePerPlugin() {
         const Section got = faceSectionOf(r);
         CHECKV(got == w.page, "%s (%s): page %s, want %s", w.id, w.category, foxsdr::slintkit::sectionWord(got), foxsdr::slintkit::sectionWord(w.page));
     }
+}
+
+// the Decoder output's filter comes back as it was found: page open and unfiltered, page open with the person's own filter, page closed (nothing to restore but nothing)
+void filterGivenBack() {
+    for (const std::string found : {std::string(), std::string("AIS decoder"), std::string()}) {
+        foxsdr::slintkit::FilterLoan loan;
+        std::string filter = found;
+        filter = loan.take(filter, "ACARS");
+        CHECK(filter == "ACARS");
+        filter = loan.take(filter, "ACARS");            // asked again every tick: what was found is not forgotten
+        filter = loan.giveBack(filter);
+        CHECKV(filter == found, "given back '%s', found '%s'", filter.c_str(), found.c_str());
+        CHECK(loan.giveBack("the person's next choice") == "the person's next choice");   // nothing held: nothing touched
+        filter = loan.take("AIS", "ACARS");
+        CHECK(loan.giveBack(filter) == "AIS");          // ...and a second loan is its own
+    }
+}
+
+// the station search's refusal asks for nothing Simple cannot do, in every language; the other sentences pass as they are
+void lookRefusal() {
+    for (const auto& lang : cascade::i18n::languages()) {
+        cascade::i18n::setLanguage(lang.code);
+        const std::string standard = cascade::i18n::tr("The chosen source cannot look for stations. Choose a radio that receives FM, then look again.");
+        const std::string said = simpleLookNote(standard);
+        CHECKV(said != standard && !said.empty() && said.find(cascade::i18n::tr("Show all controls")) != std::string::npos, "%s: '%s'", std::string(lang.code).c_str(), said.c_str());
+        if (std::string(lang.code) != "en") { CHECKV(said.find("No radio that") == std::string::npos, "%s: untranslated", std::string(lang.code).c_str()); }
+        const std::string other = cascade::i18n::tr("This radio does not receive the FM band, so it cannot look for FM stations.");
+        CHECK(simpleLookNote(other) == other);
+        CHECK(simpleLookNote("").empty());
+    }
+    cascade::i18n::setLanguage("en");
 }
 
 void switching() {
@@ -938,6 +997,8 @@ int main() {
     everydayWords();
     toolsUnderMore();
     pagePerPlugin();
+    lookRefusal();
+    filterGivenBack();
     lookingAround();
     meter();
     meterOnNarrowCaptures();

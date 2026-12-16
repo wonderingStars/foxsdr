@@ -315,7 +315,7 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     };
     if (lookAsked_ && !looking) {   // what the look the person asked for came to
         lookAsked_ = false;
-        lookNote_ = hooks_.lookNote ? hooks_.lookNote() : std::string();
+        lookNote_ = hooks_.lookNote ? simpleLookNote(hooks_.lookNote()) : std::string();
         if (lookNote_.empty() && !listed.empty()) { lookNote_ = cascade::core::formatText(cascade::i18n::tr("Stations found: %d"), static_cast<int>(listed.size())); }
     }
     std::string sig = lookNote_ + "|" + std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;

@@ -61,6 +61,11 @@ static bool positionsFirst(const PluginRow& r) {
     return (r.caps & CASCADE_CAP_TRACK_SOURCE) != 0u && (r.caps & kElsewise) == 0u && r.category != "meters-paging" && r.category != "broadcast";
 }
 
+std::string simpleLookNote(const std::string& standard) {
+    if (standard != cascade::i18n::tr("The chosen source cannot look for stations. Choose a radio that receives FM, then look again.")) { return standard; }
+    return cascade::core::formatText(cascade::i18n::tr("No radio that receives FM is ready. Connect one, or press \"%s\" and choose it there."), cascade::i18n::tr("Show all controls"));
+}
+
 Section faceSectionOf(const PluginRow& r) {
     const std::vector<Section> have = slintkit::sectionsOf(r, false);
     const auto has = [&](Section s) { return std::find(have.begin(), have.end(), s) != have.end(); };
