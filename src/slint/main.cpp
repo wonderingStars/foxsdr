@@ -496,6 +496,7 @@ int main(int argc, char** argv) {
         if (half.mapListColumns != text) { half.mapListColumns = text; (void)duties.saveInterfaceHalf(half); }
     });
     if (const char* pick = std::getenv("FOXSDR_FILE_PICK"); pick != nullptr && bounded.bounded()) { publisher.setFilePickSeam(pick); }
+    publisher.setInlineFolderReads(bounded.bounded());
     // THE PLUGIN SETUP WALKTHROUGH (docs/setup-walkthrough.md): opened from a plugin's page or from Needed libraries. A bounded run checks at once and
     // opens no page and no folder (`state setup.opened` says which key asked).
     std::unique_ptr<foxsdr::slintsetup::SetupPublisher> setupGuide;

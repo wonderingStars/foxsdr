@@ -17,7 +17,12 @@
 #include "test_check.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
+#include <condition_variable>
+#include <memory>
+#include <mutex>
+#include <thread>
 #include <cstdio>
 #include <cmath>
 #include <cstdint>
@@ -914,6 +919,72 @@ void sectionAbi() {
 }
 
 // SESSIONS (0.99.121, lane RB1): the words of the session list and the player's clock
+// THE TILE FIGURES ARE COUNTED OFF THE WINDOW THREAD (0.99.122): the page asks and takes; a slow disk never holds it, the answer is shown when it comes, and a
+// count that was already out when the tiles were cleared is never shown.
+void sectionTileFiguresOffThread() {
+    namespace fs = std::filesystem;
+    struct Gate {
+        std::mutex m;
+        std::condition_variable cv;
+        int allowed = 0;               // reads up to this number may finish
+        std::atomic<int> reads{0};
+        std::thread::id readOn;
+        void allow(int n) { { std::lock_guard<std::mutex> lk(m); allowed = n; } cv.notify_all(); }
+    };
+    auto gate = std::make_shared<Gate>();
+    auto read = [gate] {
+        const int n = gate->reads.fetch_add(1) + 1;
+        std::unique_lock<std::mutex> lk(gate->m);
+        gate->readOn = std::this_thread::get_id();
+        gate->cv.wait_for(lk, std::chrono::seconds(4), [&] { return gate->allowed >= n; });
+        TileFigures f;
+        f.imagery.tiles = static_cast<std::size_t>(n * 10);
+        return f;
+    };
+    const auto waitFor = [](const std::function<bool()>& done) {
+        for (int i = 0; i < 300; ++i) { if (done()) { return true; } std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        return false;
+    };
+    TileFigureCache c(read, false);
+    const auto t0 = std::chrono::steady_clock::now();
+    CHECK(!c.poll(10.0));                                    // asked, nothing yet, and the caller was not held
+    CHECK(!c.poll(10.1));
+    CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count() < 1500);
+    CHECK(c.figures().imagery.tiles == 0u);
+    CHECK(waitFor([&] { return gate->reads.load() == 1; }));
+    gate->allow(1);
+    double now = 10.2;
+    CHECK(waitFor([&] { return c.poll(now); }));             // the late answer is shown, on any later tick
+    CHECK(c.figures().imagery.tiles == 10u);
+    { std::lock_guard<std::mutex> lk(gate->m); CHECK(gate->readOn != std::this_thread::get_id()); }
+    CHECK(!c.poll(12.0));                                    // not before five seconds have gone
+    CHECK(gate->reads.load() == 1);
+    CHECK(!c.poll(16.0));                                    // the next count is out (held)
+    CHECK(waitFor([&] { return gate->reads.load() == 2; }));
+    c.invalidate();                                          // cleared while it was out
+    CHECK(!c.poll(16.1));                                    // a new count is asked at once
+    CHECK(waitFor([&] { return gate->reads.load() == 3; }));
+    gate->allow(3);                                          // the old one and the new one both finish
+    CHECK(waitFor([&] { return c.poll(16.2); }));
+    CHECK(c.figures().imagery.tiles == 30u);                 // the count from before the clear was dropped
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    CHECK(!c.poll(16.3));
+    CHECK(c.figures().imagery.tiles == 30u);
+    // a bounded (scripted) run counts inline, and a real folder gives real figures
+    TileFigureCache inl([] { TileFigures f; f.hostCache = true; f.hostTiles = 7; return f; }, true);
+    CHECK(inl.poll(0.0) && inl.figures().hostTiles == 7u);
+    const TileFigures none = readTileFigures(fs::path(), std::string());
+    CHECK(!none.hostCache && none.imagery.tiles == 0u);
+    // the page walks neither folder itself any more
+    std::ifstream src(fs::path(__FILE__).parent_path().parent_path() / "kit_publish_mapj.cpp", std::ios::binary);
+    std::ostringstream all;
+    all << src.rdbuf();
+    const std::string page = all.str();
+    CHECK(page.size() > 10000);
+    CHECK(page.find("imageryTilesOnDisk(") == std::string::npos);
+    CHECK(page.find("tileCount()") == std::string::npos);
+}
+
 void sectionSessions() {
     // the clock: minutes and seconds, hours from an hour on, a position clamped into the length, "--:--" with no length
     CHECK(sessionClockText(42000, 250000) == "00:42 / 04:10");
@@ -999,5 +1070,6 @@ int main() {
     sectionCost();
     sectionAbi();
     sectionSessions();
+    sectionTileFiguresOffThread();
     return testSummary("test_slint_host_mapj");
 }

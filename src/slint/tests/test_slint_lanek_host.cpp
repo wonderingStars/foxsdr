@@ -417,6 +417,57 @@ void bundleListerOffThread() {
     CHECK(names.size() == 1);
 }
 
+// THE BACKUP SHEET'S OTHER TWO LISTS (0.99.122): profiles and reset folders are read off the window thread too, and arrive later.
+void backupFoldersOffThread() {
+    struct Gate {
+        std::mutex m;
+        std::condition_variable cv;
+        bool open = false;
+        std::atomic<int> reads{0};
+        std::thread::id readOn;
+        void release() { { std::lock_guard<std::mutex> lk(m); open = true; } cv.notify_all(); }
+    };
+    auto gate = std::make_shared<Gate>();
+    auto read = [gate] {
+        gate->reads.fetch_add(1);
+        std::unique_lock<std::mutex> lk(gate->m);
+        gate->readOn = std::this_thread::get_id();
+        gate->cv.wait_for(lk, std::chrono::seconds(4), [&] { return gate->open; });
+        return BackupListing{{"a.foxsdr-bundle"}, {"Home desk", "Portable"}, {"20261216-010101"}};
+    };
+    {
+        BackupFolders f(read, false);
+        const auto t0 = std::chrono::steady_clock::now();
+        CHECK(!f.refresh());                                 // nothing yet, and the caller was not held
+        CHECK(!f.refresh());
+        CHECK(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - t0).count() < 1500);
+        CHECK(f.shown().profiles.empty() && f.shown().resetStamps.empty());
+        for (int i = 0; i < 200 && gate->reads.load() == 0; ++i) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        CHECK(gate->reads.load() == 1);                      // one read at a time
+        gate->release();
+        bool got = false;
+        for (int i = 0; i < 300 && !got; ++i) { got = f.refresh(); if (!got) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); } }
+        CHECK(got);
+        { std::lock_guard<std::mutex> lk(gate->m); CHECK(gate->readOn != std::this_thread::get_id()); }
+        CHECK(f.shown().profiles.size() == 2 && f.shown().resetStamps.size() == 1 && f.shown().bundles.size() == 1);   // the late answer is shown
+        f.forgetProfile("Portable");
+        CHECK(f.shown().profiles.size() == 1 && f.shown().profiles[0] == "Home desk");
+    }
+    // the page (and its reader) gone while a read is still out: the read finishes on its own and touches nothing of the page
+    gate->open = false;
+    { BackupFolders gone(read, false); CHECK(!gone.refresh()); }
+    gate->release();
+    // a bounded (scripted) run reads inline: the lists are there at once
+    BackupFolders inl([] { return BackupListing{{}, {"x"}, {}}; }, true);
+    CHECK(inl.refresh() && inl.shown().profiles.size() == 1);
+    // the window reads neither list itself any more
+    std::ifstream src(fs::path(__FILE__).parent_path().parent_path() / "lanek_publish.cpp", std::ios::binary);
+    const std::string publish((std::istreambuf_iterator<char>(src)), std::istreambuf_iterator<char>());
+    CHECK(publish.size() > 10000);
+    CHECK(publish.find("keeper->profileNames()") == std::string::npos);
+    CHECK(publish.find("keeper->resetStamps()") == std::string::npos);
+}
+
 }  // namespace
 
 int main() {
@@ -433,6 +484,7 @@ int main() {
     stamp();
     restoredSheet();
     bundleListerOffThread();
+    backupFoldersOffThread();
     fs::remove_all(g_base, ec);
     return testSummary("test_slint_lanek_host");
 }

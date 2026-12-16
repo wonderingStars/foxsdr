@@ -61,7 +61,7 @@ struct MapJShared {
     bool testFeedsDone = false;
     std::string cacheLine;                                           // the tile cache's words, read every few seconds, not every tick
     bool cacheHas = false;
-    double cacheReadSec = -100.0;
+    std::shared_ptr<TileFigureCache> tiles;                          // counts the two tile folders off the window thread
     int skyRows = 0, antennaRows = 0;
     int layerRows = 0;   // how many layer switches the page drew on its last publish (the hidden layers have none)
     bool sessionBar = false;                                         // the sessions bar is open (every map page shares it)

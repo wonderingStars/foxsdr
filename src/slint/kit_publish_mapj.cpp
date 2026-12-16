@@ -433,24 +433,18 @@ void KitPublisher::fillMapJModel(MapSurface& s, MapPage* pg, const std::string& 
     jm.blocked_line = ss(std::string());
     jm.units = ss(tr("Units") + ": " + tr(mj::unitChoiceName(j.units)));
     // the tile cache's line, read every five seconds and never made if there is no folder
-    if (now - mj_.cacheReadSec > 5.0) {
-        mj_.cacheReadSec = now;
-        // the tiles the Map Imagery plugin keeps in its own folder are tiles kept on disk too (field fixes B, part 3): the line counts them and the key clears them
-        const mj::ImageryTiles imagery = mj::imageryTilesOnDisk(imageryTileFolder());
-        bool hostCache = false;
-        std::size_t hostTiles = 0;
-        std::uint64_t hostBytes = 0;
-        cascade::core::tilecache::Stats hostStats;
-        std::error_code ec;
-        if (!mj_.tileCacheRoot.empty() && std::filesystem::exists(mj_.tileCacheRoot, ec)) {
-            cascade::core::tilecache::TileCache cache(mj_.tileCacheRoot);
-            hostCache = true;
-            hostTiles = cache.tileCount();
-            hostBytes = cache.totalBytes();
-            hostStats = cache.stats();
-        }
-        mj_.cacheHas = hostTiles > 0 || imagery.tiles > 0;
-        mj_.cacheLine = mj::tileCacheLine(hostCache, hostTiles, hostBytes, cascade::core::tilecache::Config{}.maxBytes, hostStats, imagery.tiles, imagery.bytes, trFn());
+    // (0.99.122: both folders are walked on a thread of their own - mapj_logic.hpp TileFigureCache; a bounded run counts inline)
+    if (!mj_.tiles) {
+        mj_.tiles = std::make_shared<mj::TileFigureCache>([host = std::filesystem::path(mj_.tileCacheRoot), imagery = imageryTileFolder()] { return mj::readTileFigures(host, imagery); },
+                                                          inlineFolderReads_);
+    }
+    mj_.tiles->poll(now);
+    mj_.cacheHas = false;
+    mj_.cacheLine.clear();
+    if (mj_.tiles->known()) {
+        const mj::TileFigures& t = mj_.tiles->figures();
+        mj_.cacheHas = t.hostTiles > 0 || t.imagery.tiles > 0;
+        mj_.cacheLine = mj::tileCacheLine(t.hostCache, t.hostTiles, t.hostBytes, cascade::core::tilecache::Config{}.maxBytes, t.hostStats, t.imagery.tiles, t.imagery.bytes, trFn());
     }
     jm.cache_text = ss(mj_.cacheLine);
     jm.cache_has = mj_.cacheHas;
@@ -601,7 +595,7 @@ void KitPublisher::mapJAct(int pageIndex, const std::string& op, const std::stri
             cache.clear();
         }
         mj::imageryTilesClear(imageryTileFolder());   // the Map Imagery plugin's kept tiles: *.img in its folder, nothing else (it fetches a tile again when a map next asks)
-        mj_.cacheReadSec = -100.0;
+        if (mj_.tiles) { mj_.tiles->invalidate(); }   // what was counted, or is being counted, is from before the clear
     }
     else if (op == "replay-bar") {
         j.replayBar = !j.replayBar;
