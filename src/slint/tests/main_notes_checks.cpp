@@ -214,6 +214,29 @@ void checkNoticesReadWhole(const slint::ComponentHandle<MainWindow>& ui) {
         wm.set_add_key(ss(addW));
         const char* L = lang.c_str();
         const auto renderAt = [&](std::uint32_t w) { ui->set_win_w(static_cast<float>(w)); ui->set_win_h(700.f); render(ui, w, 700); return render(ui, w, 700); };
+        const std::string chipKey = cascade::i18n::tr("RECEIVER"), chipValue = cascade::i18n::tr("RUNNING");
+        {
+            std::vector<StatusCard> cards;
+            const char* keys[5] = {"", "DECODERS", "OUTPUT", "SINK", "RECORDER"};
+            const char* values[5] = {"", "2 running", "3.2 /s", "OPEN", "off"};
+            for (int i = 0; i < 5; ++i) {
+                cards.push_back({ss(i ? keys[i] : chipKey), ss(i ? values[i] : chipValue), ss(i ? "detail" : ""), ChipTone::Neutral, i == 0 ? LampState::Green : LampState::Off, i == 0, modelOf<slint::SharedString>({ss("detail")})});
+            }
+            ui->set_status(modelOf(std::move(cards)));
+        }
+        set("", "");
+        renderAt(1920);
+        const auto chipN = keyBox(ui, chipKey + " " + chipValue);
+        CHECKV(chipN && chipN->w() > 60.f, "%s: the first status chip is not found at 1920", L);
+        const float chipW = chipN ? chipN->w() : 0.f;
+        // THE FIRST CHIP IS WHOLE OR IT IS THE LAMP ALONE (PI1's picture: German, 1024, the sound notice only - a sliver of the first letter beside the lamp). The lamp ends 19 px into the chip, its word starts at 25.
+        const auto chipCheck = [&](const char* where, std::uint32_t w, int state, bool folded) {
+            const auto area = Eh::find_by_element_id(ui, "MainWindow::chips-area");
+            const float room = area.size() == 1 ? area[0].size().width : -1.f;
+            const bool whole = room >= chipW - 0.5f, lampAlone = room >= 19.f && room <= 25.f;
+            CHECKV(whole || lampAlone, "%s %u %s %d: the first chip is cut in a word: %.0f px of its %.0f", L, w, where, state, room, chipW);
+            CHECKV(folded || whole, "%s %u %s %d: the three keys are not folded although the first chip is not whole (%.0f of %.0f px)", L, w, where, state, room, chipW);
+        };
         // what each notice and its key take when there is room for everything
         set("AIS", "AIS");
         renderAt(1920);
@@ -237,6 +260,7 @@ void checkNoticesReadWhole(const slint::ComponentHandle<MainWindow>& ui) {
                     CHECKV(!more.has_value() && keyBox(ui, askW) && keyBox(ui, bugW) && keyBox(ui, addW), "%s %u with no notice: the three keys are not as they were", L, w);
                     continue;
                 }
+                chipCheck("state", w, state, more.has_value());
                 const auto chips = Eh::find_by_element_id(ui, "MainWindow::chips-area");
                 CHECKV(chips.size() == 1 && chips[0].size().width >= 19.f, "%s %u state %d: the status lamp is covered (the chips have %.0f px)", L, w, state, chips.size() == 1 ? chips[0].size().width : -1.f);
                 const float chipsEnd = chips.size() == 1 ? chips[0].absolute_position().x + chips[0].size().width : 0.f;
@@ -300,6 +324,8 @@ void checkNoticesReadWhole(const slint::ComponentHandle<MainWindow>& ui) {
                 else { CHECKV(ft.lines == 3, "%s: the impossible sentence says %d lines; it cannot fit and must be cut", L, ft.lines); }
             }
             CHECKV(textBox(ui, withName("Sound is off while {} is decoding; it has no sound to play.", names)).has_value(), "%s long x%d: the whole sentence is not in the tree", L, times);
+            chipCheck("long", 1024, times, keyBox(ui, moreW).has_value());
+            if (picDir && times == 6) { render(ui, 1024, 700).savePng(std::string(picDir) + "/long-" + lang + "-1024.png"); }
             const auto stop = keyBox(ui, stopW), back = keyBox(ui, backW);
             CHECKV(stop && back && stop->w() >= stopN->w() - 0.5f && back->w() >= backN->w() - 0.5f && !stop->hits(*back), "%s long x%d: the two keys are not whole", L, times);
         }
