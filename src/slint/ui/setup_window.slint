@@ -303,6 +303,8 @@ export component SetupWindow inherits Window {
     in property <int> country-index: -1;
     in property <int> country-show-at: -1;
     in property <string> town;
+    in property <string> country-label;   // "Country" and "Find" from the host, as every other text: the first start's setup opens before the window's translations
+    in property <string> find-label;
     in property <string> privacy-line;
     in property <bool> usage-reports: true;
     in property <int> plugin-count;
@@ -538,7 +540,7 @@ export component SetupWindow inherits Window {
                     spacing: 8px;
                     // ABOVE the lists (0.99.122): under them, the town matches pushed most of it below the foot on a small window
                     Text { text: root.privacy-line; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
-                    Text { text: @tr("Country"); color: Theme.muted; font-size: 12px; }
+                    Text { text: root.country-label; color: Theme.muted; font-size: 12px; }
                     Rectangle {
                         height: root.items.length > 0 ? 90px : 130px;   // shorter while town matches show, so they stay on screen
                         border-radius: 8px;
@@ -571,7 +573,7 @@ export component SetupWindow inherits Window {
                         background: Theme.field;
                         border-width: 1px;
                         border-color: ti.has-focus ? Theme.accent : Theme.line-strong;
-                        if ti.text == "" : Text { x: 12px; height: parent.height; text: @tr("Find"); color: Theme.dim; font-size: 15px; vertical-alignment: center; accessible-role: none; }
+                        if ti.text == "" : Text { x: 12px; height: parent.height; text: root.find-label; color: Theme.dim; font-size: 15px; vertical-alignment: center; accessible-role: none; }
                         ti := TextInput {
                             x: 12px;
                             width: parent.width - 24px;
@@ -581,7 +583,7 @@ export component SetupWindow inherits Window {
                             color: Theme.fg;
                             text: root.town;
                             accessible-role: text-input;
-                            accessible-label: @tr("Find");
+                            accessible-label: root.find-label;
                             edited => { root.act("loc.town", 0, self.text); }   // not-translated: the host's own action word
                         }
                     }
