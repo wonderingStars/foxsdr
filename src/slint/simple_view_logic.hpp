@@ -118,6 +118,13 @@ int signalBars(double sMeter01, bool playing);       // the level as the engine 
 int signalBarsAbove(double snrDb, bool playing);     // 0..8; 0 when nothing plays or the channel is at the noise
 // What the Radio page shows: the channel over the noise, or, when the capture cannot tell (no snrDb), the level as the engine measures it, never flat on what is playing.
 int meterBars(const std::optional<double>& snrDb, double sMeter01, bool playing);
+
+// THE AIRCRAFT MAP AS IT OPENS (0.99.121 opened on the whole world, and the first "+" zoomed into open sea): round the saved position, else round what is heard.
+// false: neither yet, the view is left as it is and asked again on a later tick.
+inline constexpr double kFaceSpanHomeDeg = 6.0;    // the width of the map round a saved position: about as far as an aircraft is heard from a rooftop
+inline constexpr double kFaceSpanHeardDeg = 3.0;   // ...and the closest it opens round what is heard when no position is saved
+bool frameFaceView(bool haveHome, double latDeg, double lonDeg, const std::vector<cascade::core::HostTrack>& heard, double aspect, double& centreLat, double& centreLon,
+                   double& spanDeg);
 inline constexpr int kVolumeSteps = 10;
 int volumeStepsOf(double volume01);                  // 0..10, nearest
 double volumeAfter(double volume01, int stepDelta);  // the volume one tenth up or down, clamped; never above 1 or below 0

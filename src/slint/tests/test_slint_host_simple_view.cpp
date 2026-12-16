@@ -607,6 +607,25 @@ void switching() {
 
 }  // namespace
 
+// WHERE THE AIRCRAFT MAP OPENS (the first "+" zooms round this centre, so it must not be the middle of the world)
+void framing() {
+    const auto heardAt = [](double lat, double lon) { cascade::core::HostTrack h; h.t.latDeg = lat; h.t.lonDeg = lon; return h; };
+    double lat = 20.0, lon = 0.0, span = 360.0;
+    CHECK(frameFaceView(true, 64.15, -21.94, {}, 1.6, lat, lon, span));          // a saved position (made up)
+    CHECK(lat == 64.15 && lon == -21.94 && span == kFaceSpanHomeDeg);
+    lat = 20.0, lon = 0.0, span = 360.0;
+    CHECK(frameFaceView(true, 64.15, -21.94, {heardAt(10.0, 10.0)}, 1.6, lat, lon, span));
+    CHECK(lat == 64.15 && lon == -21.94);                                        // the saved position, not the far aircraft
+    lat = 20.0, lon = 0.0, span = 360.0;
+    CHECK(!frameFaceView(false, 0.0, 0.0, {}, 1.6, lat, lon, span));             // neither yet: untouched, asked again
+    CHECK(lat == 20.0 && lon == 0.0 && span == 360.0);
+    cascade::core::HostTrack nowhere = heardAt(1.0, 2.0);
+    nowhere.t.flags = CASCADE_TRACK_FLAG_NO_POSITION;
+    CHECK(!frameFaceView(false, 0.0, 0.0, {nowhere}, 1.6, lat, lon, span));
+    CHECK(frameFaceView(false, 0.0, 0.0, {nowhere, heardAt(51.0, -3.0)}, 1.6, lat, lon, span));
+    CHECK(std::fabs(lat - 51.0) < 1e-9 && std::fabs(lon + 3.0) < 1e-9 && span == kFaceSpanHeardDeg);   // one aircraft: not zoomed to a street
+}
+
 // noise as a radio gives it (the power in a bin is exponentially distributed), with a station of `aboveDb` over its mean at `atHz`; deterministic
 std::vector<float> air(unsigned seed, double centre, double span, double atHz = 0.0, double aboveDb = 0.0, double halfWidthHz = 75e3) {
     std::vector<float> bins(2048);
@@ -774,6 +793,7 @@ int main() {
     meter();
     meterOnNarrowCaptures();
     edges();
+    framing();
     afterSoundStop();
     return testSummary("test_slint_host_simple_view");
 }

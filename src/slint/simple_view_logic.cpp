@@ -404,6 +404,19 @@ int meterBars(const std::optional<double>& snrDb, double sMeter01, bool playing)
     return snrDb ? signalBarsAbove(*snrDb, true) : std::max(1, signalBars(sMeter01, true));
 }
 
+bool frameFaceView(bool haveHome, double latDeg, double lonDeg, const std::vector<cascade::core::HostTrack>& heard, double aspect, double& centreLat, double& centreLon,
+                   double& spanDeg) {
+    if (haveHome) {
+        centreLat = latDeg;
+        centreLon = lonDeg;
+        spanDeg = kFaceSpanHomeDeg;
+        return true;
+    }
+    if (!foxsdr::slintkit::fitView(heard, centreLat, centreLon, spanDeg, aspect)) { return false; }
+    spanDeg = std::max(spanDeg, kFaceSpanHeardDeg);
+    return true;
+}
+
 int signalBarsAbove(double snrDb, bool playing) {
     if (!playing || !std::isfinite(snrDb)) { return 0; }
     return static_cast<int>(std::lround(std::clamp((snrDb - 2.0) / 3.5, 0.0, static_cast<double>(kSignalBars))));
