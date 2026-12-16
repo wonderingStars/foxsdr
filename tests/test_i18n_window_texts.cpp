@@ -21,14 +21,6 @@
 
 namespace {
 
-// The entries with ids 601 to 607 of the FoxSDR menu are held by that menu's own change (lane PI1), made beside this one.
-bool heldByAppMenu(const std::string& call) {
-    for (const char* id : {" 601,", " 602,", " 603,", " 604,", " 605,", " 606,", " 607,"}) {
-        if (call.find(std::string("entry(MenuItemKind::Item,") + id) != std::string::npos) { return true; }
-    }
-    return false;
-}
-
 // True when a // comment has started before `at` on its own line (the slashes counted only outside a string).
 bool inComment(const std::string& src, std::size_t at) {
     const std::size_t nl = src.rfind('\n', at);
@@ -48,7 +40,7 @@ bool onlyTranslated(const std::string& src, const std::string& text) {
     bool all = true;
     for (; at != std::string::npos; at = src.find(lit, at + lit.size())) {
         const std::size_t start = src.rfind('\n', at);
-        if (inComment(src, at) || heldByAppMenu(src.substr(start + 1, at - start - 1))) { continue; }
+        if (inComment(src, at)) { continue; }
         ++seen;
         const bool tr = at >= 3 && src.compare(at - 3, 3, "tr(") == 0;
         const bool noop = at >= 12 && src.compare(at - 12, 12, "FOX_TR_NOOP(") == 0;
@@ -134,7 +126,7 @@ int main() {
     for (std::size_t at = src.find("entry(MenuItemKind::"); at != std::string::npos; at = src.find("entry(MenuItemKind::", at + 1)) {
         const std::string label = thirdArgument(src, at + 5);
         ++entries;
-        const bool ok = heldByAppMenu(src.substr(at, 40)) || !writtenAsWords(label) || label.find("tr(") != std::string::npos;
+        const bool ok = !writtenAsWords(label) || label.find("tr(") != std::string::npos;
         if (!ok) { std::printf("    menu label not translated: %s\n", label.c_str()); }
         CHECK(ok);
     }

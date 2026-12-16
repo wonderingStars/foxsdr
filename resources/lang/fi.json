@@ -6570,6 +6570,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR säilyttää sijaintisi tietokoneellasi. Katukartat tulevat OpenStreetMapista, jonka palvelin näkee internetosoitteesi ja sen, mitä aluetta kartta näyttää, aivan lähelle zoomattaessa noin kadun tarkkuudella. Voit poistaa katukartat käytöstä Tavallinen-näkymässä kohdassa Laajennukset.",
   "Leave them empty if you are not sure.": "Jätä ne tyhjiksi, jos et ole varma.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR käyttää edelleen tätä radiota. Mikään ei muutu tässä, ellet valitse toista.",
-  "Street maps: included": "Katukartat: mukana"
+  "Street maps: included": "Katukartat: mukana",
+  "Help: the manual": "Ohje: käyttöopas",
+  "Quit": "Lopeta",
+  "CLASSIC": "KLASSINEN",
+  "FLOOR %s · CEILING %s · auto": "ALARAJA %s · YLÄRAJA %s · auto",
+  "FLOOR %s · CEILING %s · manual": "ALARAJA %s · YLÄRAJA %s · käsin"
  }
 }

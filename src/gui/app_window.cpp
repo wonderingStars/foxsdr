@@ -2922,7 +2922,7 @@ namespace {
 // the plate's own padding.
 void railPlateLabel(ImDrawList* dl, const ImVec2& rowTL, const ImVec2& rowBR,
                     float plateLeft, float labelPx, const char* shown,
-                    const char* chipText, ImU32 ink) {
+                    const char* chipText, ImU32 ink, bool mayFold = false) {
     if (dl == nullptr || shown == nullptr || shown[0] == '\0') { return; }
     ImFont* f = cascade::gui::fonts::ui();
     const float s = cascade::gui::uiscale::factor();
@@ -2942,8 +2942,30 @@ void railPlateLabel(ImDrawList* dl, const ImVec2& rowTL, const ImVec2& rowBR,
     // a size or two smaller it is still the whole name, and only a name too
     // long even at the floor meets the clip below. An English name that fits
     // is drawn at labelPx exactly as before.
-    labelPx = cascade::gui::fitTextPx(f, labelPx, shown, right - left,
-                                      cascade::gui::fitFloorFor(labelPx));
+    const float oneLine = cascade::gui::fitTextPx(f, labelPx, shown, right - left,
+                                                  cascade::gui::fitFloorFor(labelPx));
+    // FOLDED BEFORE HARD TO READ (0.99.122): a plugin map key's name would be set under 85 % of its size; where it has a space it takes two lines of the row instead.
+    if (mayFold && oneLine < labelPx * 0.85f) {
+        const std::string name(shown);
+        std::size_t cut = std::string::npos;
+        float widest = FLT_MAX;
+        const float linePx = std::min(labelPx * 0.85f, (rowBR.y - rowTL.y - 2.0f) * 0.5f);
+        for (std::size_t sp = name.find(' '); sp != std::string::npos; sp = name.find(' ', sp + 1)) {
+            const float a = f->CalcTextSizeA(linePx, FLT_MAX, 0.0f, name.substr(0, sp).c_str()).x;
+            const float b = f->CalcTextSizeA(linePx, FLT_MAX, 0.0f, name.substr(sp + 1).c_str()).x;
+            if (std::max(a, b) < widest) { widest = std::max(a, b); cut = sp; }
+        }
+        if (cut != std::string::npos && widest <= right - left) {
+            const std::string top = name.substr(0, cut);
+            const std::string low = name.substr(cut + 1);
+            const float y = (rowTL.y + rowBR.y) * 0.5f - linePx;
+            const ImVec4 both(left, rowTL.y, right, rowBR.y);
+            dl->AddText(f, linePx, ImVec2(left, y), ink, top.c_str(), nullptr, 0.0f, &both);
+            dl->AddText(f, linePx, ImVec2(left, y + linePx), ink, low.c_str(), nullptr, 0.0f, &both);
+            return;
+        }
+    }
+    labelPx = oneLine;
     const ImVec2 ts = f->CalcTextSizeA(labelPx, FLT_MAX, 0.0f, shown);
     const ImVec2 at(left, (rowTL.y + rowBR.y) * 0.5f - ts.y * 0.5f);
     // PER-GLYPH CLIPPING, not a wrap width: a wrap would push the tail of a
@@ -3367,7 +3389,8 @@ bool benchSwitchRow(const char* label, bool on, const char* chipText,
                        !enabled ? cascade::gui::theme::kInkFaint
                                 : (on ? theme::toneHex(0xEFE7D2, 255, theme::ink::CtrlText)
                                       : theme::toneHex(0xD8CFB4, 255, theme::ink::CtrlText,
-                                                       theme::ink::Ctrl)));
+                                                       theme::ink::Ctrl)),
+                       std::strstr(label, "###mappage:") != nullptr);
     }
 
     if (chipText != nullptr) {
@@ -21754,6 +21777,7 @@ void AppWindow::drawDiagnosticsSection() {
 
     ImGui::Spacing();
     const std::string logPath = cascade::core::DiagLog::instance().filePath();
+    ImGui::PushTextWrapPos(0.0f);   // the two folder paths fold: the whole path is read
     if (logPath.empty()) {
         ImGui::TextDisabled("%s", tr("Log: off (nothing is being written)."));
     } else {
@@ -21762,6 +21786,7 @@ void AppWindow::drawDiagnosticsSection() {
     const std::string crashDir = cascade::core::diagCrashDir();
     ImGui::TextDisabled(tr("Reports: %s"),
                         crashDir.empty() ? tr("(unavailable)") : crashDir.c_str());
+    ImGui::PopTextWrapPos();
 
     // THE POINTER LEDGER, for the report "my clicks land beside the control".
     // Every number the pointer passes through on its way from the operating

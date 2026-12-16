@@ -6570,6 +6570,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "A FoxSDR az Ön helyzetét az Ön számítógépén tartja. Az utcatérképek az OpenStreetMaptől származnak, amelynek kiszolgálója látja az Ön internetcímét és azt, hogy a térkép melyik területet mutatja, teljes nagyításnál nagyjából egy utcányi pontossággal. Az utcatérképeket a Standard nézetben, a Pluginok alatt kapcsolhatja ki.",
   "Leave them empty if you are not sure.": "Ha nem biztos benne, hagyja őket üresen.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "A FoxSDR továbbra is ezt a rádiót használja. Itt semmi nem változik, hacsak nem választ másikat.",
-  "Street maps: included": "Utcatérképek: benne vannak"
+  "Street maps: included": "Utcatérképek: benne vannak",
+  "Help: the manual": "Súgó: a kézikönyv",
+  "Quit": "Kilépés",
+  "CLASSIC": "KLASSZIKUS",
+  "FLOOR %s · CEILING %s · auto": "ALSÓ HATÁR %s · FELSŐ HATÁR %s · auto",
+  "FLOOR %s · CEILING %s · manual": "ALSÓ HATÁR %s · FELSŐ HATÁR %s · kézi"
  }
 }

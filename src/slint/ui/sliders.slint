@@ -220,7 +220,7 @@ export component SliderGroup inherits Rectangle {
     // A lane with an AUTO key whose CAPTION, READOUT and AUTO key do not fit side by side (SQUELCH, "-120 dB" and AUTO ask for about 165 px and the narrow lanes have 120) keeps the caption and the AUTO key on
     // the first row and puts the readout at the right of the last row, beside the hint (drive fixes 2, item 8): the caption used to be cut to "SQ..." or left out, and the hint, which has words to spare, is what
     // gives way. In a lane with room the three stay on one row, as the artboard has them.
-    property <bool> readout-low: root.has-auto && caption-text.preferred-width + 6px + readout-text.preferred-width + 6px + auto-key.width > root.width;
+    property <bool> readout-low: root.has-auto && root.cap-natural + 6px + readout-text.preferred-width + 6px + auto-key.width > root.width;
     property <length> hint-h: root.readout-low ? 16px : 13px;
 
     height: root.caption-h + root.gap + Theme.slider-track-h + root.gap + root.hint-h;
@@ -248,13 +248,16 @@ export component SliderGroup inherits Rectangle {
         height: root.caption-h;
         text: root.caption.to-uppercase();
         font-family: Theme.font-ui;
-        font-size: Theme.font-cap;
+        font-size: root.cap-natural <= self.width ? Theme.font-cap : max(8px, Theme.font-cap * (self.width / root.cap-natural));   // smaller before it is cut (0.99.122)
         font-weight: Theme.weight-semibold;
-        letter-spacing: Theme.cap-spacing;
+        letter-spacing: root.cap-natural <= self.width ? Theme.cap-spacing : 0px;
         color: Theme.muted;
         vertical-alignment: center;
         overflow: elide;
     }
+    cap-probe := Text { visible: false; text: root.caption.to-uppercase(); font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: Theme.cap-spacing; accessible-role: none; }
+    property <length> cap-natural: cap-probe.preferred-width;
+    hint-probe := Text { visible: false; text: root.hint; font-family: Theme.font-ui; font-size: Theme.font-hint; accessible-role: none; }
     property <bool> caption-elided: caption-text.visible && caption-text.preferred-width > caption-text.width + 0.5px;
     Slider {
         x: 0px;
@@ -275,7 +278,7 @@ export component SliderGroup inherits Rectangle {
         height: root.hint-h;
         text: root.hint;
         font-family: Theme.font-ui;
-        font-size: Theme.font-hint;
+        font-size: hint-probe.preferred-width <= self.width ? Theme.font-hint : max(8px, Theme.font-hint * (self.width / hint-probe.preferred-width) * 0.97);
         color: Theme.dim;
         vertical-alignment: center;
         overflow: elide;

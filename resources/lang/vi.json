@@ -6570,6 +6570,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR giữ vị trí của bạn trên máy tính của bạn. Bản đồ đường phố lấy từ OpenStreetMap, máy chủ của họ thấy địa chỉ internet của bạn và khu vực mà bản đồ đang hiển thị, chi tiết đến khoảng một con phố khi bạn phóng to hết cỡ. Bạn có thể tắt bản đồ đường phố trong chế độ xem Chuẩn, ở mục Plugin.",
   "Leave them empty if you are not sure.": "Nếu không chắc, hãy để trống.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR tiếp tục dùng radio này. Ở đây không có gì thay đổi trừ khi bạn chọn radio khác.",
-  "Street maps: included": "Bản đồ đường phố: đã bao gồm"
+  "Street maps: included": "Bản đồ đường phố: đã bao gồm",
+  "Help: the manual": "Trợ giúp: sách hướng dẫn",
+  "Quit": "Thoát",
+  "CLASSIC": "CỔ ĐIỂN",
+  "FLOOR %s · CEILING %s · auto": "SÀN %s · TRẦN %s · tự động",
+  "FLOOR %s · CEILING %s · manual": "SÀN %s · TRẦN %s · thủ công"
  }
 }

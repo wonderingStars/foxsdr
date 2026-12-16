@@ -6570,6 +6570,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "Το FoxSDR κρατά τη θέση σας στον υπολογιστή σας. Οι οδικοί χάρτες προέρχονται από το OpenStreetMap, ο διακομιστής του οποίου βλέπει τη διεύθυνσή σας στο διαδίκτυο και ποια περιοχή δείχνει ο χάρτης, έως περίπου έναν δρόμο όταν μεγεθύνετε πλήρως. Μπορείτε να απενεργοποιήσετε τους οδικούς χάρτες στην Τυπική προβολή, στα Πρόσθετα.",
   "Leave them empty if you are not sure.": "Αφήστε τις κενές αν δεν είστε βέβαιοι.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "Το FoxSDR συνεχίζει να χρησιμοποιεί αυτό το SDR. Εδώ δεν αλλάζει τίποτα, εκτός αν επιλέξετε άλλο.",
-  "Street maps: included": "Οδικοί χάρτες: περιλαμβάνονται"
+  "Street maps: included": "Οδικοί χάρτες: περιλαμβάνονται",
+  "Help: the manual": "Βοήθεια: το εγχειρίδιο",
+  "Quit": "Έξοδος",
+  "CLASSIC": "ΚΛΑΣΙΚΟ",
+  "FLOOR %s · CEILING %s · auto": "ΔΑΠΕΔΟ %s · ΟΡΟΦΗ %s · αυτόμ.",
+  "FLOOR %s · CEILING %s · manual": "ΔΑΠΕΔΟ %s · ΟΡΟΦΗ %s · χειροκίνητο"
  }
 }

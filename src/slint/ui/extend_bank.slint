@@ -184,6 +184,7 @@ component Note inherits Rectangle {
 // The .lb label of a row: 11 px / 500, fg-soft, elided before it can widen the row, and the tip says it when it was (docs 6.62). Wrapping it was tried and measured: the Display block's
 // "Frequency display" took a second line in English and the rows below it moved, against the artboard's 24 px rows (test_slint_system), so the row keeps its height and the label its tip.
 component RowLabel inherits ElidedHint {
+    min-font-size: 8px;   // a long translation is set smaller before it is cut (0.99.122)
     horizontal-stretch: 0;   // a Text asks for none; a Rectangle would ask for 1 and take room from the field beside it
     ink: Theme.fg-soft;
     font-size: Theme.font-small;

@@ -6570,6 +6570,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR зберігає ваше місцезнаходження на вашому комп'ютері. Карти вулиць надходять з OpenStreetMap, сервер якого бачить вашу інтернет-адресу та яку ділянку показує карта, за максимального наближення — приблизно з точністю до вулиці. Вимкнути карти вулиць можна у вигляді «Стандартний», у розділі «Плагіни».",
   "Leave them empty if you are not sure.": "Якщо не впевнені, залиште їх порожніми.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR і далі використовує це радіо. Тут нічого не зміниться, якщо ви не виберете інше.",
-  "Street maps: included": "Карти вулиць: включено"
+  "Street maps: included": "Карти вулиць: включено",
+  "Help: the manual": "Довідка: посібник",
+  "Quit": "Вийти",
+  "CLASSIC": "КЛАСИЧНА",
+  "FLOOR %s · CEILING %s · auto": "НИЖНЯ МЕЖА %s · ВЕРХНЯ МЕЖА %s · авто",
+  "FLOOR %s · CEILING %s · manual": "НИЖНЯ МЕЖА %s · ВЕРХНЯ МЕЖА %s · вручну"
  }
 }

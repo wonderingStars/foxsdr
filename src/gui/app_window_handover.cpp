@@ -40,7 +40,7 @@ void censusRect(const char* name) {
 void AppWindow::drawWindowSection() {
     // VERIFICATION ONLY, the house rule FOXSDR_OPEN_LANGUAGE follows: the section's open state is ImGui's own storage, so nothing in a config file can open it for a headless capture.
     if (std::getenv("FOXSDR_OPEN_WINDOW_LAYOUT") != nullptr) { ImGui::SetNextItemOpen(true, ImGuiCond_Once); }
-    if (!railSection(trId("Window layout"), false, "LEGACY", cascade::gui::theme::kPhosphor, false)) { return; }
+    if (!railSection(trId("Window layout"), false, tr("CLASSIC"), cascade::gui::theme::kPhosphor, false)) { return; }
     railHint(tr("This is the Classic window, FoxSDR's previous layout. The new window is the current one, on the same settings and the same radio."));
     if (!handoverNote_.empty()) {
         ImGui::PushStyleColor(ImGuiCol_Text, cascade::gui::theme::bad());

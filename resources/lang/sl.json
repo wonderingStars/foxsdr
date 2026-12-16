@@ -6570,6 +6570,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR hrani vaš položaj v vašem računalniku. Zemljevidi ulic prihajajo iz OpenStreetMap, katerega strežnik vidi vaš internetni naslov in katero območje prikazuje zemljevid, pri popolni povečavi približno do ene ulice natančno. Zemljevide ulic lahko izklopite v pogledu Standardni, pod Vtičniki.",
   "Leave them empty if you are not sure.": "Če niste prepričani, jih pustite prazne.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR še naprej uporablja ta radio. Tu se nič ne spremeni, razen če izberete drugega.",
-  "Street maps: included": "Zemljevidi ulic: vključeni"
+  "Street maps: included": "Zemljevidi ulic: vključeni",
+  "Help: the manual": "Pomoč: priročnik",
+  "Quit": "Izhod",
+  "CLASSIC": "KLASIČNO",
+  "FLOOR %s · CEILING %s · auto": "SPODNJA MEJA %s · ZGORNJA MEJA %s · auto",
+  "FLOOR %s · CEILING %s · manual": "SPODNJA MEJA %s · ZGORNJA MEJA %s · ročno"
  }
 }

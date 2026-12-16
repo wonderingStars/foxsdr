@@ -1588,13 +1588,13 @@ int main(int argc, char** argv) {
                 e.push_back(entry(MenuItemKind::Item, 610, cascade::i18n::tr("Help topics"), "Ctrl F1"));   // lane X: the help that opens in this window, with no network
                 if (tourp && tourp->entryAllowed()) { e.push_back(entry(MenuItemKind::Item, 611, cascade::i18n::tr("Take the tour"))); }
                 e.push_back(entry(MenuItemKind::Item, 612, cascade::i18n::tr("Run the first-time setup again")));   // 0.99.121 SW1: the setup window, from the running program   // the first-launch tour, by hand (not while the website has switched it off)
-                e.push_back(entry(MenuItemKind::Item, 605, "Help: the manual"));
+                e.push_back(entry(MenuItemKind::Item, 605, cascade::i18n::tr("Help: the manual")));
                 e.push_back(entry(MenuItemKind::Item, 606, cascade::i18n::tr("Keyboard shortcuts"), "Shift F1"));
                 e.push_back(entry(MenuItemKind::Item, 607, (std::string(cascade::i18n::tr("Recordings")) + "...").c_str()));
                 e.push_back(entry(MenuItemKind::Item, 650, cascade::i18n::tr("Sky positions...")));          // screen lane J
                 e.push_back(entry(MenuItemKind::Item, 651, cascade::i18n::tr("Antenna calculator...")));     // screen lane J
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
-                e.push_back(entry(MenuItemKind::Item, 604, "Quit"));
+                e.push_back(entry(MenuItemKind::Item, 604, cascade::i18n::tr("Quit")));
                 break;
             default: break;
         }
@@ -3843,7 +3843,7 @@ int main(int argc, char** argv) {
             }
             std::memcpy(rv.wells.waterfallMemory(), rv.wells.picture.data(), sizeof(Rgba) * px.wfW * px.wfH);
             // the figures around the wells
-            fig.spectrumCaption = "Spectrum \xC2\xB7 " + std::to_string(info.binCount) + " bin" + (cur.spanHz < info.spanHz * 0.999 ? " \xC2\xB7 zoom" : "");
+            fig.spectrumCaption = std::string(cascade::i18n::tr("Spectrum")) + " \xC2\xB7 " + std::to_string(info.binCount) + " bin" + (cur.spanHz < info.spanHz * 0.999 ? " \xC2\xB7 zoom" : "");
             fig.spanText = spanText(cur.spanHz);
             const double history = rv.secondsPerRow > 0 ? px.wfH * rv.secondsPerRow : 0.0;
             {
@@ -3987,7 +3987,7 @@ int main(int argc, char** argv) {
             fig.markers.push_back({static_cast<float>(f), "M" + std::to_string(m.id) + " " + fmtNum(m.hz / 1e6, 3) + " MHz"});
         }
         fig.markerCount = static_cast<int>(lists.markers.size());
-        fig.keyFoot = "FLOOR " + fmt("%.0f dB", st.dbMin) + " \xC2\xB7 CEILING " + fmt("%.0f dB", st.dbMax) + (rangeManual ? " \xC2\xB7 manual" : " \xC2\xB7 auto");
+        fig.keyFoot = cascade::core::formatText(rangeManual ? cascade::i18n::tr("FLOOR %s \xC2\xB7 CEILING %s \xC2\xB7 manual") : cascade::i18n::tr("FLOOR %s \xC2\xB7 CEILING %s \xC2\xB7 auto"), fmt("%.0f dB", st.dbMin).c_str(), fmt("%.0f dB", st.dbMax).c_str());
         for (int i = 0; i < 5; ++i) { fig.keyLabels.push_back(fmt("%.0f", st.dbMin + (st.dbMax - st.dbMin) * i / 4.0)); }
         fig.footTuned = fmtMHz(st.tunedHz);
         fig.footRest = " \xC2\xB7 " + waterfallFootRight(st, lists.decodersFed.empty() ? std::string() : lists.decodersFed.front());
