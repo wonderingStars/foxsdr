@@ -668,6 +668,7 @@ export component TargetDetails inherits Rectangle {
                         height: min(150px, self.width * root.photo.height / max(root.photo.width, 1));
                         accessible-role: button;
                         accessible-label: @tr("Open this photo's page in your browser");
+                        accessible-action-default => { root.photo-clicked(); }
                         Image { x: 0px; y: 0px; width: parent.width; height: parent.height; source: root.photo; image-fit: fill; }
                         pic-touch := TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { root.photo-clicked(); } }
                         TipTimer { x: 0px; y: 0px; hovered: pic-touch.has-hover; text: @tr("Open this photo's page in your browser"); anchor-h: parent.height; }

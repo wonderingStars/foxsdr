@@ -1725,7 +1725,7 @@ component CanvasNodeView inherits Rectangle {
         y: 0px;
         width: max(0px, root.close-x - 4 * root.u);
         height: 22 * root.u;
-        accessible-role: button;
+        accessible-role: button;   // no-default-action: a place for a script's real pointer press; the title bar under it takes the pointer
         accessible-label: @tr("{} - title bar", root.node.name);
     }
     if root.node.kind == 11 && root.node.inputs.length > 0 : Rectangle {

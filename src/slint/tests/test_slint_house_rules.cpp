@@ -14,6 +14,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test_check.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdio>
 #include <cstring>
@@ -132,6 +133,41 @@ fs::path findUiDir(int argc, char** argv) {
 
 }  // namespace
 
+// RULE 7 (0.99.122, found by UT1: the brand opened no menu for the input script's `click`): an element announced as a button answers its accessible action - a screen reader, and `click`, press
+// it that way, and Slint does nothing at all for a button without one. The exception says why on the role's own line: `// no-default-action: <why>`.
+std::vector<int> buttonsWithoutAction(const std::string& raw) {
+    std::string t = raw;   // strings and comments blanked, every position kept: braces inside them are not the element's
+    for (std::size_t i = 0; i < t.size(); ++i) {
+        if (t[i] == '"') {
+            for (++i; i < t.size() && t[i] != '"' && t[i] != '\n'; ++i) { if (t[i] == '\\' && i + 1 < t.size()) { t[i++] = ' '; } t[i] = ' '; }
+        } else if (t[i] == '/' && i + 1 < t.size() && t[i + 1] == '/') {
+            for (; i < t.size() && t[i] != '\n'; ++i) { t[i] = ' '; }
+        }
+    }
+    std::vector<int> lines;
+    const std::regex role("accessible-role\\s*:\\s*[^;]*button[^;]*;");
+    for (std::sregex_iterator it(t.begin(), t.end(), role), end; it != end; ++it) {
+        const std::size_t at = static_cast<std::size_t>(it->position());
+        std::size_t open = at;
+        for (int depth = 0; open > 0;) {
+            --open;
+            if (t[open] == '}') { ++depth; } else if (t[open] == '{') { if (depth == 0) { break; } --depth; }
+        }
+        std::string own;   // the element's own lines: its children's blocks left out
+        int depth = 0;
+        for (std::size_t j = open + 1; j < t.size(); ++j) {
+            if (t[j] == '{') { ++depth; }
+            if (t[j] == '}') { if (depth == 0) { break; } --depth; }
+            if (depth == 0) { own += t[j]; }
+        }
+        const std::size_t ls = raw.rfind('\n', at), le = raw.find('\n', at);
+        const std::string line = raw.substr(ls == std::string::npos ? 0 : ls + 1, le == std::string::npos ? std::string::npos : le - (ls == std::string::npos ? 0 : ls + 1));
+        if (own.find("accessible-action-default") != std::string::npos || line.find("no-default-action:") != std::string::npos) { continue; }
+        lines.push_back(1 + static_cast<int>(std::count(raw.begin(), raw.begin() + static_cast<std::ptrdiff_t>(at), '\n')));
+    }
+    return lines;
+}
+
 int main(int argc, char** argv) {
     const fs::path ui = findUiDir(argc, argv);
     CHECK(!ui.empty() && fs::exists(ui / "theme.slint"));
@@ -141,6 +177,7 @@ int main(int argc, char** argv) {
     const std::regex fontLiteral("font-family\\s*:\\s*\"");
     int filesChecked = 0;
     int untranslated = 0;
+    int deadButtons = 0;
     for (const auto& entry : fs::recursive_directory_iterator(ui)) {
         if (!entry.is_regular_file() || entry.path().extension() != ".slint") { continue; }
         const std::string name = entry.path().filename().string();
@@ -172,12 +209,17 @@ int main(int argc, char** argv) {
                 ++untranslated;
             }
         }
+        for (const int line : buttonsWithoutAction(raw)) {
+            std::printf("  %s:%d: a button with no accessible-action-default\n", rel.c_str(), line);
+            ++deadButtons;
+        }
         const bool emoji = hasEmoji(raw);
         if (emoji) { std::printf("  %s: holds an emoji\n", name.c_str()); }
         CHECK(!emoji);
     }
     std::printf("house rules: %d .slint files checked under %s; %d untranslated literal(s)\n", filesChecked, ui.string().c_str(), untranslated);
     CHECK(untranslated == 0);
+    CHECK(deadButtons == 0);
     CHECK(filesChecked >= 2);
 
     // rule 6

@@ -714,6 +714,26 @@ MapPage* findMapPage(std::vector<MapPage>& pages, const std::string& plugin) {
     return nullptr;
 }
 
+void holdMapView(HeldMapView& held, MapPage& pg) {
+    held = {pg.plugin, pg.centreLat, pg.centreLon, pg.spanDeg};
+    pg.held = true;
+}
+bool keepMapView(HeldMapView& held, MapPage& pg) {
+    if (held.plugin.empty() || pg.plugin != held.plugin) { return false; }
+    if (pg.held) {
+        held.centreLat = pg.centreLat;
+        held.centreLon = pg.centreLon;
+        held.spanDeg = pg.spanDeg;
+    } else {
+        pg.centreLat = held.centreLat;
+        pg.centreLon = held.centreLon;
+        pg.spanDeg = held.spanDeg;
+        pg.viewFitted = true;
+        pg.held = true;
+    }
+    return true;
+}
+
 bool mapDragPans(MapPage& pg) {
     if (pg.followedId.empty()) { return true; }   // nothing followed: the drag moves the map
     pg.followAsk = true;                          // a followed target: the map stays on it and the page asks

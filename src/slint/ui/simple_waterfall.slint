@@ -77,13 +77,13 @@ component Caption inherits Rectangle {
     in property <length> most: 100000px;
     width: min(self.most, label.preferred-width + 12px);
     height: label.preferred-height + 4px;
-    background: #000000c0;
+    background: Theme.picture-shade.with-alpha(0.753);
     border-radius: 3px;
     label := Text {
         x: 6px;
         width: parent.width - 12px;
         text: root.text;
-        color: #ffffff;
+        color: Theme.picture-ink;
         font-size: root.font-size;
         overflow: elide;
         horizontal-alignment: center;
@@ -126,7 +126,7 @@ export component SimpleWaterfall inherits Rectangle {
                 well := Rectangle {
                     vertical-stretch: 1;
                     clip: true;
-                    background: #05070d;
+                    background: Theme.picture-ground;
                     accessible-role: slider;
                     accessible-label: @tr("Tuning");
                     accessible-value: SimpleWaterfallModel.value;
@@ -149,15 +149,15 @@ export component SimpleWaterfall inherits Rectangle {
                         y: 0px;
                         width: max(10px, 2 * SimpleWaterfallModel.vfo-half * well.width);
                         height: well.height;
-                        background: #ffffff38;
+                        background: Theme.picture-ink.with-alpha(0.22);
                     }
                     if SimpleWaterfallModel.vfo-shown : Rectangle {
                         x: SimpleWaterfallModel.vfo-pos * well.width - 3px;
                         y: 0px;
                         width: 6px;
                         height: well.height;
-                        background: #000000d0;
-                        Rectangle { x: 2px; width: 2px; background: #ffffff; }
+                        background: Theme.picture-shade.with-alpha(0.816);
+                        Rectangle { x: 2px; width: 2px; background: Theme.picture-ink; }
                     }
                     for m in SimpleWaterfallModel.marks : Rectangle {
                         x: 0px; y: 0px;
@@ -168,7 +168,7 @@ export component SimpleWaterfall inherits Rectangle {
                             y: 0px;
                             width: 2px;
                             height: m.row < 0 ? 8px : 4px + m.row * 22px;
-                            background: #ffffffb0;
+                            background: Theme.picture-ink.with-alpha(0.69);
                         }
                         if m.row >= 0 : Caption {
                             x: max(0px, min(well.width - self.width, m.pos * well.width - self.width / 2));
@@ -227,13 +227,13 @@ export component SimpleWaterfall inherits Rectangle {
                         y: (well.height - self.height) / 2;
                         width: well.width - 24px;
                         height: why.preferred-height + 16px;
-                        background: #000000e0;
+                        background: Theme.picture-shade.with-alpha(0.878);
                         border-radius: 4px;
                         why := Text {
                             x: 10px;
                             width: parent.width - 20px;
                             text: SimpleWaterfallModel.note;
-                            color: #ffffff;
+                            color: Theme.picture-ink;
                             font-size: 14px;
                             wrap: word-wrap;
                             horizontal-alignment: center;

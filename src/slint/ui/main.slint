@@ -597,7 +597,7 @@ export component MainWindow inherits Window {
                     brand := HorizontalLayout {
                         spacing: 8px; alignment: start;
                         Image { source: @image-url("icons/fox.svg"); width: 18px; height: 18px; y: (parent.height - 18px) / 2; }
-                        Text { text: "FoxSDR"; font-weight: Theme.weight-semibold; color: Theme.fg; vertical-alignment: center; accessible-role: button; accessible-label: @tr("FoxSDR {} menu", root.version); }   // not-translated: the product name
+                        Text { text: "FoxSDR"; font-weight: Theme.weight-semibold; color: Theme.fg; vertical-alignment: center; accessible-role: button; accessible-label: @tr("FoxSDR {} menu", root.version); accessible-action-default => { root.brand-clicked(); } }   // not-translated: the product name
                         Text { text: root.version; font-family: Theme.font-mono; color: Theme.muted; vertical-alignment: center; }
                         if root.preview : VerticalLayout { alignment: center;
                             Chip { label: @tr("SLINT PREVIEW"); tone: ChipTone.warn; tooltip: @tr("A preview of the Slint window: it works on a copy of your settings and never writes the real ones."); }

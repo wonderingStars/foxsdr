@@ -348,6 +348,7 @@ private:
     std::map<std::string, foxsdr::slintkit::Section> faceSection_;
     FaceSort faceSort_;
     std::string faceFramed_;                              // the plugin whose map this opening has already framed
+    foxsdr::slintkit::HeldMapView faceHeld_;              // ...and that map's view, kept across Stop and Start
     std::shared_ptr<slint::VectorModel<PageTab>> pagesModel_;
     std::string pagesSig_;
     std::map<std::string, PictureBuffer> pictures_;

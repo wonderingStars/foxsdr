@@ -274,7 +274,7 @@ component HoldKey inherits Rectangle {
     border-width: Theme.hairline;
     border-color: !root.enabled ? Theme.key-line.with-alpha(0.5) : root.on-air ? Theme.danger-strong-line : Theme.key-line;
     background: !root.enabled ? Theme.key-disabled-bg : root.on-air ? Theme.lamp-red : area.pressed ? Theme.accent : root.hot ? Theme.menu-hot : Theme.key-bg;
-    accessible-role: button;
+    accessible-role: button;   // no-default-action: push to talk is HELD; a single "click" must never key the transmitter
     accessible-label: "PTT";   // not-translated: the key's own caption, as the ImGui window draws it
     accessible-description: root.tooltip;
     accessible-enabled: root.enabled;
