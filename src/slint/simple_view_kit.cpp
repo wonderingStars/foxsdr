@@ -80,9 +80,10 @@ int KitPublisher::faceOpen(const std::string& file, Section s, bool nearestFirst
 
 void KitPublisher::faceFrameMap(const std::string& file, bool haveHome, double latDeg, double lonDeg) {
     const PluginRow* r = rowByFile(kit_.lists().rows, file);
-    if (r == nullptr || faceFramed_ == r->name) { return; }
+    if (r == nullptr) { return; }
     MapPage* pg = findMapPage(kit_.mapPages(), r->name);
     if (pg == nullptr) { return; }   // the plugin has no map page yet: asked again on the next tick
+    if (faceFramed_ == r->name) { (void)keepMapView(faceHeld_, *pg); return; }   // framed already: its view is remembered, and put back after Stop and Start
     std::vector<cascade::core::HostTrack> mine;
     for (const cascade::core::HostTrack& t : kit_.tracks()) { if (t.plugin == r->name) { mine.push_back(t); } }
     const MapSurface& ms = surfaceFor(r->name);
@@ -90,6 +91,7 @@ void KitPublisher::faceFrameMap(const std::string& file, bool haveHome, double l
     if (!foxsdr::simpleview::frameFaceView(haveHome, latDeg, lonDeg, mine, aspect, pg->centreLat, pg->centreLon, pg->spanDeg)) { return; }   // nothing to open round yet
     pg->viewFitted = true;
     pg->followedId.clear();
+    holdMapView(faceHeld_, *pg);
     faceFramed_ = r->name;
 }
 

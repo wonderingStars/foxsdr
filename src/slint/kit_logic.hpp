@@ -267,7 +267,14 @@ struct MapPage {
     bool viewFitted = false;
     std::string followedId, selectedId;
     bool followAsk = false;   // a drag was tried while following: the page asks "Stop following?" (window gaps lane 4)
+    bool held = false;        // a HeldMapView is keeping this page's view (a page made anew has it false)
 };
+// THE VIEW OF A MAP ACROSS STOP AND START (0.99.122): the Simple view frames a plugin's map once per opening; stopping the plugin removes the page and starting it makes a new one on the whole
+// world. holdMapView takes the page into keeping when it is framed; keepMapView, asked on every later tick, remembers the view of a held page and puts it back on a page of the same plugin
+// that was made anew. false: this page is not the held plugin's.
+struct HeldMapView { std::string plugin; double centreLat = 20.0, centreLon = 0.0, spanDeg = 180.0; };
+void holdMapView(HeldMapView& held, MapPage& pg);
+bool keepMapView(HeldMapView& held, MapPage& pg);
 void syncMapPages(std::vector<MapPage>& pages, const std::vector<std::string>& trackPluginNames, const std::vector<PluginRow>& rows);
 MapPage* findMapPage(std::vector<MapPage>& pages, const std::string& plugin);
 // A drag on the map (window gaps lane 4, rows 372, 1719 to 1721): true when it moves the map; false when a target is followed - the map stays on it and the page asks "Stop following?" (the classic's rule).

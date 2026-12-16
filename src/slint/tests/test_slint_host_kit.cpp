@@ -704,5 +704,27 @@ int main() {
         EQ(mapPageWhy("Satellite Tracker", false, 0), std::string("Satellite Tracker has given no position."));
     }
 
+    // STOP, THEN START (0.99.122, UT1 8): a stopped plugin's map page is removed and a new one, on the whole world, is made. The view the person had comes back.
+    {
+        std::vector<MapPage> pages;
+        const std::vector<PluginRow> none;
+        syncMapPages(pages, {"ADS-B"}, none);
+        HeldMapView held;
+        MapPage* pg = findMapPage(pages, "ADS-B");
+        holdMapView(held, *pg);                                  // the face has framed it: the person's position, 6 degrees wide
+        pg->centreLat = 51.5; pg->centreLon = -0.1; pg->spanDeg = 6.0; pg->viewFitted = true;
+        CHECK(keepMapView(held, *pg));                           // remembered
+        pg->centreLat = 52.0; pg->spanDeg = 2.0;                 // the person zooms and pans
+        CHECK(keepMapView(held, *pg));
+        syncMapPages(pages, {}, none);                           // Stop
+        syncMapPages(pages, {"ADS-B"}, none);                    // Start
+        pg = findMapPage(pages, "ADS-B");
+        CHECK(pg->spanDeg == 180.0);
+        CHECK(keepMapView(held, *pg));
+        CHECK(pg->centreLat == 52.0 && pg->centreLon == -0.1 && pg->spanDeg == 2.0 && pg->viewFitted);
+        std::vector<MapPage> other;
+        syncMapPages(other, {"AIS"}, none);
+        CHECK(!keepMapView(held, other[0]) && other[0].spanDeg == 180.0);   // another plugin's page takes nothing
+    }
     return testSummary("test_slint_host_kit");
 }
