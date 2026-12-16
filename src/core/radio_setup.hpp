@@ -52,6 +52,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace cascade::core::radiosetup {
@@ -70,6 +71,7 @@ inline constexpr const char* kFamilyHackRf = "hackrf";
 inline constexpr const char* kFamilySdrPlay = "sdrplay";
 inline constexpr const char* kFamilyUsrp = "usrp";
 inline constexpr const char* kFamilyLime = "lime";
+inline constexpr const char* kFamilyRx888 = "rx888";   // a guess only (Finding::maybe): the RX888's ids are Cypress FX3's own
 // THE FAMILIES OF THE OTHER NATIVE DRIVERS (mustfix-b, C3): each one's USB ids are read from the driver's own match table (hydraSdrUsbIds, aorUsbIds,
 // icr8600UsbIds, msi2500::usbIds), never from memory, so a radio the application can drive and Windows cannot give a usable driver is seen too. The RX888 is NOT here: its
 // two ids (04b4:00f1, 04b4:00f3) are Cypress FX3's own, which every FX3 board shares, so an id alone cannot say "RX888" (tests/test_radio_setup.cpp holds that decision).
@@ -271,6 +273,8 @@ struct Finding {
     // 0.99.121 (lane RK1): the maker's software is INSTALLED and its service is stopped (SDRplay API Service). The setup's radio check offers no download page for this
     // one: the person is told to start the service, and the check watches for it to run. False for every other finding.
     bool serviceStopped = false;
+    // 0.99.122: A GUESS, SHOWN AND NEVER COUNTED OR REPORTED: a bare Cypress FX3 id without the WinUSB driver, which may be an RX888.
+    bool maybe = false;
 };
 
 struct Findings {
@@ -294,6 +298,9 @@ Findings assess(const Inventory& inv);
 // read one, and a made-up one would split a radio from the one the scan reports). A radio that is usable, and a finding about no radio, are not filed (the scan reports
 // the usable ones with their own identity). Each distinct (identifier, binding) goes once per session. Safe to call every frame; never throws.
 void noteFindings(const Findings& f);
+
+// The (kind word, family) pairs noteFindings() counts: every finding but a guess (Finding::maybe); a guess standing alone counts as "no-device", as before it was named.
+std::vector<std::pair<std::string, std::string>> countsFor(const Findings& f);
 
 // THE LINES FOR THE DIAGNOSTICS LOG, each a whole fact and each short enough
 // for the log's 191-byte line (a longer one is cut where it stands, and the

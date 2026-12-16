@@ -327,6 +327,7 @@ void Engine::reopenRemembered(const cascade::gui::RememberedSource& m, const std
     req.kind = m.kind;
     req.args = (req.kind == "soapy") ? m.soapyArgs : m.nativeArgs;
     req.requestRateHz = m.sampleRateHz > 0.0 ? m.sampleRateHz : 2.0e6;  // (the panel's default rate)
+    req.rateUnchosen = !(m.sampleRateHz > 0.0);
     req.row = -1;
     if (req.kind != "soapy") {
         for (std::size_t i = 0; i < nativeDevices_.size(); ++i) {

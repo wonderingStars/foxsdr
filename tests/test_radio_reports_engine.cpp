@@ -90,6 +90,7 @@ std::atomic<bool> g_refuseTune{false};           // the fake radio refuses a tun
 std::atomic<bool> g_netFault{false};             // the fake radio latches a fault the way a network source's reader does (faulted + deviceDead, no driver helper)
 std::atomic<bool> g_refuseAsRange{false};        // ...and its own report of a refused tune says "outside what this radio can do" (as the RTL-SDR driver does)
 std::atomic<bool> g_coerceRate{false};           // the fake radio takes a rate and runs at another one
+std::vector<double> g_rateList;                  // not empty: the fake radio has only these rates and runs at the nearest (as an Airspy HF+ does)
 
 std::atomic<bool> g_realTcp{false};   // the "rtltcp" kind is the REAL RtlTcpSource (against a local listener), not the scripted fake
 std::atomic<int> g_soapyFailures{0};  // fail this many more SoapySDR opens, as a radio that is not there
@@ -108,7 +109,15 @@ public:
     bool running() const override { return !abort_; }
     bool selfPaced() const override { return true; }
     double sampleRateHz() const override { return rate_; }
-    bool setSampleRateHz(double hz) override { rate_ = g_coerceRate.load() ? 2.048e6 : hz; return true; }
+    bool setSampleRateHz(double hz) override {
+        if (!g_rateList.empty()) {
+            rate_ = g_rateList.front();
+            for (const double r : g_rateList) { if (std::fabs(r - hz) < std::fabs(rate_ - hz)) { rate_ = r; } }
+            return true;
+        }
+        rate_ = g_coerceRate.load() ? 2.048e6 : hz;
+        return true;
+    }
     double centerFrequencyHz() const override { return centre_; }
     bool setCenterFrequencyHz(double hz) override {
         if (g_refuseTune.load() && (hz < 24.0e6 || !g_refuseAsRange.load())) {
@@ -161,7 +170,7 @@ public:
         return false;
     }
     std::string antenna() const override { return {}; }
-    std::vector<double> supportedSampleRatesHz() const override { return {2.4e6}; }
+    std::vector<double> supportedSampleRatesHz() const override { return g_rateList.empty() ? std::vector<double>{2.4e6} : g_rateList; }
     bool frequencyRangeHz(double& lo, double& hi) const override { lo = 24.0e6; hi = 1766.0e6; return true; }
     bool deviceDead() const override { return g_netFault.load(); }
     bool faulted() const override { return g_netFault.load(); }
@@ -858,6 +867,7 @@ cascade::core::AppConfig savedRadio() {
 }
 
 void resetFake() {
+    g_rateList.clear();
     g_failures = 0;
     g_failText.clear();
     g_hold = false;
@@ -2913,6 +2923,58 @@ std::string fromOf(const std::vector<json>& q, const char* control) {
     return hits[0]["body"].value("from", std::string("(no field)"));
 }
 
+// WHEN NOBODY CHOSE A RATE, THE PROGRAM ASKS ONE THE RADIO HAS (0.99.122). Field data to 16 Dec 2026: an Airspy HF+ and an Airspy R2 filed "cannot run at the sample rate
+// asked", and showed the coercion line, at every first open, for the 2 MS/s the program itself had picked. A rate the person chose, or a saved one, is as before.
+static void unchosenRateScenarios(std::vector<json>& everything) {
+    auto keep = [&everything](const std::vector<json>& m) { everything.insert(everything.end(), m.begin(), m.end()); };
+    struct Case {
+        const char* what;
+        std::vector<double> rates;
+        double saved;        // > 0: the radio comes back by the start-up restore with this saved rate; 0: it is picked from the list
+        double wantRate;
+        bool wantReport;
+    };
+    const std::vector<Case> cases = {
+        {"picked, no 2 MS/s: the nearest it has, nothing said", {192000.0, 384000.0, 768000.0, 912000.0}, 0.0, 912000.0, false},
+        {"picked, only 2.5 and 10 MS/s: 2.5, nothing said", {10.0e6, 2.5e6}, 0.0, 2.5e6, false},
+        {"picked, has 2 MS/s: 2 MS/s as before", {250000.0, 2.0e6, 2.4e6}, 0.0, 2.0e6, false},
+        {"a saved rate the radio has not got: as before, said", {192000.0, 912000.0}, 2.0e6, 912000.0, true},
+    };
+    int n = 60;
+    for (const Case& k : cases) {
+        std::printf("  nobody chose a rate: %s\n", k.what);
+        resetFake();
+        g_rateList = k.rates;
+        const std::string args = radioArgs(++n);
+        th::TestWindow app;
+        Rig rig("unchosen");
+        rig.start();
+        Access::scanNative(app);
+        if (k.saved > 0.0) {
+            cascade::core::AppConfig cfg = savedRadioAs(args);
+            cfg.sampleRateHz = k.saved;
+            Access::restore(app, cfg);
+        } else {
+            Access::selectNative(app, 0);
+            CHECK(Access::settle(app));
+        }
+        CHECK(Access::deviceOpen(app));
+        const double got = Access::savedConfig(app).sampleRateHz;
+        if (got != k.wantRate) { std::printf("    runs at %.0f, wanted %.0f\n", got, k.wantRate); }
+        CHECK(got == k.wantRate);
+        const std::vector<json> q = queued(rig.qdir());
+        int refused = 0;
+        for (const json& m : ofKind(q, "radio_settings")) { refused += m["body"].value("refused", std::string()) == "rate" ? 1 : 0; }
+        if ((refused > 0) != k.wantReport) { std::printf("    %d rate refusals reported\n", refused); }
+        CHECK((refused > 0) == k.wantReport);
+        const std::string line = Access::sourceError(app);
+        if (line.empty() == k.wantReport) { std::printf("    source line: \"%s\"\n", line.c_str()); }
+        CHECK(line.empty() != k.wantReport);
+        keep(q);
+    }
+    g_rateList.clear();
+}
+
 #if defined(_MSC_VER)
 __declspec(noinline)
 #endif
@@ -3352,6 +3414,12 @@ int main(int argc, char** argv) {
         retryJournalScenarios(mine);
         savedRadioArrivalScenarios(mine);
         return testSummary("test_radio_reports_engine (savedradio only)");
+    }
+    // The rate nobody chose, alone: FOXSDR_RRE_ONLY=unchosen.
+    if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "unchosen") {
+        std::vector<json> mine;
+        unchosenRateScenarios(mine);
+        return testSummary("test_radio_reports_engine (unchosen rate only)");
     }
     // The `from` word's scenarios alone: FOXSDR_RRE_ONLY=from.
     if (const char* only = std::getenv("FOXSDR_RRE_ONLY"); only != nullptr && std::string(only) == "from") {
@@ -4009,6 +4077,7 @@ int main(int argc, char** argv) {
         if (!closes.empty()) { CHECK(closes[0]["body"]["cause"] == "quit"); }
     }
 
+    unchosenRateScenarios(everything);
     settingFromScenarios(everything);
     // THE SAME AGAIN WITH THE RADIO'S WORKER SLOWER THAN THE INLINE WAIT (a busy PC, a slow USB radio): each report is filed on a LATER pass, and must still
     // be there with the same word, which the radio's lane carries across (RadioOpLane::Op::context). Break-it: drop that carry, or Access::lanesIdle.

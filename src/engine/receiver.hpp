@@ -87,6 +87,8 @@ struct DeviceOpenResult {
     std::string error;
     int row = -1;
     double requestRateHz = 0.0;
+    // Nobody chose requestRateHz: it is the program's default, and the open takes the nearest rate the radio has (core/rate_follow_status.hpp rateWhenNobodyChose).
+    bool rateUnchosen = false;
     // How long the worker's open took, in milliseconds (set by the worker as it answers; -1 until then): the radio failure report's `openMs` and the journal's.
     long long openMs = -1;
 // The frequency the user was listening to when they changed device.

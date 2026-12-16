@@ -503,5 +503,31 @@ int main() {
         CHECK(line.empty());
     }
 
+    // --- 10. The rate the program picks when nobody chose one (rate_follow_status.hpp rateWhenNobodyChose). -------------------------
+    {
+        using cascade::gui::rateWhenNobodyChose;
+        constexpr double kDefault = 2.0e6;
+        const std::vector<double> hfPlus = {192000.0, 256000.0, 384000.0, 456000.0, 768000.0, 912000.0};
+        CHECK(rateWhenNobodyChose("airspyhf", kDefault, hfPlus) == 912000.0);
+        CHECK(rateWhenNobodyChose("airspy", kDefault, {2.5e6, 10.0e6}) == 2.5e6);
+        CHECK(rateWhenNobodyChose("airspy", kDefault, {10.0e6, 2.5e6}) == 2.5e6);        // whatever order the radio lists them
+        CHECK(rateWhenNobodyChose("airspy", kDefault, {3.0e6, 6.0e6}) == 3.0e6);
+        CHECK(rateWhenNobodyChose("hpsdr1", 192000.0, {48000.0, 96000.0, 192000.0}) == 192000.0);
+        // a radio that has the default is not changed at all
+        CHECK(rateWhenNobodyChose("rtlsdr", kDefault, cascade::source::Rtl2832u::supportedRatesHz()) == kDefault);
+        CHECK(rateWhenNobodyChose("sdrplay", kDefault, cascade::source::sdrPlaySupportedRatesHz()) == kDefault);
+        CHECK(rateWhenNobodyChose("hackrf", kDefault, cascade::source::HackRfSource().supportedSampleRatesHz()) == kDefault);
+        CHECK(rateWhenNobodyChose("rtlsdr", kDefault, {1999999.5, 2.4e6}) == kDefault);  // a driver's own rounding is the same rate
+        // no list: as asked
+        CHECK(rateWhenNobodyChose("airspyhf", kDefault, {}) == kDefault);
+        CHECK(rateWhenNobodyChose("airspyhf", kDefault, {0.0, -1.0}) == kDefault);
+        // a SoapySDR list is a sample of what the driver takes: as asked
+        CHECK(rateWhenNobodyChose("soapy", kDefault, {1.0e6, 4.0e6}) == kDefault);
+        CHECK(rateWhenNobodyChose("soapyremote", kDefault, {1.0e6, 4.0e6}) == kDefault);
+        // a Pluto's menu is steps of a range: inside the range as asked, below it the lowest it has
+        CHECK(rateWhenNobodyChose("pluto", kDefault, {520833.0, 2.5e6, 61.44e6}) == kDefault);
+        CHECK(rateWhenNobodyChose("pluto", kDefault, {2083333.0, 2.5e6, 3.0e6, 61.44e6}) == 2083333.0);
+    }
+
     return testSummary("test_rate_follow");
 }

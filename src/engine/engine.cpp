@@ -2876,6 +2876,8 @@ void Engine::launchDeviceOpen(DeviceOpenResult r, const std::string& busyLabel) 
         // A rate refusal is not fatal (the panel shows the actual readback
         // either way) but is surfaced - and so is a rate the driver coerced
         // on a call that succeeded.
+        // a default nobody chose becomes a rate this radio has, before it is asked (no refusal to report, no coercion line)
+        if (r.rateUnchosen) { r.requestRateHz = cascade::gui::rateWhenNobodyChose(r.kind, r.requestRateHz, dev->supportedSampleRatesHz()); }
         r.error = cascade::gui::applySourceRate(*dev, r.requestRateHz, r.error, /*explicitRequest=*/false, "open").sourceError;
         // AN RSP IS TUNED BEFORE ITS STREAM STARTS (0.99.36). The carry-across
         // tune below in finishDeviceOpen runs after setSource has started the
@@ -3136,6 +3138,7 @@ void Engine::launchSavedRadioOpen(bool arrival, bool startHeld) {
         }
     }
     req.requestRateHz = rx().restoreKeep_.sampleRateHz > 0.0 ? rx().restoreKeep_.sampleRateHz : kSoapyRateHz[kSoapyRateDefaultIndex];
+    req.rateUnchosen = !(rx().restoreKeep_.sampleRateHz > 0.0);
     // The combo row of this radio when this machine still lists it, as the restore finds it; -1 otherwise (the preview then names the live source).
     req.row = -1;
     if (req.kind != "soapy") {
@@ -3290,6 +3293,7 @@ void Engine::openPlutoAt(const std::string& args) {
     req.args = args;
     req.row = sourceSel_;
     req.requestRateHz = kSoapyRateHz[kSoapyRateDefaultIndex];
+    req.rateUnchosen = true;
     req.keepCenterHz = keepCenterHz;
     launchDeviceOpen(std::move(req), "ADALM-Pluto at " + uri);
 }
@@ -3328,6 +3332,7 @@ void Engine::openRtlTcpAt(const std::string& args) {
     req.args = std::string("rtltcp=") + addr;
     req.row = sourceSel_;
     req.requestRateHz = kSoapyRateHz[kSoapyRateDefaultIndex];
+    req.rateUnchosen = true;
     req.keepCenterHz = keepCenterHz;
     launchDeviceOpen(std::move(req), "rtl_tcp server at " + addr);
 }
@@ -3581,6 +3586,7 @@ void Engine::selectSource(int idx, std::optional<double> carryAirHz) {
     req.fallbackSoapyArgs = fallbackSoapyArgs;
     req.row = idx;
     req.requestRateHz = rate;
+    req.rateUnchosen = true;   // a pick from the list names no rate
     req.keepCenterHz = keepCenterHz;
     req.closedRadio = std::move(closedRadio);
     req.closedLabel = std::move(closedLabel);

@@ -317,6 +317,24 @@ int main() {
         release = true;
         std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    {   // 0.99.122: a device that only MAY be an RX888 (a bare Cypress FX3 id) is shown to the person and filed nowhere
+        Rig t;
+        t.start();
+        rs::Inventory inv;
+        inv.probed = true;
+        inv.usbListed = true;
+        rs::UsbNode fx;
+        fx.vid = 0x04b4;
+        fx.pid = 0x00f3;
+        fx.deviceId = fx.instanceId = "USB\\VID_04B4&PID_00F3\\SECRETSERIAL2";
+        fx.isDeviceNode = true;
+        fx.problemCode = 28;
+        inv.usb.push_back(fx);
+        const rs::Findings f = rs::assess(inv);
+        CHECK(f.items.size() == 1 && f.items[0].family == "rx888");
+        rs::noteFindings(f);
+        CHECK(ofKind(t.flush(), "radio_found").empty());
+    }
     {   // radio_found for a radio with no usable driver: filed once, with the USB id and the product name, no serial; a usable radio is not filed
         Rig t;
         t.start();

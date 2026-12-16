@@ -6489,6 +6489,9 @@
   "{} unread": "{} lugemata",
   "{}, running": "{}, töötab",
   "{}: starts next time": "{}: käivitub järgmisel korral",
-  "Åland Islands": "Ahvenamaa"
+  "Åland Islands": "Ahvenamaa",
+  "May be an RX888: the WinUSB driver is missing": "Võib olla RX888: WinUSB-draiver puudub",
+  "A Cypress FX3 USB device is plugged in without the WinUSB driver. An RX888 receiver looks like this, and so does some other USB 3 hardware, so FoxSDR cannot tell which it is.": "Ühendatud on Cypress FX3 USB-seade ilma WinUSB-draiverita. Nii paistab RX888 vastuvõtja, aga ka mõni muu USB 3 riistvara, seega ei saa FoxSDR öelda, kumb see on.",
+  "If it is your RX888: install the WinUSB driver with Zadig (zadig.akeo.ie): tick Options -> List All Devices, select the device, choose WinUSB and click Replace Driver, then press CHECK AGAIN. An RX888 may need this twice: once as it is plugged in, and once more after FoxSDR has loaded its firmware.": "Kui see on teie RX888: paigaldage WinUSB-draiver programmiga Zadig (zadig.akeo.ie): märkige Options -> List All Devices, valige seade, valige WinUSB ja klõpsake Replace Driver, seejärel vajutage \"KONTROLLI UUESTI\". RX888 võib seda vajada kaks korda: korra sellisena, nagu see ühendatakse, ja veel kord pärast seda, kui FoxSDR on laadinud selle püsivara."
  }
 }
