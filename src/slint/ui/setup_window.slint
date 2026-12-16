@@ -535,6 +535,7 @@ export component SetupWindow inherits Window {
                         background: Theme.field;
                         border-width: 1px;
                         border-color: ti.has-focus ? Theme.accent : Theme.line-strong;
+                        if ti.text == "" : Text { x: 12px; height: parent.height; text: @tr("Find"); color: Theme.dim; font-size: 15px; vertical-alignment: center; accessible-role: none; }
                         ti := TextInput {
                             x: 12px;
                             width: parent.width - 24px;
@@ -544,7 +545,7 @@ export component SetupWindow inherits Window {
                             color: Theme.fg;
                             text: root.town;
                             accessible-role: text-input;
-                            accessible-label: root.privacy-line;
+                            accessible-label: @tr("Find");
                             edited => { root.act("loc.town", 0, self.text); }   // not-translated: the host's own action word
                         }
                     }
@@ -557,7 +558,7 @@ export component SetupWindow inherits Window {
         Rectangle {
             height: 70px;
             background: Theme.strip;
-            Rectangle { height: 1px; background: Theme.line; }
+            Rectangle { y: 0px; height: 1px; background: Theme.line; }
             HorizontalLayout {
                 padding-left: 24px;
                 padding-right: 24px;

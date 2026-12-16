@@ -192,6 +192,24 @@ void pressesReach() {
     CHECK(r.screen() == Screen::Radio);
 }
 
+// 0.99.122: THE FOOT'S DIVIDING LINE is the first row of the foot band. It had no y of its own, so Slint centred it in the band and drew it through "Not now" and "Save".
+void footLine() {
+    auto win = SetupWindow::create();
+    Rig r("foot");
+    addRtl(r.w.inv, "USB\\A", true);
+    unsigned gen = ~0u;
+    foxsdr::setupwin::publishView(*win, r.host->view(), gen, true);
+    const Frame f = foxsdr::slinttest::render(win->window(), kW, kH);
+    const auto strip = f.at(5, kH - 10);
+    CHECK(!f.near(5, kH - 70, strip, 1));   // the line
+    int stray = 0, at = -1;
+    for (int y = kH - 69; y < kH; ++y) {
+        if (!f.near(5, y, strip, 1)) { ++stray; at = y; }
+    }
+    CHECK(stray == 0);
+    if (stray != 0) { std::printf("      %d rows below the foot's top are not the foot's ground (the last at y=%d of %d)\n", stray, at, kH); }
+}
+
 }  // namespace
 
 int main() {
@@ -203,6 +221,7 @@ int main() {
     fs::create_directories(baseDir());
     pictures();
     pressesReach();
+    footLine();
     std::error_code ec;
     fs::remove_all(baseDir(), ec);
     std::printf("pictures in %s\n", g_out.string().c_str());
