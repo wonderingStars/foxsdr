@@ -144,11 +144,19 @@ export component ElidedHint inherits Rectangle {
     // the pointer is over it through `hovered`.
     in property <bool> pointer: true;
     in property <bool> hovered;
-    out property <bool> elided: label.preferred-width > label.width + 0.5px;
+    // SMALLER, THEN FOLDED, THEN CUT (0.99.122): with `min-font-size` a long translation is first set smaller, down to that size and no further; with `max-lines` it then folds.
+    in property <length> min-font-size: self.font-size;
+    in property <int> max-lines: 1;
+    probe := Text { visible: false; text: root.text; font-family: root.family; font-size: root.font-size; font-weight: root.font-weight; letter-spacing: root.letter-spacing; accessible-role: none; }
+    property <length> natural: probe.preferred-width;
+    property <bool> fits: root.max-lines > 1 || root.natural <= root.width + 0.5px;
+    property <length> size: root.fits || root.min-font-size >= root.font-size ? root.font-size : max(root.min-font-size, root.font-size * (root.width / root.natural) * 0.97);
+    property <int> lines: root.max-lines <= 1 || root.width <= 0px ? 1 : min(root.max-lines, max(1, ceil(root.natural * 1.12 / root.width)));
+    out property <bool> elided: root.max-lines > 1 ? root.natural * 1.12 > root.width * root.max-lines : label.preferred-width > label.width + 0.5px;
     property <bool> own-hover;
     min-width: 0px;
-    preferred-width: label.preferred-width;
-    preferred-height: label.preferred-height;
+    preferred-width: root.natural;
+    preferred-height: probe.preferred-height * root.lines;
     label := Text {
         x: 0px;
         y: 0px;
@@ -157,9 +165,10 @@ export component ElidedHint inherits Rectangle {
         text: root.text;
         color: root.ink;
         font-family: root.family;
-        font-size: root.font-size;
+        font-size: root.size;
         font-weight: root.font-weight;
-        letter-spacing: root.letter-spacing;
+        letter-spacing: root.size < root.font-size ? 0px : root.letter-spacing;
+        wrap: root.max-lines > 1 ? word-wrap : no-wrap;
         horizontal-alignment: root.horizontal-alignment;
         vertical-alignment: center;
         overflow: elide;

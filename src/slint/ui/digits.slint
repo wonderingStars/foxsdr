@@ -358,6 +358,7 @@ export component FrequencyCounter inherits Rectangle {
         ink: (root.converter-text != "" && root.converter-warn) ? Theme.chip-warn-fg : Theme.faint;
         family: Theme.font-mono;   // not font-digits: the converter's own words are translated and CJK ones need the language's face (docs 6.62)
         font-size: Theme.font-tiny;
+        min-font-size: 8px;
         letter-spacing: 0.9px;
         horizontal-alignment: TextHorizontalAlignment.center;
     }

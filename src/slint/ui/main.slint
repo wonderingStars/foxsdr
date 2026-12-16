@@ -726,7 +726,7 @@ export component MainWindow inherits Window {
                             if root.compact-strip : SelectKey { value: root.modes[root.mode-index]; tooltip: @tr("Mode - the eight modes as a list (Ctrl+F ... Ctrl+R)");
                                 clicked => { root.mode-picker-requested(self.absolute-position.x, self.absolute-position.y + self.height); } }
                         }
-                        ElidedHint { text: root.mode-hint; max-width: root.compact-strip ? 130px : 440px; }
+                        ElidedHint { text: root.mode-hint; max-width: !root.compact-strip ? 440px : root.width >= 1560px ? 230px : 130px; max-lines: 3; }   // folds: the passband, the step and where the rest is
                     }
                     VLine { x: sb.x-lanes - 15px; y: (Theme.strip-h - 72px) / 2; }
 
@@ -771,7 +771,7 @@ export component MainWindow inherits Window {
                                 tooltip: root.bias-tooltip; accessible-label: root.bias-tee-on ? @tr("Bias tee on") : @tr("Bias tee off - asks before switching on");
                                 clicked => { if (root.bias-tee-on) { root.bias-tee-clicked(); } else { root.bias-question-open = true; } } }
                         }
-                        ElidedHint { text: root.bias-hint; }
+                        ElidedHint { text: root.bias-hint; min-font-size: 8px; }   // ONE line: a second one here made the strip taller and pushed the page under the offer strip at 1024x640
                     }
             }
         }

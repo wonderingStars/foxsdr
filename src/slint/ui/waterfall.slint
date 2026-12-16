@@ -311,15 +311,18 @@ export component WaterfallView inherits Rectangle {
     dbl := Timer { interval: 500ms; running: false; triggered => { self.running = false; } }
 
     // ================= the age strip =================
-    ElidedHint {   // the age caption shares the gutter with the age ticks: a longer word elides and its tip says it (docs 6.62; ВОЗРАСТ was cut at the gutter's edge)
+    age-cap := ElidedHint {   // the age caption shares the gutter with the age ticks: a longer word elides and its tip says it (docs 6.62; ВОЗРАСТ was cut at the gutter's edge)
         x: 6px; y: 4px; width: max(0px, root.gutter-w - 8px); height: self.preferred-height;
         text: root.age-caption.to-uppercase();
         family: Theme.font-ui; font-size: Theme.font-tiny; font-weight: Theme.weight-semibold;
         letter-spacing: Theme.cap-spacing * 0.9;
         ink: Theme.dim;
     }
-    for t in root.age-ticks : ElidedHint {
-        x: 8px; y: t.pos * root.pic-h;
+    for t[i] in root.age-ticks : ElidedHint {
+        // never over the caption ("jetzt" was printed over "ALTER" in a short picture): the first figure moves down to it, another that would land there is left out
+        property <length> top: age-cap.y + age-cap.height + 1px;
+        visible: i == 0 || t.pos * root.pic-h >= self.top + 11px;
+        x: 8px; y: max(t.pos * root.pic-h, self.top);
         width: max(0px, root.gutter-w - 10px);
         height: self.preferred-height;
         text: t.label;

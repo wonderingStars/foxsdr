@@ -323,10 +323,10 @@ export component RailKey inherits Rectangle {
     callback clicked();
     out property <bool> has-focus: fs.has-focus;
 
-    // A translated caption wider than the key is set smaller, not cut off ("DEKODIEREN", "WERKZEUGE"); under 7 px it elides.
+    // A translated caption wider than the key is set smaller, not cut off ("DEKODIEREN", "WERKZEUGE"); never under 8 px: from there it elides and the tip says it.
     cap-probe := Text { visible: false; text: root.caption; font-family: Theme.font-ui; font-size: Theme.font-tiny; font-weight: Theme.weight-semibold; letter-spacing: 0.4px; accessible-role: none; }
     property <bool> cap-fits: cap-probe.preferred-width <= Theme.rail-key - 2px;
-    property <length> cap-size: root.cap-fits ? Theme.font-tiny : max(7px, Theme.font-tiny * ((Theme.rail-key - 4px) / cap-probe.preferred-width));
+    property <length> cap-size: root.cap-fits ? Theme.font-tiny : max(8px, Theme.font-tiny * ((Theme.rail-key - 4px) / cap-probe.preferred-width));
     property <bool> hot: area.has-hover && root.enabled;
     property <color> ink: !root.enabled ? Theme.key-disabled-fg : root.alert ? (root.alert-critical ? Theme.chip-err-fg : Theme.chip-warn-fg) : root.on ? Theme.accent : Theme.muted;
 

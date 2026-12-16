@@ -6574,6 +6574,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR konumunuzu bilgisayarınızda tutar. Sokak haritaları OpenStreetMap'ten gelir; onun sunucusu internet adresinizi ve haritanın hangi alanı gösterdiğini görür, sonuna kadar yakınlaştırdığınızda yaklaşık bir sokak ayrıntısında. Sokak haritalarını Standart görünümde, Eklentiler altında kapatabilirsiniz.",
   "Leave them empty if you are not sure.": "Emin değilseniz boş bırakın.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR bu radyoyu kullanmayı sürdürür. Başka birini seçmezseniz burada hiçbir şey değişmez.",
-  "Street maps: included": "Sokak haritaları: dahil"
+  "Street maps: included": "Sokak haritaları: dahil",
+  "Help: the manual": "Yardım: kullanım kılavuzu",
+  "Quit": "Çıkış",
+  "CLASSIC": "KLASİK",
+  "FLOOR %s · CEILING %s · auto": "TABAN %s · TAVAN %s · oto",
+  "FLOOR %s · CEILING %s · manual": "TABAN %s · TAVAN %s · manuel"
  }
 }

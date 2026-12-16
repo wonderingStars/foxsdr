@@ -6574,6 +6574,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR beholder posisjonen din på datamaskinen din. Gatekartene kommer fra OpenStreetMap, og serveren deres ser internettadressen din og hvilket område kartet viser, ned til omtrent én gate når du zoomer helt inn. Du kan slå av gatekart i Standard-visningen, under Tillegg.",
   "Leave them empty if you are not sure.": "La dem stå tomme hvis du ikke er sikker.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR fortsetter å bruke denne radioen. Ingenting endres her med mindre du velger en annen.",
-  "Street maps: included": "Gatekart: inkludert"
+  "Street maps: included": "Gatekart: inkludert",
+  "Help: the manual": "Hjelp: håndboken",
+  "Quit": "Avslutt",
+  "CLASSIC": "KLASSISK",
+  "FLOOR %s · CEILING %s · auto": "GULV %s · TAK %s · auto",
+  "FLOOR %s · CEILING %s · manual": "GULV %s · TAK %s · manuell"
  }
 }

@@ -6574,6 +6574,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR laiko jūsų buvimo vietą jūsų kompiuteryje. Gatvių žemėlapiai gaunami iš OpenStreetMap, kurio serveris mato jūsų interneto adresą ir kurią sritį rodo žemėlapis, visiškai priartinus maždaug gatvės tikslumu. Gatvių žemėlapius galite išjungti rodinyje „Standartinis“, skiltyje „Papildiniai“.",
   "Leave them empty if you are not sure.": "Jei nesate tikri, palikite tuščius.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR toliau naudoja šį radiją. Čia niekas nesikeičia, nebent pasirinksite kitą.",
-  "Street maps: included": "Gatvių žemėlapiai: įtraukti"
+  "Street maps: included": "Gatvių žemėlapiai: įtraukti",
+  "Help: the manual": "Žinynas: vadovas",
+  "Quit": "Baigti",
+  "CLASSIC": "KLASIKINIS",
+  "FLOOR %s · CEILING %s · auto": "APATINĖ RIBA %s · VIRŠUTINĖ RIBA %s · auto",
+  "FLOOR %s · CEILING %s · manual": "APATINĖ RIBA %s · VIRŠUTINĖ RIBA %s · rankinis"
  }
 }

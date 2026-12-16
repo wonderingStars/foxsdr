@@ -6574,6 +6574,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR將您的位置保存在您的電腦上。街道地圖來自OpenStreetMap，其伺服器能看到您的網際網路位址以及地圖顯示的區域；放到最大時，大約能精確到一條街道。您可以在「標準」檢視的「外掛程式」中關閉街道地圖。",
   "Leave them empty if you are not sure.": "如果不確定，請留空。",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR 會繼續使用這部無線電。除非您另選一部，否則這裡不會有任何變更。",
-  "Street maps: included": "街道地圖：已包含"
+  "Street maps: included": "街道地圖：已包含",
+  "Help: the manual": "說明:使用手冊",
+  "Quit": "結束",
+  "CLASSIC": "經典",
+  "FLOOR %s · CEILING %s · auto": "下限 %s · 上限 %s · 自動",
+  "FLOOR %s · CEILING %s · manual": "下限 %s · 上限 %s · 手動"
  }
 }

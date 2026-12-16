@@ -6574,6 +6574,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR glabā jūsu atrašanās vietu jūsu datorā. Ielu kartes nāk no OpenStreetMap, kura serveris redz jūsu interneta adresi un to, kuru apgabalu karte rāda, pilnībā pietuvinot līdz aptuveni vienai ielai. Ielu kartes varat izslēgt skatā „Standarta“, sadaļā „Spraudņi“.",
   "Leave them empty if you are not sure.": "Ja neesat drošs, atstājiet tos tukšus.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR turpina lietot šo radio. Šeit nekas nemainās, ja vien neizvēlaties citu.",
-  "Street maps: included": "Ielu kartes: iekļautas"
+  "Street maps: included": "Ielu kartes: iekļautas",
+  "Help: the manual": "Palīdzība: rokasgrāmata",
+  "Quit": "Iziet",
+  "CLASSIC": "KLASISKAIS",
+  "FLOOR %s · CEILING %s · auto": "APAKŠĒJĀ ROBEŽA %s · AUGŠĒJĀ ROBEŽA %s · auto",
+  "FLOOR %s · CEILING %s · manual": "APAKŠĒJĀ ROBEŽA %s · AUGŠĒJĀ ROBEŽA %s · manuāli"
  }
 }

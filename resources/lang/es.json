@@ -6574,6 +6574,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDR guarda tu posición en tu equipo. Los mapas de calles vienen de OpenStreetMap, cuyo servidor ve tu dirección de internet y qué zona muestra el mapa, hasta aproximadamente una calle cuando acercas del todo. Puedes desactivar los mapas de calles en la vista Estándar, en Plugins.",
   "Leave them empty if you are not sure.": "Déjalas en blanco si no estás seguro.",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR sigue usando esta radio. Aquí no cambia nada a menos que elijas otra.",
-  "Street maps: included": "Mapas de calles: incluidos"
+  "Street maps: included": "Mapas de calles: incluidos",
+  "Help: the manual": "Ayuda: el manual",
+  "Quit": "Salir",
+  "CLASSIC": "CLÁSICO",
+  "FLOOR %s · CEILING %s · auto": "SUELO %s · TECHO %s · auto",
+  "FLOOR %s · CEILING %s · manual": "SUELO %s · TECHO %s · manual"
  }
 }

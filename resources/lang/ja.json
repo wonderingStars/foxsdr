@@ -6574,6 +6574,11 @@
   "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.": "FoxSDRはあなたの位置をお使いのコンピューターに保存します。道路地図はOpenStreetMapから取得します。そのサーバーには、あなたのインターネットアドレスと、地図に表示している地域がわかります。いちばん拡大すると、およそ通り一本の範囲までわかります。道路地図は「標準」表示の「プラグイン」でオフにできます。",
   "Leave them empty if you are not sure.": "わからない場合は空欄のままにしてください。",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR は引き続きこのラジオを使います。別のラジオを選ばない限り、ここでは何も変わりません。",
-  "Street maps: included": "道路地図：含まれています"
+  "Street maps: included": "道路地図：含まれています",
+  "Help: the manual": "ヘルプ: マニュアル",
+  "Quit": "終了",
+  "CLASSIC": "クラシック",
+  "FLOOR %s · CEILING %s · auto": "下限 %s · 上限 %s · 自動",
+  "FLOOR %s · CEILING %s · manual": "下限 %s · 上限 %s · 手動"
  }
 }
