@@ -235,6 +235,9 @@ public:
     // TEST SEAM: the table every AudioOut CONSTRUCTED AFTER this call starts with (nullptr: PortAudio again), for a sink a test cannot reach before its
     // first open - a radio the engine adds makes its sink inside the command. Only tests call it; the table outlives every sink made while it is set.
     static void setStreamCallsForNewSinksForTest(const AudioStreamCalls* calls);
+    // A test's own list of outputs, for listOutputDevices() and for an open by number. Honoured only with the silent sink (FOXSDR_CI_NULL_AUDIO):
+    // a number from it never reaches a real stream. nullptr puts the real list back.
+    static void setOutputListForTest(const std::vector<AudioDevice>* list);
 
     // Channel layout of the most recent SUCCESSFUL open (1 until one
     // succeeds). Deliberately retained across close(): it describes how the

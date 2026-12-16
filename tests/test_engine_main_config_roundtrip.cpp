@@ -77,7 +77,7 @@ const std::set<std::string>& engineWritten() {
         "catPort", "catAllow", "tciEnabled", "tciBindAll", "tciAllow", "tciPort", "udpAudioEnabled", "udpAudioHost", "udpAudioPort", "udpAudioRadio", "udpAudioPacketFrames",
         // Engine::fillConfig
         "sourceKind", "soapyAntenna", "soapyArgs", "nativeArgs", "lookForNetworkUsrps", "pluginPressureOfferOff", "biasTee", "converters",
-        "airspy", "audioBufferMs", "audioBufferAutoMs", "ppmCorrection", "ppm", "autoGainByRadio",
+        "airspy", "audioBufferMs", "audioBufferAutoMs", "audioOutputName", "audioOutputInterface", "ppmCorrection", "ppm", "autoGainByRadio",
         "manualGainByRadio", "plutoUri", "rtlTcpAddr", "iqFilePath", "soundCard", "centerHz", "mode", "bandwidthHz", "modePassbandHz",
         "squelchDb", "squelchAuto", "volume", "dbMin", "dbMax", "vfoOffsetHz", "sampleRateHz", "stereoEnabled", "deemphasisIndex",
         "nrEnabled", "nrStrength", "agcMode", "agcFixedGainDb", "nbEnabled", "nbThresholdDb", "toneSquelchKind", "toneSquelchHz", "toneSquelchCode", "toneSquelchPolarity", "toneRemove", "meterUnits", "nrMethod", "cwPitchHz", "noiseSquelchOn", "noiseSquelchThresholdDb", "noiseSquelchTailMs", "eqDb", "audioHighPassHz", "audioLowPassHz", "filterShape", "ctun", "recordIqFormat", "recordAudioFormat", "vfoActive", "vfoOtherHz", "vfoOtherMode", "vfoOtherBwHz", "stereoPlaceMode", "stereoPlaceValue", "cwPeakOn", "cwPeakWidthHz", "cwPeakBoostDb", "afcOn", "afcPullInHz", "iqCorrect", "spectrumFftSize", "spectrumWindow", "spectrumFrameRateHz", "notchBank", "smeterCal", "notchEnabled", "notchFreqHz", "notchQ", "autoNotch", "bandPlanFollowMode", "bandPlanSelection",

@@ -902,6 +902,8 @@ bool ConfigStore::parse(const std::string& text, const std::string& label, AppCo
     getBool(j, "squelchAuto", out.squelchAuto);
     getFloat(j, "volume", out.volume);
     getInt(j, "audioBufferMs", out.audioBufferMs);
+    getString(j, "audioOutputName", out.audioOutputName);
+    getString(j, "audioOutputInterface", out.audioOutputInterface);
     getInt(j, "audioBufferAutoMs", out.audioBufferAutoMs);
     getFloat(j, "dbMin", out.dbMin);
     getFloat(j, "dbMax", out.dbMax);
@@ -2062,6 +2064,8 @@ std::string ConfigStore::serialize(const AppConfig& cfg) {
     j["squelchAuto"] = cfg.squelchAuto;
     j["volume"] = cfg.volume;
     j["audioBufferMs"] = cfg.audioBufferMs;
+    j["audioOutputName"] = cfg.audioOutputName;
+    j["audioOutputInterface"] = cfg.audioOutputInterface;
     j["audioBufferAutoMs"] = cfg.audioBufferAutoMs;
     j["dbMin"] = cfg.dbMin;
     j["dbMax"] = cfg.dbMax;

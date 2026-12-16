@@ -1539,6 +1539,9 @@ private:
     // and eases back after a quiet quarter hour - closeAudioMinute), else a fixed lead that never steps. audioBufferAutoMs_ is the
     // depth AUTOMATIC reached, remembered for the next launch (AppConfig::audioBufferAutoMs). The note says what automatic last did.
     int audioBufferMs_ = 0;
+    // The output the person chose (AppConfig::audioOutputName / audioOutputInterface), kept while the device is away. Empty: no choice.
+    std::string audioOutputName_;
+    std::string audioOutputInterface_;
     int& audioBufferAutoMs_ = receivers_[0]->audioBufferAutoMs_;
     using AudioLeadNote = cascade::engine::AudioLeadNote;  // moved to receiver.hpp: the note is the receiver's sink state
     AudioLeadNote& audioLeadNote_ = receivers_[0]->audioLeadNote_;
