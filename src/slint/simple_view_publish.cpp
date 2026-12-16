@@ -179,6 +179,7 @@ void SimpleViewPublisher::pick(const std::string& id) {
     if (id == session_.chosen() && !(id == kRadioId && !memory_.started.empty())) { return; }
     freqNote_.clear();
     lookNote_.clear();
+    lookAsked_ = false;   // an answer to the look that was asked on another page is not shown later
     if (id != kMoreId) { carryOut(id); }   // looking through "More" stops nothing
     session_.choose(id);
     sigs_.clear();

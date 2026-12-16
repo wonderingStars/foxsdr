@@ -265,6 +265,45 @@ int runSimpleChecks() {
     CHECKV(buttons(ui, "Stop ACARS and resume sound") == 1 && buttons(ui, "Keep it running") == 1, "the Standard view lost its question");
     CHECK(ui->get_modal_busy());
 
+    // ONE CONTROL, ONE NAME: in Simple the Standard window underneath answers to nothing, and the page's heading is not a second "Radio"
+    {
+        const auto named = [&](const std::string& label) {
+            int n = 0;
+            for (const auto& e : Eh::find_by_accessible_label(ui, label)) { (void)e; ++n; }
+            return n;
+        };
+        G.set_active(false);
+        frame(1280, 800);
+        const int standardMode = named(tr("Mode")) + named(tr("Tuned frequency"));
+        CHECKV(standardMode > 0, "the Standard view shows neither label: the check below would prove nothing");
+        G.set_active(true);
+        G.set_face(0);
+        G.set_title(ss(tr("Radio")));
+        G.set_radio_note(ss(""));
+        G.set_sound_stop_label(ss(""));
+        G.set_rail(modelOf(std::vector<SimpleRailRow>{{ss("radio"), ss(tr("Radio")), true, false, ss("")}}));
+        frame(1280, 800);
+        CHECKV(named(tr("Mode")) + named(tr("Tuned frequency")) == 0, "%d controls of the Standard view still answer under the Simple view", named(tr("Mode")) + named(tr("Tuned frequency")));
+        CHECKV(named(tr("Radio")) == 1, "%d controls answer to \"Radio\" in the Simple view", named(tr("Radio")));
+        CHECKV(buttons(ui, tr("Next station")) == 1 && buttons(ui, tr("Play")) == 1, "the Radio page lost its keys");
+
+        // ONE STORY while a plugin has the sound: the sentence and the key that gives it back, and nothing that says it is playing or offers stations
+        G.set_playing(true);
+        G.set_radio_line(ss(tr("Playing")));
+        G.set_stations_title(ss(tr("Stations found near you")));
+        G.set_radio_note(ss(cascade::core::formatText(cascade::i18n::tr("%s has the sound, so the radio is silent."), "ACARS")));
+        G.set_sound_stop_label(ss(cascade::core::formatText(cascade::i18n::tr("Stop %s and resume sound"), "ACARS")));
+        const Frame held = frame(1280, 800);
+        held.savePng(shotDir() + "simple-window-sound-held.png");
+        CHECKV(buttons(ui, cascade::core::formatText(cascade::i18n::tr("Stop %s and resume sound"), "ACARS")) == 1, "no key that gives the sound back");
+        CHECKV(named(tr("Playing")) == 0 && named(tr("Stations found near you")) == 0, "the page says it is playing and offers stations while the radio is silent");
+        CHECKV(buttons(ui, tr("Next station")) == 0 && buttons(ui, tr("Stop")) == 0 && buttons(ui, tr("Look for stations again")) == 0, "radio keys are offered while the radio is silent");
+        G.set_radio_note(ss(""));
+        G.set_sound_stop_label(ss(""));
+        frame(1280, 800);
+        CHECKV(buttons(ui, tr("Next station")) == 1, "the Radio page does not come back when the sound does");
+    }
+
     simplePictures(ui);
     return testSummary("test_slint_main_simple");
 }
