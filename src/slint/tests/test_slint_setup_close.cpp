@@ -26,6 +26,7 @@
 #include "core/window_handover.hpp"
 #include "engine/engine.hpp"
 #include "engine/engine_service.hpp"
+#include "gui/classic_first_start.hpp"
 #include "engine/fox_engine_api.hpp"
 #include "setup_host_world.hpp"
 #include "test_check.hpp"
@@ -356,6 +357,106 @@ void testBlockedSetupWritesNothing() {
     CHECK(!fs::exists(r.dir / "config.json"));
 }
 
+// WHAT CLASSIC OPENS ON (0.99.122). A person whose profile began as new opens it on the receiver the first time, whichever way it is reached; after that where they left it. A
+// person who already had settings opens it as before. This is cascade.exe's own start as far as the page: the engine's restore, and gui/app_window.cpp's two lines (the face the
+// settings name, then opensOnPatchPage).
+bool classicOnPatch(const fs::path& profile) {
+    ServiceOptions o;
+    o.configPath = (profile / "config.json").string();
+    o.label = "cascade";
+    bool newProfile = false;
+    cascade::core::AppConfig cfg;
+    {
+        EngineService service(o);
+        std::string why;
+        CHECK(service.acquireConfig(why));
+        newProfile = service.restore().newProfile;
+        CHECK(service.start(why));
+        service.stop();
+    }
+    std::string err;
+    CHECK(cascade::core::ConfigStore::load(o.configPath, cfg, err));
+    return cascade::gui::firststart::opensOnPatchPage(newProfile, cfg.mainView != "receiver");
+}
+void classicIs(const char* what, const fs::path& profile, bool patch) {
+    const bool on = classicOnPatch(profile);
+    std::printf("  %-52s Classic opens on the %s page\n", what, on ? "PATCH" : "receiver");
+    CHECK(on == patch);
+}
+
+// A truly empty folder; the setup closed at its first page.
+fs::path closedEarly(const char* name) {
+    const fs::path p = newProfile(name);
+    const Saved s = start(p, [](SetupWindow& w) { pressX(w); });
+    CHECK(s.ran);
+    return p;
+}
+// ...and, at a later start, the setup finished with this look.
+void finishWith(const fs::path& p, const char* name, const char* word) {
+    halfDone(p, name, Page::Look);
+    const Saved s = start(p, [word](SetupWindow& w) {
+        w.invoke_act("look", 0, word);
+        w.invoke_act("next", 0, "");
+        w.invoke_act("privacy", 0, "");
+        w.invoke_act("finish", 0, "");
+        w.invoke_act("done.open", 0, "");
+        std::this_thread::sleep_for(std::chrono::milliseconds(60));
+    });
+    CHECK(s.ran);
+    CHECK(cascade::core::setup::setupNeed(p) == cascade::core::setup::SetupNeed::NotNeeded);
+}
+
+void testClassicFirstPageNewPerson() {
+    classicIs("new: setup closed early, then Classic", closedEarly("view-early"), false);
+
+    const fs::path picked = closedEarly("view-picked");
+    finishWith(picked, "walk-view-picked", "classic");
+    classicIs("new: Classic picked in the setup", picked, false);
+
+    for (const char* word : {"simple", "standard"}) {
+        const fs::path p = closedEarly((std::string("view-") + word).c_str());
+        finishWith(p, (std::string("walk-view-") + word).c_str(), word);
+        (void)start(p, [](SetupWindow&) {});   // a start days later, in the new window: it saves the settings again
+        classicIs((std::string("new: began in ") + word + ", later Classic").c_str(), p, false);
+    }
+
+    // after that, where the person left it: they changed to the Patch page and closed
+    const fs::path left = closedEarly("view-left");
+    classicIs("new: first time", left, false);
+    cascade::core::AppConfig cfg;
+    std::string err;
+    CHECK(cascade::core::ConfigStore::load((left / "config.json").string(), cfg, err));
+    cfg.mainView = "patch";
+    CHECK(cascade::core::ConfigStore::save((left / "config.json").string(), cfg, err));
+    classicIs("new: left on Patch, second start", left, true);
+}
+
+// A person who already had settings, before and after the one offer of the setup.
+void testClassicFirstPageExistingPerson() {
+    for (const char* kind : {"silent", "patch", "receiver"}) {
+        const fs::path p = newProfile((std::string("view-old-") + kind).c_str());
+        const std::string path = (p / "config.json").string();
+        cascade::core::AppConfig cfg;
+        std::string err;
+        if (std::string(kind) != "silent") { cfg.mainView = kind; }
+        CHECK(cascade::core::ConfigStore::save(path, cfg, err));
+        if (std::string(kind) == "silent") {   // a file written before the word existed
+            std::string text = readText(path);
+            const std::size_t k = text.find("\"mainView\"");
+            CHECK(k != std::string::npos);
+            if (k != std::string::npos) { text.replace(k, 10, "\"unknownKey\""); }
+            std::ofstream(path, std::ios::binary | std::ios::trunc) << text;
+        }
+        const bool patch = std::string(kind) != "receiver";
+        const Saved s = start(p, [](SetupWindow& w) {
+            w.invoke_act("skip", 0, "");
+            std::this_thread::sleep_for(std::chrono::milliseconds(60));
+        });
+        CHECK(s.ran);
+        classicIs((std::string("existing (") + kind + "), Skip, keep my settings").c_str(), p, patch);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -378,6 +479,8 @@ int main() {
     testFinishedKeepsTheLook("standard");
     testFinishedKeepsTheLook("classic");
     testBlockedSetupWritesNothing();
+    testClassicFirstPageNewPerson();
+    testClassicFirstPageExistingPerson();
 
     std::error_code ec;
     fs::remove_all(g_root, ec);
