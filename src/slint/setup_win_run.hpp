@@ -17,7 +17,7 @@
 #include "core/setup_look.hpp"
 #include "simple_view_choice.hpp"
 #include "foxsdr_api.h"
-#include "main.h"
+#include "setup_win_publish.hpp"   // SetupWindow: main.h in the program, setup_window.h in a test
 
 namespace foxsdr::setupwin {
 
