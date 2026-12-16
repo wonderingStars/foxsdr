@@ -313,6 +313,11 @@ void aircraft() {
         CHECK(aircraftHintText(one, false) == unsent && aircraftHintText(one, true) == unsent);
         CHECK(aircraftHintText(three, false) == choose);
         CHECK(aircraftHintText(three, true).empty());
+        // WHO it is (job SG1): operator and registration, either alone, nothing when the look-up has neither
+        CHECK(aircraftWhoText("Virgin Atlantic", "G-VTST") == "Virgin Atlantic \xC2\xB7 G-VTST");
+        CHECK(aircraftWhoText("Virgin Atlantic", "") == "Virgin Atlantic");
+        CHECK(aircraftWhoText("", "G-VTST") == "G-VTST");
+        CHECK(aircraftWhoText("", "").empty());
     }
     const std::string far = farthestText(list, UnitSystem::Metric);
     CHECK(far.rfind("Farthest heard: ", 0) == 0 && far.find("km") != std::string::npos);

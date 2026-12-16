@@ -11,7 +11,7 @@
 // 11 px, every key 44 px tall (the touch size), from 1024 x 700 up. NO TEXT IS EVER CUT BY A BOX: every text wraps or elides, and a key that elides says its whole name in its tooltip.
 import { Theme } from "theme.slint";
 import { Key } from "keys.slint";
-import { PageTab, PageBody } from "pages.slint";
+import { PageTab, PageBody, KitEvents } from "pages.slint";
 import { ScrollThumb } from "table.slint";
 import { TipTimer } from "tooltip.slint";
 import { SimpleWaterfall, SimpleWaterfallModel } from "simple_waterfall.slint";   // lit 2 = the AM band: the FM look has no key there
@@ -72,6 +72,7 @@ export global SimpleView {
     in property <bool> have-selected;
     in property <string> sel-flight;
     in property <string> sel-type;
+    in property <string> sel-who;                        // the chosen aircraft's operator and registration, as the plugin's look-up answers them ("" none)
     in property <[SimpleFact]> sel-facts;
     in property <string> hint-text;                   // under the aircraft list: "Click an aircraft..."
     // the strip that asks where the receiver is (the Aircraft face only, and only with no saved position)
@@ -568,6 +569,12 @@ component SimplePlaceStrip inherits Rectangle {
 
 component SimpleAircraftFace inherits Rectangle {
     in property <[PageTab]> pages;
+    // THE OPENED AIRCRAFT'S PICTURE. The map page's own details card holds it, and that card is left out of the drawing here (hide-card: it would cover the list), so the card
+    // above the map draws it. card-shown is true only for an aircraft the person opened (the list or the map): nothing is asked for before that.
+    property <bool> has-card: SimpleView.page-index >= 0 && SimpleView.page-index < root.pages.length && root.pages[SimpleView.page-index].map.card-shown;
+    property <bool> photo-ready: root.has-card && root.pages[SimpleView.page-index].map.card.photo-ready;
+    property <bool> photo-fetching: root.has-card && !root.photo-ready && root.pages[SimpleView.page-index].map.card.photo-fetching;
+    property <length> photo-h: root.height >= 800px ? 200px : 140px;
     background: Theme.bg;
     VerticalLayout {
         padding: 16px;
@@ -584,31 +591,63 @@ component SimpleAircraftFace inherits Rectangle {
         if SimpleView.place-body != "" : SimplePlaceStrip { }
         // the aircraft that is chosen: what the plugin knows about it, in the person's own units
         if SimpleView.have-selected : Rectangle {
-            height: 92px;
             background: Theme.panel-alt;
             border-radius: Theme.radius-panel;
             border-width: Theme.hairline;
             border-color: Theme.accent;
-            VerticalLayout {
+            vertical-stretch: 0;
+            HorizontalLayout {
                 padding: 10px;
-                spacing: 6px;
-                HorizontalLayout {
-                    spacing: 12px;
+                spacing: 12px;
+                // the whole picture is one key that opens the photo's page (the service's terms); its credit is text directly under it
+                if root.photo-ready : column := VerticalLayout {
+                    property <image> shot: root.pages[SimpleView.page-index].map.card.photo;
+                    property <length> shot-w: min(320px, root.photo-h * self.shot.width / max(self.shot.height, 1));
+                    width: max(230px, self.shot-w);
                     alignment: start;
-                    Text { text: SimpleView.sel-flight; color: Theme.fg; font-family: Theme.font-mono; font-size: 20px; font-weight: Theme.weight-semibold; }
-                    VerticalLayout { alignment: center; Text { text: SimpleView.sel-type; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
+                    spacing: 4px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: column.shot-w;
+                            height: root.photo-h;
+                            accessible-role: button;
+                            accessible-label: @tr("Open this photo's page in your browser");
+                            accessible-action-default => { KitEvents.details-photo-clicked(); }
+                            Image { width: 100%; height: 100%; source: column.shot; image-fit: contain; }
+                            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { KitEvents.details-photo-clicked(); } }
+                        }
+                    }
+                    Text { text: root.pages[SimpleView.page-index].map.card.photo-credit; color: Theme.muted; font-size: Theme.font-small; wrap: word-wrap; horizontal-alignment: center; }
                 }
-                HorizontalLayout {
-                    spacing: 8px;
-                    for f in SimpleView.sel-facts : Rectangle {
-                        background: Theme.well;
-                        border-radius: Theme.radius;
-                        accessible-role: text;
-                        accessible-label: f.name + ": " + f.value;
-                        VerticalLayout {
-                            padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
-                            Text { text: f.name; color: Theme.muted; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
-                            Text { text: f.value; color: Theme.fg; font-size: Theme.font-body; font-weight: Theme.weight-semibold; overflow: elide; accessible-role: none; }
+                if root.photo-fetching : VerticalLayout {
+                    width: 230px;
+                    alignment: center;
+                    Text { text: @tr("Fetching photo..."); color: Theme.muted; font-size: Theme.font-small; horizontal-alignment: center; wrap: word-wrap; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        Text { text: SimpleView.sel-flight; color: Theme.fg; font-family: Theme.font-mono; font-size: 20px; font-weight: Theme.weight-semibold; }
+                        VerticalLayout { alignment: center; Text { text: SimpleView.sel-type; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
+                    }
+                    if SimpleView.sel-who != "" : Text { text: SimpleView.sel-who; color: Theme.fg; font-size: Theme.font-body; overflow: elide; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for f in SimpleView.sel-facts : Rectangle {
+                            background: Theme.well;
+                            border-radius: Theme.radius;
+                            accessible-role: text;
+                            accessible-label: f.name + ": " + f.value;
+                            VerticalLayout {
+                                padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
+                                Text { text: f.name; color: Theme.muted; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
+                                Text { text: f.value; color: Theme.fg; font-size: Theme.font-body; font-weight: Theme.weight-semibold; overflow: elide; accessible-role: none; }
+                            }
                         }
                     }
                 }

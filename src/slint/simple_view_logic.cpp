@@ -742,6 +742,11 @@ std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKno
     return cc::formatText(homeKnown ? cascade::i18n::tr("%zu aircraft near you") : cascade::i18n::tr("%zu aircraft heard"), n);   // "near you" only with a position of the person's own
 }
 
+std::string aircraftWhoText(const std::string& operatorName, const std::string& registration) {
+    if (operatorName.empty()) { return registration; }
+    return registration.empty() ? operatorName : operatorName + " \xC2\xB7 " + registration;
+}
+
 std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen) {
     const bool anyPlaced = std::any_of(rows.begin(), rows.end(), [](const AircraftRow& r) { return r.placed; });
     if (!rows.empty() && !anyPlaced) { return cascade::i18n::tr("No position received from any aircraft heard, so the map shows none."); }

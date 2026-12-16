@@ -497,10 +497,12 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
     home.latDeg = state.rxLatDeg;
     home.lonDeg = state.rxLonDeg;
     const std::string selected = kit_.faceSelectedId(row.file);
-    const auto typeOf = [this, &selected](const std::string& id, std::uint32_t kind) {   // the type of the one chosen aircraft, as the Standard view's details card asks for it
+    std::string who;
+    const auto typeOf = [this, &selected, &who](const std::string& id, std::uint32_t kind) {   // the type of the one chosen aircraft, as the Standard view's details card asks for it
         if (id != selected || !plugins_.trackInfo().active()) { return std::string(); }
         const cascade::gui::TrackInfoCache::Info* info = plugins_.trackInfo().get(id, kind);
         if (info == nullptr || !info->known) { return std::string(); }
+        who = aircraftWhoText(info->operatorName, info->registration);
         return std::string(!info->typeName.empty() ? info->typeName : info->typeCode);
     };
     const std::vector<AircraftIn> in = aircraftHeard(plugins_.tracks(), plugins_.unplacedTracks(), row.name, typeOf);
@@ -510,7 +512,7 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
     const std::string head = aircraftCountText(rows, home.known);
     const std::string hint = aircraftHintText(rows, chosen != nullptr);
     std::string sig = head + "|" + hint + "|" + farthestText(rows, units);   // the very words shown, so that none of them can go stale
-    if (chosen != nullptr) { sig += "|" + chosen->flight + chosen->type + chosen->height + chosen->speed + chosen->distance + chosen->direction; }
+    if (chosen != nullptr) { sig += "|" + who + "|" + chosen->flight + chosen->type + chosen->height + chosen->speed + chosen->distance + chosen->direction; }
     if (!changed("aircraft", sig)) { return; }
     g.set_count_text(ss(head));
     g.set_farthest_text(ss(farthestText(rows, units)));
@@ -518,6 +520,7 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
     if (chosen != nullptr) {
         g.set_sel_flight(ss(chosen->flight));
         g.set_sel_type(ss(chosen->type));
+        g.set_sel_who(ss(who));
         std::vector<SimpleFact> facts;
         const auto add = [&](const char* name, const std::string& value) {
             if (value.empty()) { return; }
