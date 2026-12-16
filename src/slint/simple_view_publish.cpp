@@ -598,9 +598,10 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
     int index = kit_.faceIndex(row.file, section);
     // the text page is one page for every plugin in Standard: asked every time, so that it lists this plugin's lines, newest on top
     if (index < 0 || section == foxsdr::slintkit::Section::Output) { index = kit_.faceOpen(row.file, section, kind == FaceKind::Aircraft); }
-    std::string sig = "plugin|" + row.file + "|" + std::to_string(index) + "|" + (running ? "r" : "s") + (key == foxsdr::slintkit::SimpleKey::None ? "n" : "") + (askPlace ? "?" : "");
+    const bool lcd = dab_.publish(row, running, state);   // a plugin with the RADIO instrument: the LCD radio (lane LR1), over the same page the kit keeps for it
+    std::string sig = "plugin|" + std::string(lcd ? "lcd|" : "") + row.file + "|" + std::to_string(index) + "|" + (running ? "r" : "s") + (key == foxsdr::slintkit::SimpleKey::None ? "n" : "") + (askPlace ? "?" : "");
     if (changed("face", sig)) {
-        g.set_face(kind == FaceKind::Aircraft ? 1 : 2);
+        g.set_face(lcd ? 6 : kind == FaceKind::Aircraft ? 1 : 2);
         g.set_title(ss(item.label));
         g.set_page_index(index);
         g.set_place_title(ss(askPlace ? std::string(cascade::i18n::tr("Where you are")) : std::string()));
@@ -611,7 +612,7 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
         g.set_face_note(ss(index < 0 ? (running ? std::string(cascade::i18n::tr("Waiting for the first results...")) : std::string(cascade::i18n::tr("Press Start to see results here."))) : std::string()));
         sigs_.erase("aircraft");
     }
-    if (kind != FaceKind::Aircraft) {
+    if (kind != FaceKind::Aircraft && !lcd) {
         publishFaceKeys(row, state);
     }
     if (kind == FaceKind::Aircraft) {

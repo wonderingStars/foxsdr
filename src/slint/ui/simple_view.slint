@@ -15,6 +15,7 @@ import { PageTab, PageBody, KitEvents } from "pages.slint";
 import { ScrollThumb } from "table.slint";
 import { TipTimer } from "tooltip.slint";
 import { SimpleWaterfall, SimpleWaterfallModel } from "simple_waterfall.slint";   // lit 2 = the AM band: the FM look has no key there
+import { DabRadioBody, DabFace } from "dab_radio_face.slint";   // 0.99.122 (lane LR1): the LCD radio, the page of a plugin with the RADIO instrument (face 6)
 
 export struct SimpleRailRow { id: string, label: string, selected: bool, running: bool, full: string }
 export struct SimpleChip { label: string, on: bool, accessible: string }
@@ -718,6 +719,35 @@ component SimpleGenericFace inherits Rectangle {
     }
 }
 
+// THE LCD RADIO (face 6): the head line every plugin page has, then ui/dab_radio_face.slint with its row of controls
+component SimpleDabFace inherits Rectangle {
+    background: Theme.bg;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 10px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: elide; accessible-role: none; } }
+            SimpleStartKey { }
+        }
+        if SimpleView.source-note != "" : SimpleSourceNote { }
+        if SimpleView.radio-note != "" : SimpleSoundNote { }
+        DabRadioBody {
+            vertical-stretch: 1;
+            HorizontalLayout {
+                spacing: 10px;
+                Key { height: 44px; min-w: 140px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { DabFace.previous-station(); } }
+                Key { height: 44px; min-w: 140px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { DabFace.next-station(); } }
+                Rectangle { horizontal-stretch: 1; }
+                VerticalLayout { alignment: center; Text { text: @tr("Volume"); color: Theme.muted; font-size: Theme.font-body; } }
+                Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Quieter"); tooltip: @tr("Turn the sound down a little"); clicked => { SimpleView.quieter(); } }
+                VerticalLayout { alignment: center; SimpleBars { count: SimpleView.volume-step-count; lit: SimpleView.volume-steps; label: SimpleView.volume-label; bar-w: 8px; bar-h: 24px; } }
+                Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
+            }
+        }
+    }
+}
+
 // THE WHOLE VIEW: a bar with the one way out, the column of activities, and the face of the one chosen. Laid over the main screen: it replaces everything the Standard view draws.
 export component SimpleFrame inherits Rectangle {
     in property <[PageTab]> pages;
@@ -750,6 +780,7 @@ export component SimpleFrame inherits Rectangle {
                 if SimpleView.face == 1 : SimpleAircraftFace { pages: root.pages; }
                 if SimpleView.face == 2 || SimpleView.face == 4 : SimpleGenericFace { pages: root.pages; }
                 if SimpleView.face == 5 : SimpleMoreFace { }
+                if SimpleView.face == 6 : SimpleDabFace { }
             }
         }
     }

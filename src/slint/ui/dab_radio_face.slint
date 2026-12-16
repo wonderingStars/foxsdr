@@ -1,0 +1,219 @@
+// FoxSDR Slint front end - THE LCD RADIO OF THE SIMPLE VIEW (0.99.122, lane LR1; owner, 16 Dec 2026, about the DAB page: "we dont need to see all the details we need a like a lcd radio screen
+// witht eh artist and the song and the station"). The page of any plugin with the RADIO instrument: the glass (station, song, artist, the station's text), a row of controls the Simple view gives it,
+// the stations as large keys and, at the bottom, the channels. Every technical row stays on the Standard view's page.
+//
+// The host (dab_face_publish.cpp, the rules in dab_face_logic.cpp) fills DabFace. NOTHING ON THE GLASS IS CUT: a long name is drawn smaller and then runs on to a second line. Every text a station
+// sends is a plain Text: nothing in it is read as markup.
+import { Theme } from "theme.slint";
+import { Key } from "keys.slint";
+import { ScrollThumb } from "table.slint";
+
+export struct DabKey { label: string, full: string, on: bool }
+
+export global DabFace {
+    // the glass
+    in property <string> ensemble;
+    in property <string> mode;
+    in property <int> bars;
+    in property <int> bar-count: 5;
+    in property <string> bars-label;
+    in property <string> station;          // very large
+    in property <string> main;             // the song; with none, the station's text; else a plain sentence
+    in property <string> artist;
+    in property <string> text;             // small, at the bottom
+    in property <string> spoken;           // the whole glass, for a screen reader
+    // the keys
+    in property <[DabKey]> stations;
+    in property <[DabKey]> channels;
+    in property <[DabKey]> more-channels;
+    in-out property <bool> more-open;
+    in property <string> allow-label;      // "" none
+    in property <string> setup-label;      // "" none
+    callback station-picked(int);
+    callback channel-picked(int);
+    callback more-channel-picked(int);
+    callback previous-station();
+    callback next-station();
+    callback allow();
+    callback setup();
+}
+
+// A line on the glass: drawn at `big` while it fits in `lines` lines of `avail`, else smaller, never under `least`; what still does not fit runs on to the next line.
+component LcdText inherits Text {
+    in property <length> avail;
+    in property <length> big;
+    in property <length> least;
+    in property <int> lines: 1;
+    color: Theme.dab-ink;
+    font-family: Theme.font-mono;
+    wrap: word-wrap;
+    horizontal-alignment: left;
+    accessible-role: none;
+    min-width: 0px;
+    preferred-width: 0px;
+    vertical-stretch: 0;
+    font-size: measure.preferred-width > root.lines * root.avail && measure.preferred-width > 0px ? max(root.least, root.big * (root.lines * root.avail / measure.preferred-width) * 0.92) : root.big;
+    measure := Text { visible: false; text: root.text; font-size: root.big; font-family: root.font-family; font-weight: root.font-weight; accessible-role: none; }
+}
+
+component DabLcd inherits Rectangle {
+    background: Theme.dab-frame;
+    border-radius: 12px;
+    vertical-stretch: 0;
+    property <length> avail: max(1px, root.width - 48px);
+    // THE GLASS AND ITS LETTERS GROW WITH THE WINDOW: `room` is what the page can spare for it with every station still in sight
+    in property <length> room;
+    property <float> s: clamp(root.room / 230px, 1.0, 2.0);
+    min-height: clamp(root.room, 170px, 460px);
+    VerticalLayout {
+        padding: 6px;
+        glass := Rectangle {
+            background: Theme.dab-glass;
+            border-radius: 7px;
+            accessible-role: text;
+            accessible-label: DabFace.spoken;
+            VerticalLayout {
+                padding-left: 18px; padding-right: 18px; padding-top: 10px; padding-bottom: 12px;
+                spacing: 4px;
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 12px;
+                    ensemble-line := LcdText { horizontal-stretch: 1; text: DabFace.ensemble; avail: root.avail - 130px; big: 15px * min(root.s, 1.5); least: 11px; color: Theme.dab-ink-soft; vertical-alignment: center; }
+                    Text { text: DabFace.mode; color: Theme.dab-ink-soft; font-family: Theme.font-mono; font-size: 15px * min(root.s, 1.5); vertical-alignment: center; accessible-role: none; }
+                    Rectangle {
+                        width: DabFace.bar-count * 9px - 3px;
+                        height: 18px;
+                        accessible-role: progress-indicator;
+                        accessible-label: DabFace.bars-label;
+                        for i in DabFace.bar-count : Rectangle {
+                            x: i * 9px;
+                            height: 6px + (i + 1) * 12px / DabFace.bar-count;
+                            y: parent.height - self.height;
+                            width: 6px;
+                            background: i < DabFace.bars ? Theme.dab-ink : transparent;
+                            border-width: 1px;
+                            border-color: Theme.dab-ink-soft;
+                        }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+                if DabFace.station != "" : station-line := LcdText { text: DabFace.station; avail: root.avail; big: 46px * root.s; least: 24px; font-weight: 700; }
+                if DabFace.main != "" : main-line := LcdText { text: DabFace.main; avail: root.avail; big: 30px * root.s; least: 16px; lines: 2; font-weight: 600; }
+                if DabFace.artist != "" : artist-line := LcdText { text: DabFace.artist; avail: root.avail; big: 22px * root.s; least: 14px; lines: 2; }
+                Rectangle { vertical-stretch: 1; }
+                if DabFace.text != "" : text-line := LcdText { text: DabFace.text; avail: root.avail; big: 15px * root.s; least: 11px; lines: 2; color: Theme.dab-ink-soft; }
+            }
+        }
+    }
+}
+
+// The page under the head line. Its children are the row of controls that stands under the glass.
+export component DabRadioBody inherits Rectangle {
+    in property <length> controls-h: 44px;   // the height of the row of controls the Simple view puts under the glass
+    // its size is the page's to give: the glass is sized from it, so it must not come from what is inside
+    min-height: 0px;
+    preferred-height: 0px;
+    vertical-stretch: 1;
+    property <int> station-rows: ceil(DabFace.stations.length / max(2, min(5, floor((root.width + 8px) / 240px))));
+    property <length> glass-room: root.height - max(96px, root.station-rows * 56px) - root.controls-h - (DabFace.more-open ? 148px : 44px) - (DabFace.allow-label != "" || DabFace.setup-label != "" ? 54px : 0px) - 34px;
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        spacing: 10px;
+        DabLcd { room: root.glass-room; }
+        @children
+        // THE STATIONS: large keys, the playing one lit; only this area scrolls
+        grid := Rectangle {
+            vertical-stretch: 1;
+            min-height: 96px;
+            property <int> cols: max(2, min(5, floor((self.width + 8px) / 240px)));
+            property <int> rows: ceil(DabFace.stations.length / self.cols);
+            property <length> key-w: (self.width - 12px - (self.cols - 1) * 8px) / self.cols;
+            fl := Flickable {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                viewport-width: self.width;
+                viewport-height: max(self.height, grid.rows * 56px);
+                for station[i] in DabFace.stations : Key {
+                    x: mod(i, grid.cols) * (grid.key-w + 8px);
+                    y: floor(i / grid.cols) * 56px + 2px;
+                    width: grid.key-w;
+                    height: 48px;
+                    shrinkable: true;
+                    label: station.label;
+                    accessible-label: station.full;
+                    on: station.on;
+                    clicked => { DabFace.station-picked(i); }
+                    changed has-focus => {
+                        if (self.has-focus && self.y + fl.viewport-y < 0px) { fl.viewport-y = 2px - self.y; }
+                        else if (self.has-focus && self.y + self.height + fl.viewport-y > fl.height) { fl.viewport-y = fl.height - self.y - self.height - 2px; }
+                    }
+                }
+            }
+            if fl.viewport-height > fl.height : ScrollThumb {
+                x: parent.width - self.width;
+                width: 10px;
+                height: parent.height;
+                content-height: fl.viewport-height;
+                visible-height: fl.height;
+                content-y: fl.viewport-y;
+                scrolled(y) => { fl.viewport-y = y; }
+            }
+        }
+        // THE CHANNELS: the named ones, "More", and behind it the rest (three rows at most on screen)
+        if DabFace.channels.length + DabFace.more-channels.length > 0 : channels := Rectangle {
+            property <int> cols: max(3, floor((self.width + 8px) / 180px));
+            property <int> front: DabFace.channels.length + (DabFace.more-channels.length > 0 ? 1 : 0);
+            property <int> cells: self.front + (DabFace.more-open ? DabFace.more-channels.length : 0);
+            property <int> rows: ceil(self.cells / self.cols);
+            property <length> key-w: (self.width - (self.cols - 1) * 8px) / self.cols;
+            height: min(self.rows, 3) * 52px - 8px;
+            min-width: 0px;
+            vertical-stretch: 0;
+            Flickable {
+                viewport-width: self.width;
+                viewport-height: channels.rows * 52px - 8px;
+                for channel[i] in DabFace.channels : Key {
+                    x: mod(i, channels.cols) * (channels.key-w + 8px);
+                    y: floor(i / channels.cols) * 52px;
+                    width: channels.key-w;
+                    height: 44px;
+                    shrinkable: true;
+                    label: channel.label;
+                    accessible-label: channel.full;
+                    on: channel.on;
+                    clicked => { DabFace.channel-picked(i); }
+                }
+                if DabFace.more-channels.length > 0 : Key {
+                    x: mod(DabFace.channels.length, channels.cols) * (channels.key-w + 8px);
+                    y: floor(DabFace.channels.length / channels.cols) * 52px;
+                    width: channels.key-w;
+                    height: 44px;
+                    shrinkable: true;
+                    label: @tr("More");
+                    on: DabFace.more-open;
+                    clicked => { DabFace.more-open = !DabFace.more-open; }
+                }
+                for channel[i] in DabFace.more-open ? DabFace.more-channels : [] : Key {
+                    x: mod(channels.front + i, channels.cols) * (channels.key-w + 8px);
+                    y: floor((channels.front + i) / channels.cols) * 52px;
+                    width: channels.key-w;
+                    height: 44px;
+                    shrinkable: true;
+                    label: channel.label;
+                    accessible-label: channel.full;
+                    on: channel.on;
+                    clicked => { DabFace.more-channel-picked(i); }
+                }
+            }
+        }
+        // only while they are really needed for sound
+        if DabFace.allow-label != "" || DabFace.setup-label != "" : HorizontalLayout {
+            spacing: 10px;
+            alignment: start;
+            if DabFace.allow-label != "" : Key { height: 44px; min-w: 220px; label: DabFace.allow-label; clicked => { DabFace.allow(); } }
+            if DabFace.setup-label != "" : Key { height: 44px; min-w: 220px; label: DabFace.setup-label; on: true; clicked => { DabFace.setup(); } }
+        }
+    }
+}

@@ -29,6 +29,8 @@ import { KitEvents, DecodeRow, PluginEntry, RunsOnKey, DecoderBar, PageTab, MapM
 import { SimpleRow, SimpleHead, MenuEvents, PluginMenusSwitch, SimpleGetPlugins, SimplePluginList } from "plugin_menus.slint";   // 0.99.119: the plugin menus' two modes
 import { SimpleView, SimpleFrame, SimpleRailRow, SimpleChip, SimpleFact } from "simple_view.slint";   // 0.99.121 (lane SV1): the Simple view, a third face for beginners (simple_view_logic.hpp)
 export { SimpleView, SimpleRailRow, SimpleChip, SimpleFact }   // the host: simple_view_publish.cpp
+import { DabFace, DabKey } from "dab_radio_face.slint";   // 0.99.122 (lane LR1): the Simple view's LCD radio
+export { DabFace, DabKey }   // the host: dab_face_publish.cpp
 import { SimpleWaterfallModel, SwfMark, SwfTick } from "simple_waterfall.slint";   // 0.99.122 (lane WF1): the waterfall on the Simple view's Radio face
 export { SimpleWaterfallModel, SwfMark, SwfTick }   // the host: simple_waterfall_publish.hpp
 import { ModeSwitch, ModeSwitchKey, ModeSwitchMenu, ModeRow } from "mode_switch.slint";   // 0.99.121 (lane MS1): the one key at the top left that changes between Simple, Standard and Legacy

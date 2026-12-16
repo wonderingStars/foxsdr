@@ -83,6 +83,7 @@ public:
     // Opens and shows the page of the module `file` (the search box's notice rows). False: no such module is fitted.
     bool openModulePage(const std::string& file);
     bool offersSetup(const PluginRow* r) const;
+    void runSetup(const std::string& file) { if (setupSink_) { setupSink_(file); } }   // the same "Set up what it needs" (the Simple view's LCD radio)
     // slint-gaps.md item 4, a bounded run only (FOXSDR_SLINT_SAVE_DELAY_MS): the picture save's worker waits this long, so the Saving... state can be seen; and the note of the page that saved last
     void setSaveDelayForTest(int ms) { saveDelayMs_ = ms; }
     // screen lane C, W16c: where the Decoder output page's Copy key sends the text (the host's clipboard, or its stand-in in a bounded run), and what the key last did (the drive scripts read them)

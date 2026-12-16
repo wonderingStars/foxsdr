@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 
+#include "dab_face_publish.hpp"
 #include "foxsdr_api.h"
 #include "kit_publish.hpp"
 #include "main.h"
@@ -95,6 +96,7 @@ private:
     MainWindow& ui_;
     foxsdr::slintkit::KitPublisher& kit_;
     foxsdr::slintkit::PluginKit& plugins_;
+    dabface::Publisher dab_{ui_, kit_, plugins_};   // the LCD radio (lane LR1): the page of a plugin with the RADIO instrument
     Hooks hooks_;
     Session session_;
     StationList stations_;

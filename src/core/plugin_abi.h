@@ -1148,6 +1148,10 @@ typedef struct CascadePanelApi {
 /* RADIO (0.99.121): a digital radio (DAB / DAB+). Drawn around the plugin's own IMAGE (the slideshow) when it has one.
  *   text[0] station (the service now playing)   text[1] the dynamic label (scrolling text), at most 63 bytes
  *   text[2] mode, "DAB" or "DAB+"   text[3] block (Band III block name, e.g. "12B")   text[4] ensemble name
+ *   FOR HOSTS FROM 0.99.122 (additive; an older host ignores them, "" = not known):
+ *   text[5] the song's title      text[6] the artist
+ *   text[7] the rest of the dynamic label after what text[1] holds, cut at a code point. The host joins text[1] and
+ *             text[7] with nothing between them.
  *   values[0] bit rate in kbit/s of that service (0 = none selected)
  *   values[1] signal-to-noise ratio in dB while locked (the face engraves 0 to 30 dB onto its bars: an engraving,
  *             not a measurement)
