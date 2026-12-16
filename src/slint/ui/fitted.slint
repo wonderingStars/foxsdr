@@ -38,9 +38,19 @@ export struct ReachRowModel { key: string, detail: string, outward: bool }
 
 // A scrolling body: the children sit in a Flickable (the wheel scrolls it) and a 6 px thumb (the sheet's scroll thumb, knob-ring, radius 3)
 // is laid over the right edge while the content is taller than the body. The caller gives `content-height`.
+// Where the module list was left: the page is built afresh every time its tab is opened, and it started at the top each time.
+global FittedPlace {
+    in-out property <length> scrolled;
+}
+
 component Scroller inherits Rectangle {
     in property <length> content-height;
+    in property <length> start-at;                      // where the body is when it is built
     out property <length> scrolled: -fl.content-y;
+    // Not clamped here: the rows are not measured yet when the body is built, and a clamp against nothing put it back at the top.
+    init => { fl.content-y = -max(0px, root.start-at); }
+    // A list that came back shorter than the place it was left at is brought up to its end.
+    changed content-height => { if (root.content-height > 0px && root.height > 0px) { fl.content-y = max(fl.content-y, -max(0px, root.content-height - root.height)); } }
     clip: true;
     fl := Flickable {
         x: 0px;
@@ -484,6 +494,9 @@ export component FittedModules inherits Rectangle {
         width: root.width;
         height: max(0px, root.height - self.y);
         content-height: col.preferred-height;
+        // kept and put back, clamped to what the list has now (rows may have gone, or a search shortened it)
+        start-at: FittedPlace.scrolled;
+        changed scrolled => { FittedPlace.scrolled = self.scrolled; }
         col := VerticalLayout {
             width: parent.width;
             alignment: start;
