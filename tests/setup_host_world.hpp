@@ -144,8 +144,8 @@ inline std::vector<PluginCatalogEntry> catalogue() {
         e.category = pj["category"].get<std::string>();
         e.experimental = pj["experimental"].get<bool>();
         if (pj.contains("legalNotice")) { e.legalNotice = pj["legalNotice"].get<std::string>(); }
-        // (the captured list has no platform rows; the street maps need one for this machine, as the published list has: core/setup_flow.cpp streetMapsIncluded)
-        if (e.id == "openmaptiles-basemap") {
+        // (the captured list has no platform rows; the plugins that come by themselves need one for this machine, as the published list has: core/setup_flow.cpp ownPluginIncluded)
+        if (e.id == "openmaptiles-basemap" || e.id == "adsb-decoder") {
             cascade::core::PluginPlatform p;
             p.os = cascade::core::PluginRepo::hostOs();
             p.arch = cascade::core::PluginRepo::hostArch();

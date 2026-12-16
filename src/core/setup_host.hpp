@@ -172,7 +172,7 @@ struct SetupView {
     int pluginCount = 0;
     std::string setupLine;                // "RTL-SDR with telescopic rods and a long wire"
     std::string legalLine;
-    std::string includedLine;             // the plugins page: the one plugin that comes by itself ("Street maps: included"), never a tick box
+    std::string includedLine;             // the plugins page: the plugins that come by themselves, one line each ("Street maps: included"), never a tick box
     unsigned generation = 0;              // bumps when the picture may have changed
 };
 

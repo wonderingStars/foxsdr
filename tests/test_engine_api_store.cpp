@@ -1162,6 +1162,113 @@ void testStreetMaps() {
     clearPlugins();
 }
 
+// THE AIRCRAFT DECODER BESIDE THE STREET MAPS (core/own_plugins.hpp): two notes, two presses, neither waits on the other. The catalogue's row carries a legal notice, as the real
+// one does: the program's own fetch is not stopped by it.
+void testTheAircraftDecoder() {
+    using cascade::core::kAircraftPlugin;
+    using cascade::core::kStreetMapsPlugin;
+    using cascade::core::ownPluginSettled;
+    using cascade::core::ownPluginWanted;
+    const auto row = [](const std::string& id, const std::string& file, const std::string& url, const std::string& bytes, const std::string& extra) {
+        return "{\"id\":\"" + id + "\",\"name\":\"" + id + "\",\"version\":\"1.3.2\",\"licence\":\"MIT\"," + extra + "\"abiVersion\":" +
+               std::to_string(static_cast<unsigned>(CASCADE_PLUGIN_ABI_VERSION)) + ",\"platforms\":[{\"os\":\"" + PluginRepo::hostOs() + "\",\"arch\":\"" + PluginRepo::hostArch() +
+               "\",\"file\":\"" + file + "\",\"url\":\"" + url + "\",\"sha256\":\"" + sha256Of(bytes) + "\"}]}";
+    };
+    const std::string mapId = kStreetMapsPlugin.id, airId = kAircraftPlugin.id;
+    const std::string mapFile = mapId + "-1.3.2" + kModExt, airFile = airId + "-1.3.2" + kModExt;
+    const std::string mapBytes = "the catalogue's own map bytes", airBytes = "the catalogue's own aircraft bytes";
+    const std::string mapUrl = "https://plugins.example.invalid/files/own-maps", airUrl = "https://plugins.example.invalid/files/own-air";
+    const fs::path index = g_scratch / "own-index.json";
+    writeText(index, indexJson({row(mapId, mapFile, mapUrl, mapBytes, ""), row(airId, airFile, airUrl, airBytes, "\"legalNotice\":\"It asks foxsdr.com.\",")}));
+    const auto run = [&](const fs::path& settings, const std::shared_ptr<Net>& net, const std::function<void(Direct&, testing::Session&)>& body) {
+        serve(net);
+        Direct d;
+        testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, testing::kAllGrants);
+        CHECK_EQ(pumped(d.eng, s, textCmd(FOXAPP_OP_SET_CATALOGUE_URL, index.string())).status(), FOXAPI_OK);
+        d.eng.beginStreetMaps(settings.string());
+        body(d, s);
+        PluginRepo::setTransportForTest(nullptr);
+    };
+    const auto idle = [](testing::Session& s) { return count(s, FOXAPI_LIST_STORE_ACTIVITY) == 0; };
+    const auto folder = [](const char* name) { const fs::path p = g_scratch / name; fs::create_directories(p); return p; };
+
+    // asked for by itself (skipped or closed setup: no street maps): fitted, recorded, done, nothing shown; and the maps are not fetched for it
+    clearPlugins();
+    const fs::path alone = folder("air-alone");
+    CHECK(cascade::core::requestOwnPlugin(alone, kAircraftPlugin, false));
+    CHECK(!cascade::core::requestOwnPlugin(alone, kAircraftPlugin, false));   // already asked: nothing new
+    auto net = std::make_shared<Net>();
+    net->bodies[airUrl] = airBytes;
+    net->bodies[mapUrl] = mapBytes;
+    run(alone, net, [&](Direct& d, testing::Session& s) {
+        CHECK(passUntil(d.eng, [&] { return fs::exists(g_plugins / airFile) && idle(s) && ownPluginSettled(alone, kAircraftPlugin); }));
+        passes(d.eng, 30);
+        CHECK_EQ(net->hits.load(), 1);
+        CHECK_EQ(fact(s, "status.installError"), std::string());
+        CHECK(d.eng.noticeBoard().view().batches.empty());
+        // switched off and then removed by the person: it stays gone
+        CHECK_EQ(pumped(d.eng, s, textCmd(FOXAPI_OP_STORE_REMOVE, airFile)).status(), FOXAPI_OK);
+        passes(d.eng, 30);
+    });
+    CHECK(!fs::exists(g_plugins / airFile) && !fs::exists(g_plugins / mapFile));
+    CHECK(!cascade::core::requestOwnPlugin(alone, kAircraftPlugin, false));   // the next start asks, and the note stays "done"
+    net = std::make_shared<Net>();
+    net->bodies[airUrl] = airBytes;
+    run(alone, net, [&](Direct& d, testing::Session&) { passes(d.eng, 30); CHECK_EQ(net->hits.load(), 0); });
+    CHECK(!fs::exists(g_plugins / airFile));
+
+    // one cannot be had and the other can, both ways round; the one that failed is fetched at a later start
+    for (const bool mapsFail : {true, false}) {
+        clearPlugins();
+        const fs::path both = folder(mapsFail ? "air-maps-fail" : "air-air-fails");
+        cascade::core::requestStreetMaps(both, false);
+        CHECK(cascade::core::requestOwnPlugin(both, kAircraftPlugin, false));
+        const std::string okUrl = mapsFail ? airUrl : mapUrl, okBytes = mapsFail ? airBytes : mapBytes, okFile = mapsFail ? airFile : mapFile;
+        const std::string badUrl = mapsFail ? mapUrl : airUrl, badBytes = mapsFail ? mapBytes : airBytes, badFile = mapsFail ? mapFile : airFile;
+        const auto& okOne = mapsFail ? kAircraftPlugin : kStreetMapsPlugin;
+        const auto& badOne = mapsFail ? kStreetMapsPlugin : kAircraftPlugin;
+        net = std::make_shared<Net>();
+        net->bodies[okUrl] = okBytes;
+        run(both, net, [&](Direct& d, testing::Session& s) {
+            CHECK(passUntil(d.eng, [&] { return fs::exists(g_plugins / okFile) && net->hits.load() >= 2 && idle(s) && ownPluginSettled(both, okOne); }));
+            passes(d.eng, 30);
+        });
+        CHECK(!fs::exists(g_plugins / badFile) && ownPluginWanted(both, badOne));
+        net = std::make_shared<Net>();
+        net->bodies[badUrl] = badBytes;
+        run(both, net, [&](Direct& d, testing::Session& s) {
+            CHECK(passUntil(d.eng, [&] { return fs::exists(g_plugins / badFile) && idle(s) && ownPluginSettled(both, badOne); }));
+            CHECK_EQ(net->hits.load(), 1);
+        });
+    }
+
+    // a setup is on the screen at this start (it writes the plugin folder itself): nothing is fetched until the window says it has gone
+    clearPlugins();
+    const fs::path waits = folder("air-waits");
+    CHECK(cascade::core::requestOwnPlugin(waits, kAircraftPlugin, false));
+    net = std::make_shared<Net>();
+    net->bodies[airUrl] = airBytes;
+    run(waits, net, [&](Direct& d, testing::Session& s) {
+        d.eng.beginStreetMaps(waits.string(), false);
+        passes(d.eng, 30);
+        CHECK_EQ(net->hits.load(), 0);
+        CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPP_OP_STREET_MAPS)).status(), FOXAPI_OK);
+        CHECK(passUntil(d.eng, [&] { return fs::exists(g_plugins / airFile) && idle(s) && ownPluginSettled(waits, kAircraftPlugin); }));
+    });
+
+    // it is already there: their copy stays, done, nothing asked of the network
+    clearPlugins();
+    writeText(g_plugins / airFile, "their own copy");
+    writeText(g_plugins / "installed.json", "{\"schemaVersion\":1,\"plugins\":[{\"id\":\"" + airId + "\",\"version\":\"1.0.0\",\"file\":\"" + airFile + "\"}]}");
+    const fs::path had = folder("air-had");
+    CHECK(cascade::core::requestOwnPlugin(had, kAircraftPlugin, false));
+    net = std::make_shared<Net>();
+    run(had, net, [&](Direct& d, testing::Session&) { passes(d.eng, 30); CHECK_EQ(net->hits.load(), 0); });
+    CHECK(ownPluginSettled(had, kAircraftPlugin));
+    CHECK_EQ(readText(g_plugins / airFile), std::string("their own copy"));
+    clearPlugins();
+}
+
 int main() {
     std::printf("test_engine_api_store\n");
     isolate();
@@ -1174,6 +1281,7 @@ int main() {
     testCardFacts();
     testUpdatesCountedAtStart();
     testStreetMaps();
+    testTheAircraftDecoder();
     std::error_code ec;
     fs::remove_all(g_scratch, ec);
     return check::finish("test_engine_api_store");

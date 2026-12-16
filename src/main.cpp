@@ -47,6 +47,7 @@
 #include "core/sentinel.hpp"
 #include "core/package_identity.hpp"
 #include "core/window_handover.hpp"
+#include "core/own_plugins.hpp"
 #include "engine/engine_service.hpp"
 #include "engine/fox_engine_api.hpp"
 #include "engine/host_measure.hpp"
@@ -131,6 +132,10 @@ int main(int argc, char** argv) {
         // journal's start-up, the bookmarks), BEFORE the window exists: the window attaches to the plugin UI AFTER the scan, so the engine replays
         // its current directive to it (Engine::attachPluginUi). CASCADE_CONFIG_TEST asks for the read-back line, printed here as the window
         // printed it from its constructor.
+        // THE AIRCRAFT DECODER (core/own_plugins.hpp): this window asks for it too, before the restore arms the engine's look at the notes. A bounded run asks for nothing.
+        if (boot.frames < 0 && service.persistent()) {
+            (void)cascade::core::requestOwnPlugin(std::filesystem::path(boot.configPath).parent_path(), cascade::core::kAircraftPlugin, false);
+        }
         const cascade::engine::EngineService::Restored restored = service.restore();
         if (boot.announceConfig && service.persistent()) { cascade::engine::EngineService::announce(restored); }
 

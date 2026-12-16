@@ -3610,10 +3610,10 @@ private:
     };
     PressRun pressRun_;                         // a press waiting for its read
     PressRun lastPress_;                        // the single press whose transfer is in flight
-    // THE STREET MAPS (core/street_maps.hpp): the settings folder that holds the note, whether it is to be looked at (once a run, and again when a setup is
+    // THE PLUGINS FOXSDR PUTS IN BY ITSELF (core/own_plugins.hpp: the street maps, the aircraft decoder): the settings folder that holds their notes, which are to be looked at (once a run, and again when a setup is
     // finished), and whether the transfer in flight is that fetch.
     std::string streetMapsDir_;
-    bool streetMapsDue_ = false;
+    unsigned ownPluginsDue_ = 0;   // one bit for each of core/own_plugins.hpp kOwnPlugins still to be looked at in this run
     bool quietInstall_ = false;
     void pumpStreetMaps();
     PressRun goOn_;                             // a press whose read failed: the same press again goes on with the list in hand
@@ -4401,7 +4401,7 @@ public:
     void beginPluginContainment(const std::string& settingsDir, const std::string& settingsFile = std::string());
     // THE STREET MAPS A FINISHED SETUP ASKED FOR (0.99.122, core/street_maps.hpp): `settingsDir` is the folder of the settings file (empty for a hermetic run: nothing
     // is read and nothing is ever fetched). The fetch itself starts on a later control pass, once the plugin scan has run and the store is free.
-    void beginStreetMaps(const std::string& settingsDir);
+    void beginStreetMaps(const std::string& settingsDir, bool lookNow = true);   // false: wait for FOXAPP_OP_STREET_MAPS (a setup is about to show)
     const cascade::core::Containment& pluginContainment() const { return containment_; }
     // The person's click: a plugin the guard switched off, or one skipped at this start, is allowed again and the folder is scanned afresh.
     // LOCAL only (FOXAPP_OP_PLUGIN_REENABLE refuses a remote session). `why` says what stopped it when it returns false.

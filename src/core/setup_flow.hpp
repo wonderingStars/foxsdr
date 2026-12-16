@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "core/i18n.hpp"
+#include "core/own_plugins.hpp"
 #include "core/setup_fit.hpp"
 
 namespace cascade::core { struct AppConfig; }
@@ -277,6 +278,8 @@ public:
     // A plugin the person already has (CurrentSettings): shown as installed, never downloaded again.
     // Whether the plugins page may say "Street maps: included" (core/street_maps.hpp): they are there already, or finishing the setup will bring them.
     bool streetMapsIncluded() const;
+    bool aircraftDecoderIncluded() const;   // the same for "Aircraft decoder: included" (core/own_plugins.hpp)
+    bool ownPluginIncluded(const cascade::core::OwnPlugin& own) const;
     bool isInstalled(const std::string& id) const;
     // Installs what the choice names into `pluginsDir` through `port`. Setup goes on whatever happens: offline or failed installs end in one line.
     InstallReport installChosen(PluginInstallPort& port, const std::string& pluginsDir);

@@ -425,13 +425,17 @@ void testPluginsStep() {
     passRadio(n, r6);
     passSound(n);
     n.toggleAntenna(Antenna::AircraftStick);
-    const std::size_t stick = n.fit().find("adsb-decoder") ? static_cast<std::size_t>(n.fit().find("adsb-decoder")->group) : 99;
+    CHECK(n.fit().rows.empty());   // no plugin data yet
     n.setPluginData(&data(), catalogue());
-    const std::size_t stickWith = static_cast<std::size_t>(n.fit().find("adsb-decoder")->group);
+    CHECK(n.fit().find("adsb-decoder") == nullptr);   // comes by itself (core/own_plugins.hpp): never a row, whatever the antennas
+    std::set<std::string> withStick;
+    for (const FitRow& row : n.fit().rows) { if (row.group == Group::Works) { withStick.insert(row.id); } }
     n.toggleAntenna(Antenna::AircraftStick);
     n.toggleAntenna(Antenna::LongWire);
-    const std::size_t wire = static_cast<std::size_t>(n.fit().find("adsb-decoder")->group);
-    CHECK(stick == 99 && stickWith == static_cast<std::size_t>(Group::Works) && wire == static_cast<std::size_t>(Group::Needs));
+    CHECK(n.fit().find("adsb-decoder") == nullptr);
+    std::size_t moved = 0;
+    for (const FitRow& row : n.fit().rows) { moved += row.group == Group::Needs && withStick.count(row.id) == 1 ? 1 : 0; }
+    CHECK(moved > 0);
 }
 
 void testLocationDeclinedStillGivesPlugins() {   // A4: both answers
@@ -452,10 +456,10 @@ void testLocationDeclinedStillGivesPlugins() {   // A4: both answers
         const InstallReport rep = f.installChosen(port, pluginsDir);
         // the plugins that need a position are installed whatever the answer ...
         const std::set<std::string> got(rep.installed.begin(), rep.installed.end());
-        CHECK(got.count("adsb-decoder") == 1 && got.count("satellites") == 1);
+        CHECK(got.count("adsb-decoder") == 0 && got.count("satellites") == 1);   // (the aircraft decoder is the program's to fetch, not the setup's)
         const SetupOutcome o = f.outcome();
         // ... and flagged: the Simple view asks for the position at the moment it is needed, only when none was given
-        CHECK(std::find(o.pluginsNeedingLocation.begin(), o.pluginsNeedingLocation.end(), "adsb-decoder") != o.pluginsNeedingLocation.end());
+        CHECK(std::find(o.pluginsNeedingLocation.begin(), o.pluginsNeedingLocation.end(), "satellites") != o.pluginsNeedingLocation.end());
         CHECK(o.locationNeededButMissing() == declined);
         CHECK(o.location.declined == declined && o.location.positionSet == !declined);
     }

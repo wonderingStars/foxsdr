@@ -308,9 +308,9 @@ void theListTellsTheTruth() {
             if (needsOwn != (it.group == kNeedsOwn)) { std::printf("    %s under \"%s\"\n", it.id.c_str(), it.group.c_str()); }
             CHECK(needsOwn == (it.group == kNeedsOwn));
             own += needsOwn ? 1 : 0;
-            if (it.id == "adsb-decoder") { adsb = it.group == (has == Has::NoRadio ? "Needs something you don't have yet" : "Works with your antennas") || has == Has::Radio; }
+            adsb = adsb || it.id == "adsb-decoder";   // comes by itself (core/own_plugins.hpp): never a row
         }
-        CHECK(own > 5 && adsb);
+        CHECK(own > 5 && !adsb);
     }
 }
 
@@ -381,9 +381,9 @@ void theMapsComeWhateverIsChosen() {
                 k.toPlugins();
                 const auto saysMaps = [&] {
                     const SetupView v = k.view();
-                    CHECK(v.includedLine == "Street maps: included");
-                    for (const ViewItem& it : v.items) { CHECK(it.id != maps); }
-                    for (const std::string& id : k.host->flow().fit().installAllIds()) { CHECK(id != maps); }
+                    CHECK(v.includedLine == "Street maps: included\nAircraft decoder: included");
+                    for (const ViewItem& it : v.items) { CHECK(it.id != maps && it.id != "adsb-decoder"); }
+                    for (const std::string& id : k.host->flow().fit().installAllIds()) { CHECK(id != maps && id != "adsb-decoder"); }
                 };
                 saysMaps();
                 if (c == 1 || c == 2) {

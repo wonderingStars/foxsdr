@@ -297,6 +297,10 @@ int main(int argc, char** argv) {
     // part of the pass itself, through the host's hooks); this window has none of that and only reads what the engine publishes, so its N ticks
     // are N heartbeats of a pass that runs on its own thread - what FOXSDR_PASS=free asks of the ImGui window, and what a real session has.
     if (boot.frames >= 0) { options.stepped = false; }
+    // A SETUP IS ABOUT TO SHOW: it writes the plugin folder itself, so the engine fetches nothing until it has gone (askForAircraftPlugin, below).
+    const bool setupWillShow = boot.frames < 0 && !bounded.bounded() && !configPath.empty() &&
+                               cascade::core::setup::setupNeed(std::filesystem::path(configPath).parent_path()) != cascade::core::setup::SetupNeed::NotNeeded;
+    options.ownPluginsAfterSetup = setupWillShow;
     EngineService service(options);
 
     // THE SETTINGS FILE'S LOCK (src/main.cpp), for a real session only: the headless engine shares this file by design and refuses to run
@@ -457,6 +461,7 @@ int main(int argc, char** argv) {
             duties.finish(); kit.release(); service.stop(); duties.closed(); api->close_session(session);   // the end of main, in its order
             return 0;
         }
+        foxsdr::setupwin::askForAircraftPlugin(setupInputs(), setupWillShow);   // the setup is off the screen: the engine may write the plugin folder now
     }
 
     // THE START-UP GUARD, STARTED BEFORE THE WINDOW EXISTS (first_frame_guard.hpp): creating the window and drawing its first frames are where a

@@ -11468,7 +11468,7 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             }
             return res;
         case FOXAPP_OP_STREET_MAPS:
-            streetMapsDue_ = !streetMapsDir_.empty();
+            ownPluginsDue_ = streetMapsDir_.empty() ? 0u : ~0u;
             return res;
         case FOXAPI_OP_STORE_REMOVE:
             removeInstalledPlugin(text);

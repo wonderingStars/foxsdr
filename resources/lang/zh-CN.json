@@ -6575,6 +6575,7 @@
   "Leave them empty if you are not sure.": "如果不确定，请留空。",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR 会继续使用这台 SDR。除非您另选一台，否则这里不会有任何改变。",
   "Street maps: included": "街道地图：已包含",
+  "Aircraft decoder: included": "航空器解码器：已包含",
   "Help: the manual": "帮助:使用手册",
   "Quit": "退出",
   "CLASSIC": "经典",

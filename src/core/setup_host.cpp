@@ -834,8 +834,12 @@ void SetupHost::buildPlugins(SetupView& v) {
     }
     const FitResult& fit = flow_.fit();
     const Screen scr = screen();
-    if ((scr == Screen::PluginsAsk || scr == Screen::PluginsChoose || flow_.pluginChoice() == PluginChoice::Unavailable) && flow_.streetMapsIncluded()) {
-        v.includedLine = tr("Street maps: included");
+    if (scr == Screen::PluginsAsk || scr == Screen::PluginsChoose || flow_.pluginChoice() == PluginChoice::Unavailable) {   // what comes by itself, one line each
+        if (flow_.streetMapsIncluded()) { v.includedLine = tr("Street maps: included"); }
+        if (flow_.aircraftDecoderIncluded()) {
+            if (!v.includedLine.empty()) { v.includedLine += "\n"; }
+            v.includedLine += tr("Aircraft decoder: included");
+        }
     }
     if (flow_.pluginChoice() == PluginChoice::Unavailable) {
         v.title = tr("Plugins");

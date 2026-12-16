@@ -213,7 +213,7 @@ EngineService::Restored EngineService::restore() {
         streetMapsDir = settingsDir;
     }
     engine_.initialise();
-    engine_.beginStreetMaps(streetMapsDir);   // fetched on a later pass, only if a finished setup asked (core/street_maps.hpp)
+    engine_.beginStreetMaps(streetMapsDir, !options_.ownPluginsAfterSetup);   // fetched on a later pass, only if a note asks (core/own_plugins.hpp)
     engine_.startHotplugWatch(true);   // R10: the OS device-change notice (a local notification, no network)
     // THE WRITER'S WORKER LAYS THE DISK'S CONSENT FIELDS OVER EVERY ORDINARY SAVE (brief 83, core/consent_file.hpp): no copy writes a data switch or an identifier from its memory.
     writer_.bind(cascade::core::consent::guardedWriter(writerRole_));
