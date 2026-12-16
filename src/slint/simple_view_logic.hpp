@@ -263,6 +263,8 @@ std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKno
 // The line under the map: how to choose one, or (none has sent a position) why the map shows none.
 std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen);
 // WHO the chosen aircraft is, under its type: operator and registration, whichever the look-up answered
+// VOLUME on a page only where there is sound to set: the Radio page, a plugin with sound of its own, and a plugin beside which the receiver's sound stays on
+bool soundOnPage(const std::string& chosenId, const foxsdr::slintkit::PluginRow* row);
 std::string aircraftWhoText(const std::string& operatorName, const std::string& registration);
 // "Farthest heard: 141 km" from the rows, "" when none has a distance.
 std::string farthestText(const std::vector<AircraftRow>& rows, cascade::core::access::UnitSystem units);

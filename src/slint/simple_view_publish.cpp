@@ -365,7 +365,6 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     const bool playing = (state.flags & FOXAPI_RX_RUNNING) != 0u;
     const FrequencyText f = band_.am ? FrequencyText{kiloText(state.tunedHz), "kHz"} : frequencyText(state.tunedHz);
     const int bars = meterBars(meterSnrDb_, state.sMeter, playing);
-    const int vol = volumeStepsOf(state.volume);
     std::vector<Station> listed = stations_.listed();
     if (band_.am) {
         listed.clear();
@@ -394,7 +393,7 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         lookNote_ = hooks_.lookNote ? simpleLookNote(hooks_.lookNote()) : std::string();
         if (lookNote_.empty() && !listed.empty()) { lookNote_ = cascade::core::formatText(cascade::i18n::tr("Stations found: %d"), static_cast<int>(listed.size())); }
     }
-    std::string sig = lookNote_ + "|" + std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
+    std::string sig = lookNote_ + "|" + std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
     const std::string trouble = hooks_.radioTrouble ? hooks_.radioTrouble() : std::string();
     sig += "|" + trouble;
     if (band_.am) {
@@ -415,9 +414,6 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     g.set_signal_bars(bars);
     g.set_signal_bar_count(kSignalBars);
     g.set_signal_label(ss(cascade::core::formatText(cascade::i18n::tr("Signal %d of %d"), bars, kSignalBars)));
-    g.set_volume_steps(vol);
-    g.set_volume_step_count(kVolumeSteps);
-    g.set_volume_label(ss(cascade::core::formatText(cascade::i18n::tr("Volume %d of %d"), vol, kVolumeSteps)));
     g.set_stations_title(ss(cascade::i18n::tr("Stations found near you")));
     std::vector<SimpleChip> chips;
     for (std::size_t i = 0; i < listed.size(); ++i) {
@@ -663,6 +659,15 @@ void SimpleViewPublisher::tick(const FoxReceiverState& state) {
     std::string gainFile;
     if (isPluginId(chosen, &gainFile)) { gainRow = foxsdr::slintkit::rowByFile(plugins_.lists().rows, gainFile); }
     gainTick(gainPageOf(chosen, gainRow, hooks_.source ? hooks_.source() : SourceKind::Radio));
+    // the one volume of FoxSDR, on every page with sound (so it is published here, not by the Radio page)
+    const bool sound = soundOnPage(chosen, gainRow);
+    const int vol = volumeStepsOf(state.volume);
+    if (changed("volume", std::to_string(vol) + (sound ? "s" : ""))) {
+        g.set_volume_shown(sound);
+        g.set_volume_steps(vol);
+        g.set_volume_step_count(kVolumeSteps);
+        g.set_volume_label(ss(cascade::core::formatText(cascade::i18n::tr("Volume %d of %d"), vol, kVolumeSteps)));
+    }
     if (chosen == kMoreId) {
         sigs_.erase("face");
         sigs_.erase("radio");

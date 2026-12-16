@@ -40,6 +40,7 @@ export global SimpleView {
     in property <int> signal-bars;
     in property <int> signal-bar-count: 8;
     in property <string> signal-label;
+    in property <bool> volume-shown: true;                // the page chosen can make sound (the host's rule: soundOnPage)
     in property <int> volume-steps;
     in property <int> volume-step-count: 10;
     in property <string> volume-label;
@@ -130,6 +131,15 @@ component SimpleBars inherits Rectangle {
     }
 }
 
+// THE VOLUME: FoxSDR's one volume, on every page with sound.
+component SimpleVolumeKeys inherits HorizontalLayout {
+    spacing: 10px;
+    VerticalLayout { alignment: center; Text { text: @tr("Volume"); color: Theme.muted; font-size: Theme.font-body; } }
+    Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Quieter"); tooltip: @tr("Turn the sound down a little"); clicked => { SimpleView.quieter(); } }
+    VerticalLayout { alignment: center; SimpleBars { count: SimpleView.volume-step-count; lit: SimpleView.volume-steps; label: SimpleView.volume-label; bar-w: 8px; bar-h: 24px; } }
+    Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
+}
+
 // THE GAIN: minus, bars, plus and Auto, as the volume beside it.
 component SimpleGainKeys inherits HorizontalLayout {
     spacing: 10px;
@@ -139,6 +149,14 @@ component SimpleGainKeys inherits HorizontalLayout {
     VerticalLayout { alignment: center; SimpleBars { count: SimpleView.gain-step-count; lit: SimpleView.gain-steps; label: SimpleView.gain-label; bar-w: 8px; bar-h: 24px; } }
     Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("More gain"); tooltip: @tr("More gain"); clicked => { SimpleView.gain-more(); } }
     if SimpleView.gain-auto-shown : Key { height: 44px; min-w: 72px; label: @tr("Auto"); tooltip: SimpleView.gain-auto-tip; on: SimpleView.gain-auto; clicked => { SimpleView.gain-auto-pressed(); } }
+}
+
+// VOLUME AND GAIN side by side in one row: the same place on every page, under its head.
+component SimpleLevels inherits HorizontalLayout {
+    spacing: 14px;
+    alignment: end;
+    if SimpleView.volume-shown : SimpleVolumeKeys { }
+    if SimpleView.gain-shown : SimpleGainKeys { }
 }
 
 // ONE ACTIVITY'S KEY: a name of up to three lines, then an ellipsis; the whole name in the tooltip and for a screen reader. Its width is what it is GIVEN, never what its name asks for.
@@ -462,20 +480,16 @@ component SimpleRadioFace inherits Rectangle {
         if !root.held && SimpleView.freq-note != "" : Text { text: SimpleView.freq-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
         if !root.held && SimpleView.radio-trouble != "" : Text { text: SimpleView.radio-trouble; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
         if !root.held && SimpleView.radio-note != "" : SimpleSoundNote { }
-        // previous and next station, volume
+        // VOLUME AND GAIN: under the head, as on every page (beside the station keys where the window is wide)
+        if !root.held && !root.wide : SimpleLevels { }
+        // previous and next station
         if !root.held : HorizontalLayout {
             spacing: 10px;
             if SimpleView.steps-shown : Key { height: 44px; min-w: 140px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { SimpleView.previous-station(); } }
             if SimpleView.steps-shown : Key { height: 44px; min-w: 140px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { SimpleView.next-station(); } }
             Rectangle { horizontal-stretch: 1; }
-            VerticalLayout { alignment: center; Text { text: @tr("Volume"); color: Theme.muted; font-size: Theme.font-body; } }
-            Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Quieter"); tooltip: @tr("Turn the sound down a little"); clicked => { SimpleView.quieter(); } }
-            VerticalLayout { alignment: center; SimpleBars { count: SimpleView.volume-step-count; lit: SimpleView.volume-steps; label: SimpleView.volume-label; bar-w: 8px; bar-h: 24px; } }
-            Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
-            if root.wide && SimpleView.gain-shown : Rectangle { width: 14px; }
-            if root.wide && SimpleView.gain-shown : SimpleGainKeys { }
+            if root.wide : SimpleLevels { }
         }
-        if !root.held && !root.wide && SimpleView.gain-shown : SimpleGainKeys { }
         // the stations the FM look found, by the name the station sends when it has been heard
         if !root.held && SimpleView.search-shown : Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; overflow: elide; }
         if !root.held && SimpleView.stations.length > 0 : Rectangle {
@@ -585,7 +599,7 @@ component SimpleAircraftFace inherits Rectangle {
             VerticalLayout { alignment: center; Text { text: SimpleView.farthest-text; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
             SimpleStartKey { }
         }
-        if SimpleView.gain-shown : SimpleGainKeys { }
+        if SimpleView.volume-shown || SimpleView.gain-shown : SimpleLevels { }
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.place-body != "" : SimplePlaceStrip { }
@@ -669,7 +683,7 @@ component SimpleGenericFace inherits Rectangle {
             VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: elide; accessible-role: none; } }
             SimpleStartKey { }
         }
-        if SimpleView.gain-shown : SimpleGainKeys { }
+        if SimpleView.volume-shown || SimpleView.gain-shown : SimpleLevels { }
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.face-note != "" && SimpleView.page-index >= 0 : Text { text: SimpleView.face-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
