@@ -772,6 +772,21 @@ int main() {
         clk(kRx + 9 + 7, b0 + 7);
         CHECKV(ui->get_card_toggles() == 1 && ui->get_last_card() == 0 && !ui->get_last_card_value(), "first box: %d toggles, index %d, value %d", ui->get_card_toggles(), ui->get_last_card(), ui->get_last_card_value());
         park();
+        // THE BOX FOLLOWS THE PROGRAM (0.99.122): the press only asks. With nobody answering, the tick stays where the model has it.
+        Frame c0 = render(ui, kW, kH);
+        CHECKV(c0.near(kRx + 9 + 3, b0 + 3, accent), "no answer from the host: the first box stays ticked (%s)", hex(c0.at(kRx + 9 + 3, b0 + 3)).c_str());
+        // ...and the host answers as the program does, by setting the card's list anew (kit_publish.cpp). The program drops a grant that was taken back; here the row
+        // stays, unticked, so that the two boxes keep their places.
+        {
+            StaleGrant taken, held;
+            taken.file = "aprs-decoder-1.0.1.dll";
+            taken.refused = true;
+            taken.granted = ui->get_last_card_value();
+            held.file = "old-module.dll";
+            held.refused = false;
+            held.granted = true;
+            ui->set_stale_r1(std::make_shared<slint::VectorModel<StaleGrant>>(std::vector<StaleGrant>{taken, held}));
+        }
         Frame c1 = render(ui, kW, kH);
         CHECKV(c1.near(kRx + 9 + 6, b0 + 3, field) && c1.near(kRx + 9 + 3, b1 + 3, accent), "the first box is unticked (%s), the second still ticked (%s)", hex(c1.at(kRx + 9 + 6, b0 + 3)).c_str(), hex(c1.at(kRx + 9 + 3, b1 + 3)).c_str());
         clk(kRx + 9 + 14 + 40, b1 + 7);                                                    // the file name toggles too
