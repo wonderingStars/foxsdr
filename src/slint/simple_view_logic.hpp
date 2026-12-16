@@ -25,6 +25,7 @@
 #include "core/first_sound.hpp"
 #include "kit_logic.hpp"
 #include "plugin_menus_logic.hpp"
+#include "simple_gain.hpp"
 
 namespace foxsdr::simpleview {
 
@@ -150,10 +151,14 @@ struct Memory {
     bool haveRadio = false;            // where the radio was before Simple's first start retuned it
     double tunedHz = 0.0, centreHz = 0.0, bandwidthHz = 0.0;
     unsigned demod = 0;
+    // THE GAIN ROW (job SG1): what was chosen per page, newest first, and what the radio had before Simple changed it (simple_gain.hpp)
+    std::vector<simplegain::Choice> gains;
+    std::optional<simplegain::Held> gainHeld;
 };
 std::string memoryText(const Memory& m);
 Memory memoryOf(const std::string& text);   // lenient: a damaged entry is skipped
 void noteRecent(Memory& m, const std::string& runId);
+void noteGain(Memory& m, const simplegain::Choice& choice);   // this page's gain from now on
 
 // A face that needs to know where the receiver is (A4 of the addendum): the Aircraft face (distance and direction), and a generic face whose section is a map. With no position known the
 // face shows one plain card, never an empty map.
@@ -259,6 +264,11 @@ std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKno
 std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen);
 // "Farthest heard: 141 km" from the rows, "" when none has a distance.
 std::string farthestText(const std::vector<AircraftRow>& rows, cascade::core::access::UnitSystem units);
+
+enum class SourceKind;
+// WHICH PAGE HAS A GAIN OF ITS OWN (job SG1): the Radio page and every plugin page that receives from the chosen radio, on a real radio. id "": no row, and what
+// Simple changed is given back. nothing: "More" is being looked through, leave things as they are.
+std::optional<simplegain::Page> gainPageOf(const std::string& chosenId, const slintkit::PluginRow* row, SourceKind source);
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // what the keys send to the engine, and the view switch

@@ -725,5 +725,51 @@ int main() {
         CHECKV(find("Where you are", Role::Text).empty(), "the heading stays without the strip");
     }
 
+    // ------------------------------------------------------------ 13. THE GAIN ROW (job SG1): on the Radio, Aircraft and plugin faces, as the volume; not there when the host says so
+    {
+        int less = 0, more = 0, autos = 0;
+        G.on_gain_less([&] { ++less; });
+        G.on_gain_more([&] { ++more; });
+        G.on_gain_auto_pressed([&] { ++autos; });
+        G.set_gain_steps(6);
+        G.set_gain_step_count(10);
+        G.set_gain_label(ss("Gain"));
+        G.set_gain_auto(false);
+        G.set_face_note(ss(""));
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 900.f}}) {
+            for (const int face : {0, 1, 2}) {
+                G.set_face(face);
+                G.set_page_index(face == 2 ? 1 : 0);
+                G.set_gain_shown(true);
+                G.set_gain_auto_shown(true);
+                Frame f = show(w, h);
+                f.savePng(shotDir() + "simple-gain-face" + std::to_string(face) + "-" + std::to_string(static_cast<int>(w)) + ".png");
+                const auto minus = box("Less gain"), plus = box("More gain"), autoKey = box("Auto"), bars = box("Gain", Role::ProgressIndicator);
+                CHECKV(minus && plus && autoKey && bars, "face %d at %.0f: gain keys minus %d plus %d auto %d bars %d", face, w, minus ? 1 : 0, plus ? 1 : 0, autoKey ? 1 : 0, bars ? 1 : 0);
+                if (minus && plus && autoKey && bars) {
+                    for (const Box* b : {&*minus, &*plus, &*autoKey}) {
+                        CHECKV(b->h() >= 40.f && b->w() >= 40.f && b->x0 >= 248.f && b->x1 <= w + 0.5f && b->y1 <= h, "face %d at %.0f: a gain key at %.0f..%.0f, %.0f x %.0f", face, w, b->x0, b->x1, b->w(), b->h());
+                    }
+                    CHECKV(minus->x1 <= bars->x0 + 0.5f && bars->x1 <= plus->x0 + 0.5f && plus->x1 <= autoKey->x0, "face %d at %.0f: not in the order minus, bars, plus, Auto", face, w);
+                    const int was = less + more + autos;
+                    clickOn(*minus);
+                    clickOn(*plus);
+                    clickOn(*autoKey);
+                    CHECKV(less + more + autos == was + 3, "face %d at %.0f: %d of 3 presses answered", face, w, less + more + autos - was);
+                    if (face == 0) {
+                        const auto louder = box("Louder");
+                        CHECKV(louder && (w >= 1600.f ? std::fabs(louder->cy() - plus->cy()) < 2.f : plus->y0 >= louder->y1), "at %.0f the gain row is in the wrong place", w);
+                    }
+                }
+                G.set_gain_auto_shown(false);   // a radio with no automatic gain
+                (void)show(w, h);
+                CHECKV(!box("Auto").has_value() && box("More gain").has_value(), "face %d: the Auto key on a radio without one", face);
+                G.set_gain_shown(false);
+                (void)show(w, h);
+                CHECKV(!box("More gain").has_value() && !box("Less gain").has_value() && find("Gain", Role::Text).empty(), "face %d: the gain row where it could do nothing", face);
+            }
+        }
+    }
+
     return testSummary("test_slint_simple_view");
 }

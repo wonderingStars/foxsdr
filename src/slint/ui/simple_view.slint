@@ -43,6 +43,14 @@ export global SimpleView {
     in property <int> volume-steps;
     in property <int> volume-step-count: 10;
     in property <string> volume-label;
+    // the Gain row (simple_gain.hpp): on the Radio face and every plugin face that receives from the chosen radio; not shown where it could do nothing
+    in property <bool> gain-shown;
+    in property <int> gain-steps;
+    in property <int> gain-step-count: 10;
+    in property <string> gain-label;
+    in property <bool> gain-auto-shown;
+    in property <bool> gain-auto;
+    in property <string> gain-auto-tip;
     in property <string> stations-title;
     in property <[SimpleChip]> stations;
     in property <string> stations-note;
@@ -82,6 +90,9 @@ export global SimpleView {
     callback next-station();
     callback quieter();
     callback louder();
+    callback gain-less();
+    callback gain-more();
+    callback gain-auto-pressed();
     callback station-picked(int);
     callback look-again();
     callback tune-typed(string);
@@ -116,6 +127,17 @@ component SimpleBars inherits Rectangle {
             }
         }
     }
+}
+
+// THE GAIN: minus, bars, plus and Auto, as the volume beside it.
+component SimpleGainKeys inherits HorizontalLayout {
+    spacing: 10px;
+    alignment: end;
+    VerticalLayout { alignment: center; Text { text: @tr("Gain"); color: Theme.muted; font-size: Theme.font-body; } }
+    Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Less gain"); tooltip: @tr("Less gain"); clicked => { SimpleView.gain-less(); } }
+    VerticalLayout { alignment: center; SimpleBars { count: SimpleView.gain-step-count; lit: SimpleView.gain-steps; label: SimpleView.gain-label; bar-w: 8px; bar-h: 24px; } }
+    Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("More gain"); tooltip: @tr("More gain"); clicked => { SimpleView.gain-more(); } }
+    if SimpleView.gain-auto-shown : Key { height: 44px; min-w: 72px; label: @tr("Auto"); tooltip: SimpleView.gain-auto-tip; on: SimpleView.gain-auto; clicked => { SimpleView.gain-auto-pressed(); } }
 }
 
 // ONE ACTIVITY'S KEY: a name of up to three lines, then an ellipsis; the whole name in the tooltip and for a screen reader. Its width is what it is GIVEN, never what its name asks for.
@@ -348,6 +370,7 @@ component SimpleSourceNote inherits Rectangle {
 
 component SimpleRadioFace inherits Rectangle {
     property <int> chip-cols: max(3, Math.floor((root.width - 28px) / 150px));
+    property <bool> wide: root.width >= 1240px;       // the gain stands beside the volume; narrower, on a line of its own
     background: Theme.bg;
     // ONE STORY (0.99.122): while a plugin has the sound the page is that sentence and the key that gives it back; nothing says it is playing and no station is offered
     property <bool> held: SimpleView.radio-note != "" && SimpleView.sound-stop-label != "";
@@ -448,7 +471,10 @@ component SimpleRadioFace inherits Rectangle {
             Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Quieter"); tooltip: @tr("Turn the sound down a little"); clicked => { SimpleView.quieter(); } }
             VerticalLayout { alignment: center; SimpleBars { count: SimpleView.volume-step-count; lit: SimpleView.volume-steps; label: SimpleView.volume-label; bar-w: 8px; bar-h: 24px; } }
             Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
+            if root.wide && SimpleView.gain-shown : Rectangle { width: 14px; }
+            if root.wide && SimpleView.gain-shown : SimpleGainKeys { }
         }
+        if !root.held && !root.wide && SimpleView.gain-shown : SimpleGainKeys { }
         // the stations the FM look found, by the name the station sends when it has been heard
         if !root.held && SimpleView.search-shown : Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; overflow: elide; }
         if !root.held && SimpleView.stations.length > 0 : Rectangle {
@@ -552,6 +578,7 @@ component SimpleAircraftFace inherits Rectangle {
             VerticalLayout { alignment: center; Text { text: SimpleView.farthest-text; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
             SimpleStartKey { }
         }
+        if SimpleView.gain-shown : SimpleGainKeys { }
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.place-body != "" : SimplePlaceStrip { }
@@ -603,6 +630,7 @@ component SimpleGenericFace inherits Rectangle {
             VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: elide; accessible-role: none; } }
             SimpleStartKey { }
         }
+        if SimpleView.gain-shown : SimpleGainKeys { }
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.face-note != "" && SimpleView.page-index >= 0 : Text { text: SimpleView.face-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }

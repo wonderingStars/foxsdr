@@ -94,6 +94,7 @@ void SimpleViewPublisher::wire() {
     memorySaved_ = hooks_.loadMemory ? hooks_.loadMemory() : std::string();
     memory_ = memoryOf(memorySaved_);
     resume_ = !memory_.started.empty();
+    gain_.load(memory_.gainHeld);
     auto& g = ui_.global<::SimpleView>();
     g.set_active(session_.simple());
     g.set_rail(railRows_.model());
@@ -143,6 +144,9 @@ void SimpleViewPublisher::wire() {
     });
     g.on_quieter([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), -1)); } });
     g.on_louder([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), 1)); } });
+    g.on_gain_less([this] { pressGain(-1); });
+    g.on_gain_more([this] { pressGain(1); });
+    g.on_gain_auto_pressed([this] { pressGain(0); });
     g.on_look_again([this] {
         if (band_.am) { return; }   // the look is an FM look: in AM it would take the radio away from what is being listened to
         // the list is emptied only when a sweep can follow (a source that cannot look keeps what was found)
@@ -164,6 +168,46 @@ void SimpleViewPublisher::wire() {
     });
     g.on_place_open([this] { if (hooks_.placeOpen) { hooks_.placeOpen(); } });
     g.on_setup_radio([this] { if (hooks_.setupRadio) { hooks_.setupRadio(); } });
+}
+
+void SimpleViewPublisher::gainTick(const std::optional<simplegain::Page>& page) {
+    const std::optional<simplegain::Dev> dev = hooks_.gain ? hooks_.gain() : std::nullopt;
+    const std::vector<simplegain::Send> sends = gain_.tick(page, dev, memory_.gains);
+    memory_.gainHeld = gain_.held();
+    keepMemory();   // before the writes: what has to be given back is on record first
+    if (!sends.empty() && hooks_.gainSend) { hooks_.gainSend(sends); }
+    gainPage_ = page && dev && simplegain::adjustable(*dev) ? page->id : std::string();
+    auto& g = ui_.global<::SimpleView>();
+    if (gainPage_.empty()) {
+        if (changed("gain", "-")) { g.set_gain_shown(false); }
+        return;
+    }
+    const simplegain::Setting now = gain_.shown(*dev);
+    const int bars = simplegain::barsOf(*dev);
+    const int lit = simplegain::litOf(*dev, now.autoOn ? dev->db : now.db);
+    if (!changed("gain", std::to_string(bars) + "|" + std::to_string(lit) + (now.autoOn ? "a" : "") + (dev->autoHas ? "h" : ""))) { return; }
+    g.set_gain_shown(true);
+    g.set_gain_steps(lit);
+    g.set_gain_step_count(bars);
+    g.set_gain_label(ss(cascade::i18n::tr("Gain")));
+    g.set_gain_auto_shown(dev->autoHas);
+    g.set_gain_auto(now.autoOn);
+    g.set_gain_auto_tip(ss(cascade::i18n::tr("Automatic gain - the radio sets its own gain")));
+}
+
+void SimpleViewPublisher::pressGain(int dir) {
+    const std::optional<simplegain::Dev> dev = hooks_.gain ? hooks_.gain() : std::nullopt;
+    if (!dev || gainPage_.empty()) { return; }
+    const std::optional<simplegain::Choice> choice = simplegain::pressed(gainPage_, *dev, gain_.shown(*dev), dir);
+    if (!choice) { return; }
+    noteGain(memory_, *choice);
+    gain_.again();
+    keepMemory();
+}
+
+void SimpleViewPublisher::closing() {
+    const std::vector<simplegain::Send> sends = gain_.closing(hooks_.gain ? hooks_.gain() : std::nullopt);
+    if (!sends.empty() && hooks_.gainSend) { hooks_.gainSend(sends); }
 }
 
 std::vector<std::string> SimpleViewPublisher::muteFiles() const {
@@ -585,6 +629,7 @@ void SimpleViewPublisher::tick(const FoxReceiverState& state) {
     auto& g = ui_.global<::SimpleView>();
     if (g.get_active() != up) { g.set_active(up); }
     if (!up) {
+        gainTick(simplegain::Page{});   // the Standard view: the radio gets its own gain back
         if (wasUp_) {
             release(true);
             wasUp_ = false;
@@ -611,6 +656,10 @@ void SimpleViewPublisher::tick(const FoxReceiverState& state) {
     publishRail(shown_);
     publishSource();
     publishNote(state);
+    const foxsdr::slintkit::PluginRow* gainRow = nullptr;
+    std::string gainFile;
+    if (isPluginId(chosen, &gainFile)) { gainRow = foxsdr::slintkit::rowByFile(plugins_.lists().rows, gainFile); }
+    gainTick(gainPageOf(chosen, gainRow, hooks_.source ? hooks_.source() : SourceKind::Radio));
     if (chosen == kMoreId) {
         sigs_.erase("face");
         sigs_.erase("radio");
