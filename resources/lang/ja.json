@@ -6575,6 +6575,7 @@
   "Leave them empty if you are not sure.": "わからない場合は空欄のままにしてください。",
   "FoxSDR keeps using this radio. Nothing changes here unless you choose another.": "FoxSDR は引き続きこのラジオを使います。別のラジオを選ばない限り、ここでは何も変わりません。",
   "Street maps: included": "道路地図：含まれています",
+  "Aircraft decoder: included": "航空機デコーダー：含まれています",
   "Help: the manual": "ヘルプ: マニュアル",
   "Quit": "終了",
   "CLASSIC": "クラシック",

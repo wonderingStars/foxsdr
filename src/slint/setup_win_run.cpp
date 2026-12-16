@@ -18,6 +18,7 @@
 #include "core/app_commands.hpp"
 #include "core/config.hpp"
 #include "core/i18n.hpp"
+#include "core/own_plugins.hpp"
 #include "core/package_identity.hpp"
 #include "core/plugin_host.hpp"
 #include "core/plugin_repo.hpp"
@@ -260,6 +261,13 @@ SetupSession::~SetupSession() { if (impl_) { impl_->finish(); } }
 bool SetupSession::active() const { return impl_ && impl_->running; }
 const RunOutcome& SetupSession::outcome() const { return impl_->out; }
 void SetupSession::onDone(std::function<void()> cb) { impl_->onDone = std::move(cb); }
+
+void askForAircraftPlugin(const RunInputs& in, bool engineWaits) {
+    const bool asked = cascade::core::requestOwnPlugin(fs::path(in.configPath).parent_path(), cascade::core::kAircraftPlugin, false);
+    if (!asked && !engineWaits) { return; }   // there once already, or asked at an earlier start and looked at by the engine at this one
+    EngineIo io = ioOver(in.api, in.session);
+    askForStreetMaps(io);   // the engine looks at the notes again
+}
 
 bool SetupSession::start() {
     Impl& m = *impl_;

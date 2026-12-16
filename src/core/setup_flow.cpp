@@ -15,6 +15,7 @@
 #include "core/airband_data.hpp"
 #include "core/config.hpp"
 #include "core/countries.hpp"
+#include "core/own_plugins.hpp"
 #include "core/street_maps.hpp"
 #include "core/sys_first_run.hpp"
 
@@ -758,12 +759,15 @@ std::vector<std::string> SetupFlow::notInstalled(std::vector<std::string> ids) c
     return ids;
 }
 
-bool SetupFlow::streetMapsIncluded() const {
-    if (isInstalled(kStreetMapsId)) { return true; }
-    if (streetMapsSettled(settingsDir_)) { return false; }   // they had it and took it out: it is not coming back
-    if (!catalogueAvailable_) { return true; }               // no store to ask now; the program fetches it at a later start
+bool SetupFlow::streetMapsIncluded() const { return ownPluginIncluded(kStreetMapsPlugin); }
+bool SetupFlow::aircraftDecoderIncluded() const { return ownPluginIncluded(kAircraftPlugin); }
+
+bool SetupFlow::ownPluginIncluded(const OwnPlugin& own) const {
+    if (isInstalled(own.id)) { return true; }
+    if (ownPluginSettled(settingsDir_, own)) { return false; }   // they had it and took it out: it is not coming back
+    if (!catalogueAvailable_) { return true; }                   // no store to ask now; the program fetches it at a later start
     for (const PluginCatalogEntry& e : catalogue_) {
-        if (e.id == kStreetMapsId) { return e.thisPlatform() != nullptr; }
+        if (e.id == own.id) { return e.thisPlatform() != nullptr; }
     }
     return false;
 }
@@ -771,8 +775,10 @@ bool SetupFlow::streetMapsIncluded() const {
 const FitResult& SetupFlow::fit() {
     if (fitDirty_) {
         fit_ = data_ ? computeFit(*data_, radioProfile(), antennas_, catalogue_) : FitResult{};
-        // The street maps are nobody's to tick (core/street_maps.hpp): not a row, not counted, not part of "Install all".
-        fit_.rows.erase(std::remove_if(fit_.rows.begin(), fit_.rows.end(), [](const FitRow& r) { return r.id == kStreetMapsId; }), fit_.rows.end());
+        // The plugins that come by themselves are nobody's to tick (core/own_plugins.hpp): not a row, not counted, not part of "Install all".
+        fit_.rows.erase(std::remove_if(fit_.rows.begin(), fit_.rows.end(),
+                                       [](const FitRow& r) { return std::any_of(std::begin(kOwnPlugins), std::end(kOwnPlugins), [&r](const OwnPlugin& own) { return r.id == own.id; }); }),
+                        fit_.rows.end());
         fitDirty_ = false;
     }
     return fit_;

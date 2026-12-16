@@ -116,6 +116,10 @@ RunOutcome runSetup(RunInputs in);
 // say so (at most once a day, never while a radio works); anything else returns at once with `shown` false. Only as the ordinary user (the run guard).
 RunOutcome runAtStart(RunInputs in);
 
+// THE AIRCRAFT DECODER (core/own_plugins.hpp; the owner: installed "no matter what"). Called once the setup at the start is off the screen (finished, skipped, closed or never
+// shown), at a real start only: writes its note unless it has been there once, and tells the running engine to look. The engine fetches it, never this window.
+void askForAircraftPlugin(const RunInputs& in, bool engineWaits);   // engineWaits: ServiceOptions::ownPluginsAfterSetup held its look back
+
 // The program's answer to "should the existing-user sheet be asked at this start?": reads the profile's facts (the radio probe, the saved radio, the flag, the day) and applies RK1's rules.
 bool fixSheetDueNow(const std::string& configPath, const std::string& savedSourceKind);
 

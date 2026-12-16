@@ -116,6 +116,7 @@ struct ServiceOptions {
     // 0.99.122: the window shows the first-time setup, so the restore that finds a NEW person notes it (core/setup_flow.hpp markNewProfile) and holds usage reporting until they are
     // asked. True for a real window session only; false for a bounded run, a test and the headless engine.
     bool asksNewProfile = false;
+    bool ownPluginsAfterSetup = false;   // the window is about to show a setup that writes the plugin folder: restore() fetches nothing until FOXAPP_OP_STREET_MAPS (core/own_plugins.hpp)
     // LANE F2 (0.99.118): the engine may send ONE openHPSDR discovery datagram per local network when radios are looked for (Engine::setNetworkRadioSearchAllowed),
     // unless the person has switched "Look for network radios" off. True for a real session only; false for a bounded run, a test and the headless engine.
     bool networkRadioSearch = false;

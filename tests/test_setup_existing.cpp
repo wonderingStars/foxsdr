@@ -596,7 +596,7 @@ void testStreetMaps() {
         CHECK(e.host->act("ant.toggle", 0));
         CHECK(e.walkTo(Screen::PluginsAsk));
         SetupView v = e.view();
-        CHECK(v.includedLine == line);
+        CHECK(v.includedLine.find(line) != std::string::npos);
         for (const ViewItem& it : v.items) { CHECK(it.id != id); }
         const std::vector<std::string> all = e.host->flow().fit().installAllIds();
         for (const std::string& i : all) { CHECK(i != id); }
@@ -604,7 +604,7 @@ void testStreetMaps() {
         CHECK(v.title == std::to_string(v.pluginCount) + " plugins work with your setup");
         CHECK(e.host->act("plug.choose"));
         v = e.view();
-        CHECK(v.includedLine == line);
+        CHECK(v.includedLine.find(line) != std::string::npos);
         for (const ViewItem& it : v.items) { CHECK(it.id != id); }
     }
     {   // finished without touching the plugins page: asked for, not yet there
@@ -654,7 +654,7 @@ void testStreetMaps() {
         {
             Existing e(dir);
             CHECK(e.walkTo(Screen::PluginsAsk));
-            CHECK(e.view().includedLine == line);
+            CHECK(e.view().includedLine.find(line) != std::string::npos);
             for (const ViewItem& it : e.view().items) { CHECK(it.id != id); }
             CHECK(e.walkTo(Screen::Privacy));
             CHECK(e.host->act("finish"));
@@ -665,7 +665,7 @@ void testStreetMaps() {
         fs::remove(dir / "plugins" / file);
         Existing again(dir, Origin::Rerun);
         CHECK(again.walkTo(Screen::PluginsAsk));
-        CHECK(again.view().includedLine.empty());                          // not promised: it is not coming back
+        CHECK(again.view().includedLine.find(line) == std::string::npos);  // not promised: it is not coming back
         CHECK(again.walkTo(Screen::Privacy));
         CHECK(again.host->act("finish"));
         CHECK(!streetMapsWanted(dir) && streetMapsSettled(dir));
@@ -678,6 +678,60 @@ void testStreetMaps() {
         CHECK(!f.streetMapsIncluded());
         f.setPluginData(&data(), {}, false);
         CHECK(f.streetMapsIncluded());
+    }
+}
+
+// THE AIRCRAFT DECODER (core/own_plugins.hpp): never a tick box, never "Install all"'s; its own note, which the setup does not write (the program does, once the setup is off screen).
+void testTheAircraftDecoder() {
+    using cascade::core::kAircraftPlugin;
+    const std::string id = kAircraftPlugin.id;
+    const std::string line = "Aircraft decoder: included";
+    {
+        const fs::path dir = profileOf("air-page", Person{});
+        Existing e(dir);
+        CHECK(e.walkTo(Screen::Antennas));
+        CHECK(e.host->act("ant.toggle", 0));
+        CHECK(e.walkTo(Screen::PluginsAsk));
+        SetupView v = e.view();
+        CHECK(v.includedLine.find(line) != std::string::npos);
+        CHECK(v.includedLine.find("Street maps: included") != std::string::npos);
+        for (const ViewItem& it : v.items) { CHECK(it.id != id); }
+        for (const std::string& i : e.host->flow().fit().installAllIds()) { CHECK(i != id); }
+        CHECK(e.host->act("plug.choose"));
+        v = e.view();
+        CHECK(v.includedLine.find(line) != std::string::npos);
+        for (const ViewItem& it : v.items) { CHECK(it.id != id); }
+        CHECK(e.walkTo(Screen::Privacy));
+        CHECK(e.host->act("finish"));
+        CHECK(!fs::exists(dir / kAircraftPlugin.note));   // the program's to write, not the setup's
+    }
+    {   // no antenna chosen and no radio: still included
+        const fs::path dir = profileOf("air-noradio", Person{});
+        Existing e(dir);
+        CHECK(e.walkTo(Screen::PluginsAsk));
+        CHECK(e.view().includedLine.find(line) != std::string::npos);
+    }
+    {   // an older settings folder (settings, no notes at all): asked for once; the older setup's answer about that folder does not change
+        const fs::path dir = freshDir("air-older");
+        fs::create_directories(dir);
+        spit(dir / "config.json", "{}");
+        const auto before = setupNeed(dir);
+        CHECK(cascade::core::requestOwnPlugin(dir, kAircraftPlugin, false));
+        CHECK(setupNeed(dir) == before);
+        CHECK(cascade::core::ownPluginWanted(dir, kAircraftPlugin));
+        CHECK(!fs::exists(dir / cascade::core::kStreetMapsFile));   // one note says nothing about the other
+        CHECK(!cascade::core::streetMapsWanted(dir));
+        cascade::core::markOwnPluginDone(dir, kAircraftPlugin);
+        CHECK(!cascade::core::requestOwnPlugin(dir, kAircraftPlugin, false));
+        CHECK(cascade::core::ownPluginSettled(dir, kAircraftPlugin));
+    }
+    {   // they removed it: the page promises nothing
+        const fs::path dir = profileOf("air-removed", Person{});
+        cascade::core::markOwnPluginDone(dir, kAircraftPlugin);
+        Existing e(dir);
+        CHECK(e.walkTo(Screen::PluginsAsk));
+        CHECK(e.view().includedLine.find(line) == std::string::npos);
+        for (const ViewItem& it : e.view().items) { CHECK(it.id != id); }
     }
 }
 
@@ -747,6 +801,7 @@ int main() {
     testANewPersonIsAsBefore();
     std::printf("# %s\n", "testStreetMaps");
     testStreetMaps();
+    testTheAircraftDecoder();
     std::printf("# %s\n", "testANewProfileStaysNewOnceNoted");
     testANewProfileStaysNewOnceNoted();
     std::error_code ec;
