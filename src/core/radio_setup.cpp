@@ -214,6 +214,28 @@ bool busNodeWanted(std::uint16_t vid, std::uint16_t pid) {
     return false;
 }
 
+bool busNodeFrom(const BusDevnode& d, UsbNode& out) {
+    if (!busNodeWanted(d.vid, d.pid)) { return false; }
+    UsbNode n;
+    n.vid = d.vid;
+    n.pid = d.pid;
+    n.instanceId = d.instanceId;
+    n.deviceId = d.instanceId;
+    const std::size_t mi = d.instanceId.find("&MI_");
+    if (mi != std::string::npos && mi + 6 <= d.instanceId.size()) {
+        n.interfaceNumber = static_cast<int>(std::strtol(d.instanceId.substr(mi + 4, 2).c_str(), nullptr, 16));
+        if (!d.parentInstanceId.empty()) { n.deviceId = d.parentInstanceId; }
+    }
+    n.isDeviceNode = n.interfaceNumber < 0;
+    n.service = d.service;
+    n.provider = d.provider;
+    n.deviceClass = d.deviceClass;
+    n.description = d.description;
+    n.problemCode = d.problemCode;
+    out = std::move(n);
+    return true;
+}
+
 const char* kindName(Kind k) {
     switch (k) {
     case Kind::Usable: return "usable";
@@ -295,6 +317,23 @@ Finding makeFinding(Kind kind, const KnownDevice& d, const std::string& installe
     f.install = install;
     f.url = url;
     return f;
+}
+
+// WHAT AN RTL STICK CALLS ITSELF, when that is a product's name: "" otherwise, and the table's name stands. The text is the stick's own, so only printable ASCII is
+// kept and at most 32 characters of it; only the families of name below are believed, because most sticks say what every other stick says ("RTL2838UHIDIR").
+std::string productNameIn(const std::vector<const UsbNode*>& nodes) {
+    for (const UsbNode* n : nodes) {
+        std::string s;
+        for (const char c : n->description) {
+            if (c >= 0x20 && c < 0x7f) { s += c; }
+        }
+        s.erase(0, s.find_first_not_of(' '));
+        if (s.size() > 32) { s.resize(32); }
+        s.erase(s.find_last_not_of(' ') + 1);
+        if (s.rfind("Blog V", 0) == 0) { return "RTL-SDR " + s + " (RTL2832U)"; }   // RTL-SDR Blog V4, V4L
+        if (s.rfind("NESDR", 0) == 0) { return s + " (RTL2832U)"; }                 // Nooelec's
+    }
+    return std::string();
 }
 
 Finding wrongDriver(const KnownDevice& d, const Bound& b) {
@@ -485,15 +524,49 @@ Findings assess(const Inventory& inv) {
             order.push_back(n.deviceId);
         }
     }
-    for (const std::string& id : order) {
+    const auto nodesOf = [&inv](const std::string& id) {
         std::vector<const UsbNode*> nodes;
         for (const UsbNode& n : inv.usb) {
             if (n.deviceId == id && findKnownDevice(n.vid, n.pid) != nullptr) { nodes.push_back(&n); }
         }
-        if (nodes.empty()) { continue; }
+        return nodes;
+    };
+    const auto modelOf = [](const std::vector<const UsbNode*>& nodes) {
         KnownDevice d = *findKnownDevice(nodes.front()->vid, nodes.front()->pid);
         if (std::string(d.family) == kFamilyHackRf) { d.name = cascade::source::hackRfUsbName(d.pid, nodes.front()->description); }
-        Finding f = judge(d, nodes, inv);
+        return d;
+    };
+    // WHICH IS WHICH, before any sentence is written: a known stick by its own name; rows that would still read the same are numbered in the order of their instance
+    // ids, so a number stays with its device however the bus lists them.
+    std::vector<std::string> names;
+    for (const std::string& id : order) {
+        const std::vector<const UsbNode*> nodes = nodesOf(id);
+        const KnownDevice d = modelOf(nodes);
+        const std::string product = std::string(d.family) == kFamilyRtl ? productNameIn(nodes) : std::string();
+        names.push_back(product.empty() ? std::string(d.name) : product);
+    }
+    std::vector<std::string> shown = names;
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        std::size_t same = 0;
+        std::size_t before = 0;
+        for (std::size_t j = 0; j < order.size(); ++j) {
+            if (names[j] != names[i]) { continue; }
+            ++same;
+            if (order[j] < order[i]) { ++before; }
+        }
+        if (same > 1) { shown[i] += " " + std::to_string(before + 1); }
+    }
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        const std::string& id = order[i];
+        const std::vector<const UsbNode*> nodes = nodesOf(id);
+        const KnownDevice d = modelOf(nodes);
+        // An RTL's sentences name it as the list does. Every other family keeps the model's name in them: its Zadig step says what to select by that name.
+        KnownDevice said = d;
+        if (std::string(d.family) == kFamilyRtl) { said.name = shown[i].c_str(); }
+        Finding f = judge(said, nodes, inv);
+        f.deviceName = d.name;
+        f.shownName = shown[i];
+        f.unit = id;
         // THE ONE-CLICK INSTALL'S TARGET: interface 0 of an RTL-SDR on the
         // wrong driver. The elevated helper checks it again against the device.
         // W12: the reviewed allow-list (core/driver_policy.hpp) says which radios the installer may EVER touch; a node it does not
@@ -585,15 +658,30 @@ std::vector<std::string> recheckSentences(const Findings& before, const Findings
     if (before.items.size() == 1 && before.items.front().kind == Kind::NoDevice) {
         for (const Finding& x : now.items) {
             if (x.kind == Kind::NoDevice) { continue; }
-            out.push_back(formatText(tr("Checked again: FoxSDR now sees %s."), x.deviceName.c_str()));
-            out.push_back(x.kind == Kind::Usable ? ready(x.deviceName) : stillNot(x.deviceName));
+            out.push_back(formatText(tr("Checked again: FoxSDR now sees %s."), shownNameOf(x).c_str()));
+            out.push_back(x.kind == Kind::Usable ? ready(shownNameOf(x)) : stillNot(shownNameOf(x)));
         }
         if (out.empty()) { out.push_back(tr("Checked again: still no radio on the USB ports. Try another USB port and another cable, then press CHECK AGAIN.")); }
         return out;
     }
     // Each radio that needed something, matched with the same model afterwards (two of one model are matched in the order the bus listed them).
     std::vector<bool> taken(now.items.size(), false);
+    // The very device first, for every one that is still there, so that two of one model are not taken for each other when one has gone.
+    std::vector<const Finding*> itself(before.items.size(), nullptr);
+    for (std::size_t w = 0; w < before.items.size(); ++w) {
+        const Finding& was = before.items[w];
+        if (was.family.empty() || was.unit.empty()) { continue; }
+        for (std::size_t i = 0; i < now.items.size(); ++i) {
+            const Finding& x = now.items[i];
+            if (!taken[i] && x.unit == was.unit && x.vid == was.vid && x.pid == was.pid && x.family == was.family) {
+                taken[i] = true;
+                itself[w] = &x;
+                break;
+            }
+        }
+    }
     const auto match = [&](const Finding& was) -> const Finding* {
+        if (itself[static_cast<std::size_t>(&was - before.items.data())] != nullptr) { return itself[static_cast<std::size_t>(&was - before.items.data())]; }
         for (std::size_t i = 0; i < now.items.size(); ++i) {
             const Finding& x = now.items[i];
             // A guess is followed across its two ids: with the driver on, an RX888 loads its firmware and comes back as the other one.
@@ -608,15 +696,15 @@ std::vector<std::string> recheckSentences(const Findings& before, const Findings
         if (was.family.empty()) { continue; }
         const Finding* is = match(was);
         if (was.kind == Kind::Usable) {
-            if (is != nullptr && is->kind != Kind::Usable) { out.push_back(formatText(tr("Checked again: %s now needs attention. Follow the steps shown for it."), was.deviceName.c_str())); }
+            if (is != nullptr && is->kind != Kind::Usable) { out.push_back(formatText(tr("Checked again: %s now needs attention. Follow the steps shown for it."), shownNameOf(was).c_str())); }
             continue;
         }
         if (is == nullptr && was.maybe && now.fx3Bound) {
-            out.push_back(ready(was.deviceName));
+            out.push_back(ready(shownNameOf(was)));
         } else if (is == nullptr) {
-            out.push_back(formatText(tr("Checked again: %s is no longer on the USB ports. Plug it back in, then press CHECK AGAIN."), was.deviceName.c_str()));
+            out.push_back(formatText(tr("Checked again: %s is no longer on the USB ports. Plug it back in, then press CHECK AGAIN."), shownNameOf(was).c_str()));
         } else {
-            out.push_back(is->kind == Kind::Usable ? ready(is->deviceName) : stillNot(is->deviceName));
+            out.push_back(is->kind == Kind::Usable ? ready(shownNameOf(*is)) : stillNot(shownNameOf(*is)));
         }
     }
     if (out.empty()) { out.push_back(tr("Checked again: nothing needs installing.")); }
@@ -1095,30 +1183,22 @@ Inventory collectInventory() {
             }
             if (!busNodeWanted(id.vid, id.pid)) { continue; }
 
-            UsbNode n;
-            n.vid = id.vid;
-            n.pid = id.pid;
+            BusDevnode d;
+            d.vid = id.vid;
+            d.pid = id.pid;
             const std::wstring instance = instanceIdOf(info.DevInst);
-            n.instanceId = narrow(instance.c_str());
-            const std::size_t mi = instance.find(L"&MI_");
-            if (mi != std::wstring::npos && mi + 6 <= instance.size()) {
-                n.interfaceNumber = static_cast<int>(
-                    std::wcstol(instance.substr(mi + 4, 2).c_str(), nullptr, 16));
-                DEVINST parent = 0;
-                n.deviceId = (::CM_Get_Parent(&parent, info.DevInst, 0) == CR_SUCCESS)
-                                 ? narrow(instanceIdOf(parent).c_str())
-                                 : narrow(instance.c_str());
-            } else {
-                n.deviceId = narrow(instance.c_str());
+            d.instanceId = narrow(instance.c_str());
+            DEVINST parent = 0;
+            if (instance.find(L"&MI_") != std::wstring::npos && ::CM_Get_Parent(&parent, info.DevInst, 0) == CR_SUCCESS) {
+                d.parentInstanceId = narrow(instanceIdOf(parent).c_str());
             }
-            n.isDeviceNode = n.interfaceNumber < 0;
-            n.service = narrow(stringProperty(set, info, DEVPKEY_Device_Service).c_str());
-            n.provider = narrow(stringProperty(set, info, DEVPKEY_Device_DriverProvider).c_str());
-            n.deviceClass = narrow(stringProperty(set, info, DEVPKEY_Device_Class).c_str());
-            n.description =
-                narrow(stringProperty(set, info, DEVPKEY_Device_BusReportedDeviceDesc).c_str());
-            n.problemCode = uintProperty(set, info, DEVPKEY_Device_ProblemCode);
-            inv.usb.push_back(std::move(n));
+            d.service = narrow(stringProperty(set, info, DEVPKEY_Device_Service).c_str());
+            d.provider = narrow(stringProperty(set, info, DEVPKEY_Device_DriverProvider).c_str());
+            d.deviceClass = narrow(stringProperty(set, info, DEVPKEY_Device_Class).c_str());
+            d.description = narrow(stringProperty(set, info, DEVPKEY_Device_BusReportedDeviceDesc).c_str());
+            d.problemCode = uintProperty(set, info, DEVPKEY_Device_ProblemCode);
+            UsbNode n;
+            if (busNodeFrom(d, n)) { inv.usb.push_back(std::move(n)); }
         }
         ::SetupDiDestroyDeviceInfoList(set);
     }

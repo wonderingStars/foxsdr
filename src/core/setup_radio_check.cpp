@@ -104,7 +104,7 @@ std::string hostOf(const std::string& url) {
     return h;
 }
 
-std::string key(const Candidate& c) { return c.family + "|" + std::to_string(c.vid) + ":" + std::to_string(c.pid) + "|" + c.name + "|" + std::to_string(c.index); }
+std::string key(const Candidate& c) { return c.family + "|" + std::to_string(c.vid) + ":" + std::to_string(c.pid) + "|" + (c.model.empty() ? c.name : c.model) + "|" + std::to_string(c.index); }
 
 bool isSoapyFamily(const std::string& family) { return family == rs::kFamilyUsrp || family == rs::kFamilyLime; }
 
@@ -842,7 +842,8 @@ void RadioCheck::runCheck() {
             Candidate c;
             c.index = index++;
             c.family = x.family;
-            c.name = x.deviceName;
+            c.name = rs::shownNameOf(x);
+            c.model = x.deviceName;
             c.vid = x.vid;
             c.pid = x.pid;
             c.installTarget = x.installTarget;
