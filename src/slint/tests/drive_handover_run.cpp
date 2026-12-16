@@ -37,6 +37,7 @@
 #include <unistd.h>
 #endif
 
+#include "core/setup_flow.hpp"
 #include "core/config.hpp"
 #include "core/window_handover.hpp"
 #include "core/window_mode_store.hpp"
@@ -108,6 +109,9 @@ void fresh(double centreHz = 7100000.0) {
     std::error_code ec;
     fs::remove(h::choicePath(g_cfg.string()), ec);
     writeConfig(centreHz);
+    // THE SETUP'S ONE OFFER IS PAST (core/setup_flow.hpp kSetupOfferedFile), as for anybody who works in either window. Without it an unbounded Legacy window hands the profile to the new one
+    // for the setup before it has a window of its own: the hand-over seam is never reached, and D7 and D11 would be driving that hand-over (which carries no face) instead of the person's.
+    { std::ofstream offered(g_cfg.parent_path() / cascade::core::setup::kSetupOfferedFile, std::ios::binary | std::ios::trunc); offered << "1\n"; }
     std::string silentWhy;
     if (!silent_run::silenceSettingsFile(g_cfg, silentWhy)) {
         std::printf("  REFUSED: the settings would not be silent: %s\n", silentWhy.c_str());
