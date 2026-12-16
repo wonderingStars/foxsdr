@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -110,7 +111,10 @@ struct FrequencyText { std::string value, unit; };
 FrequencyText frequencyText(double hz);
 
 inline constexpr int kSignalBars = 8;
-int signalBars(double sMeter01, bool playing);       // 0..8; 0 when nothing plays
+// THE METER SHOWS HOW FAR THE TUNED CHANNEL STANDS ABOVE THE NOISE, not how loud the capture is (it read 6 of 8 on an empty channel). The noise is the 20th percentile
+// of channel-wide windows across the usable middle of the capture, so noise alone reads about 0 dB however the frames are averaged. nullopt: the frame does not hold the channel.
+std::optional<double> channelSnrDb(const float* binsDb, std::size_t n, double centreHz, double spanHz, double tunedHz, double widthHz);
+int signalBarsAbove(double snrDb, bool playing);     // 0..8; 0 when nothing plays or the channel is at the noise
 inline constexpr int kVolumeSteps = 10;
 int volumeStepsOf(double volume01);                  // 0..10, nearest
 double volumeAfter(double volume01, int stepDelta);  // the volume one tenth up or down, clamped; never above 1 or below 0
@@ -129,7 +133,9 @@ public:
     explicit StationList(cascade::core::firstsound::Band band = {}) : band_(band) {}
     void setBand(const cascade::core::firstsound::Band& band) { if (band.loHz != band_.loHz || band.hiHz != band_.hiHz) { band_ = band; clear(); } }
     const cascade::core::firstsound::Band& band() const { return band_; }
-    void addFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz);
+    // `sweeping`: a look is moving the capture across the band. While only listening, a channel at the very edge of the usable middle of the capture is not believed
+    // (the filter roll-off and what folds back there listed a "station" with nothing on it); a look's steps need every channel up to that edge.
+    void addFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz, bool sweeping = false);
     void clear() { seen_.clear(); }
     // The stations to show: at most kMaxListed (the strongest), lowest frequency first.
     std::vector<Station> listed() const;

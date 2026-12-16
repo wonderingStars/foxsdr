@@ -357,9 +357,43 @@ FrequencyText frequencyText(double hz) {
     return out;
 }
 
-int signalBars(double sMeter01, bool playing) {
-    if (!playing || !std::isfinite(sMeter01)) { return 0; }
-    return static_cast<int>(std::lround(std::clamp(sMeter01, 0.0, 1.0) * kSignalBars));
+std::optional<double> channelSnrDb(const float* binsDb, std::size_t n, double centreHz, double spanHz, double tunedHz, double widthHz) {
+    if (binsDb == nullptr || n < 64 || !(spanHz > 0.0) || !(widthHz > 0.0)) { return std::nullopt; }
+    const double binHz = spanHz / static_cast<double>(n);
+    const double firstHz = centreHz - spanHz / 2.0 + binHz / 2.0;
+    const double half = std::max(widthHz / 2.0, 3000.0);
+    if (!(std::fabs(tunedHz - centreHz) <= spanHz / 2.0 - half)) { return std::nullopt; }
+    // the mean power of the bins from lo to hi, the radio's own centre spike left out
+    const auto meanOf = [&](double lo, double hi) -> std::optional<double> {
+        const double a = std::max(0.0, std::ceil((lo - firstHz) / binHz));
+        const double b = std::min(static_cast<double>(n) - 1.0, std::floor((hi - firstHz) / binHz));
+        double sum = 0.0;
+        std::size_t count = 0;
+        for (double x = a; x <= b; x += 1.0) {
+            const std::size_t i = static_cast<std::size_t>(x);
+            if (std::fabs(firstHz + x * binHz - centreHz) <= 6000.0 || !std::isfinite(binsDb[i])) { continue; }
+            sum += std::pow(10.0, binsDb[i] / 10.0);
+            ++count;
+        }
+        if (count < 2 || !(sum > 0.0)) { return std::nullopt; }
+        return sum / static_cast<double>(count);
+    };
+    const std::optional<double> channel = meanOf(tunedHz - half, tunedHz + half);
+    const double usable = 0.4 * spanHz;                  // of the capture either side of its centre: the filters roll off beyond it
+    const double side = std::min(half, usable / 4.0);    // half a window; a narrow capture gets narrower ones
+    std::vector<double> windows;
+    for (double lo = centreHz - usable; lo + 2.0 * side <= centreHz + usable + 1.0; lo += side) {
+        if (const std::optional<double> m = meanOf(lo, lo + 2.0 * side)) { windows.push_back(*m); }
+    }
+    if (!channel || windows.size() < 4) { return std::nullopt; }
+    const std::size_t k = windows.size() / 5;
+    std::nth_element(windows.begin(), windows.begin() + static_cast<std::ptrdiff_t>(k), windows.end());
+    return 10.0 * std::log10(*channel / windows[k]);
+}
+
+int signalBarsAbove(double snrDb, bool playing) {
+    if (!playing || !std::isfinite(snrDb)) { return 0; }
+    return static_cast<int>(std::lround(std::clamp((snrDb - 2.0) / 3.5, 0.0, static_cast<double>(kSignalBars))));
 }
 
 int volumeStepsOf(double volume01) {
@@ -373,7 +407,7 @@ double volumeAfter(double volume01, int stepDelta) {
     return static_cast<double>(next) / kVolumeSteps;
 }
 
-void StationList::addFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz) {
+void StationList::addFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz, bool sweeping) {
     if (binsDb == nullptr || n < 16 || !(spanHz > 0.0)) { return; }
     const double lo = std::max(band_.loHz, centreHz - spanHz / 2.0);
     const double hi = std::min(band_.hiHz, centreHz + spanHz / 2.0);
@@ -386,6 +420,8 @@ void StationList::addFrame(const float* binsDb, std::size_t n, double centreHz, 
         // the radio's own centre spike and the noise round it are wide enough to pass the judge: the channel the capture is centred on is not believed from that capture
         // (a look's centres sit half way between channels, so a station there is still found)
         if (std::fabs(f - centreHz) < kGridHz / 4.0) { continue; }
+        // ...and, while only listening, neither is one at the very edge of the usable middle of the capture (0.4 of the span), where half its channel is already outside
+        if (!sweeping && std::fabs(f - centreHz) > 0.4 * spanHz - 37500.0) { continue; }
         cc::firstsound::scoreFrame(binsDb, n, centreHz, spanHz, single, one);
         if (!one.found) { continue; }
         Station& s = seen_[static_cast<std::int64_t>(std::llround(f))];

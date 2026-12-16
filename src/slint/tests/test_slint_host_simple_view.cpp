@@ -12,7 +12,11 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
+#include <cstdio>
+// a check that also says what was read
+#define CHECKV(cond, ...) do { const bool ok_ = (cond); CHECK(ok_); if (!ok_) { std::printf("      "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 #include <vector>
 
 using namespace foxsdr::simpleview;
@@ -109,13 +113,6 @@ void radioFace() {
     CHECK(frequencyText(810e3).value == "810.0" && frequencyText(810e3).unit == "kHz");
     CHECK(frequencyText(0.0).value.empty() && frequencyText(-5.0).value.empty());
     CHECK(frequencyText(std::numeric_limits<double>::quiet_NaN()).value.empty());
-    // signal bars: none when nothing plays; full at 1
-    CHECK(signalBars(0.5, false) == 0);
-    CHECK(signalBars(0.0, true) == 0);
-    CHECK(signalBars(1.0, true) == kSignalBars);
-    CHECK(signalBars(0.5, true) == kSignalBars / 2);
-    CHECK(signalBars(7.0, true) == kSignalBars && signalBars(-3.0, true) == 0);
-    CHECK(signalBars(std::numeric_limits<double>::quiet_NaN(), true) == 0);
     // volume: ten steps, nearest, clamped
     CHECK(volumeStepsOf(0.0) == 0 && volumeStepsOf(1.0) == kVolumeSteps && volumeStepsOf(0.52) == 5 && volumeStepsOf(0.97) == 10);
     CHECK(std::fabs(volumeAfter(0.52, +1) - 0.6) < 1e-9);
@@ -609,6 +606,69 @@ void switching() {
 
 }  // namespace
 
+// noise as a radio gives it (the power in a bin is exponentially distributed), with a station of `aboveDb` over its mean at `atHz`; deterministic
+std::vector<float> air(unsigned seed, double centre, double span, double atHz = 0.0, double aboveDb = 0.0, double halfWidthHz = 75e3) {
+    std::vector<float> bins(2048);
+    unsigned x = seed * 2654435761u + 1u;
+    for (std::size_t i = 0; i < bins.size(); ++i) {
+        x = x * 1664525u + 1013904223u;
+        const double u = (static_cast<double>(x >> 8) + 1.0) / 16777218.0;
+        double p = -std::log(u);
+        const double f = centre - span / 2.0 + (static_cast<double>(i) + 0.5) * span / static_cast<double>(bins.size());
+        if (atHz > 0.0 && std::fabs(f - atHz) <= halfWidthHz) { p += std::pow(10.0, aboveDb / 10.0); }
+        bins[i] = static_cast<float>(-90.0 + 10.0 * std::log10(p));
+    }
+    return bins;
+}
+
+// THE SIGNAL METER (WF1's picture: six bars of eight on an empty channel)
+void meter() {
+    const double c = 95.5e6, span = 2.048e6, tuned = 95.8e6, wide = 180e3;
+    const auto bars = [&](const std::vector<float>& f, double width) {
+        const std::optional<double> snr = channelSnrDb(f.data(), f.size(), c, span, tuned, width);
+        return snr ? signalBarsAbove(*snr, true) : -1;
+    };
+    int loudest = 0, narrow = 0, quietest = kSignalBars;
+    for (unsigned seed = 1; seed <= 40; ++seed) {
+        loudest = std::max(loudest, bars(air(seed, c, span), wide));
+        quietest = std::min(quietest, bars(air(seed, c, span), wide));
+        narrow = std::max(narrow, bars(air(seed, c, span), 8e3));
+    }
+    CHECKV(quietest >= 0 && loudest <= 1, "noise alone reads %d to %d bars", quietest, loudest);
+    CHECKV(narrow <= 1, "noise alone on a narrow channel reads up to %d bars", narrow);
+    const int weak = bars(air(3, c, span, tuned, 10.0), wide);
+    const int clear = bars(air(3, c, span, tuned, 25.0), wide);
+    const int strong = bars(air(3, c, span, tuned, 40.0), wide);
+    CHECKV(weak >= 1 && weak <= 3, "a weak station reads %d bars", weak);
+    CHECKV(clear >= 6, "a clear station reads %d bars", clear);
+    CHECKV(strong == kSignalBars, "a strong station reads %d bars", strong);
+    CHECK(bars(air(3, c, span, tuned - 300e3, 40.0), wide) <= 1);      // the neighbour's signal does not light the empty channel
+    const std::vector<float> f = air(1, c, span);
+    CHECK(!channelSnrDb(f.data(), f.size(), c, span, 99.0e6, wide));   // not in the capture
+    CHECK(!channelSnrDb(nullptr, 0, c, span, tuned, wide));
+    CHECK(!channelSnrDb(f.data(), f.size(), c, 0.0, tuned, wide));
+    CHECK(signalBarsAbove(40.0, false) == 0);
+    CHECK(signalBarsAbove(std::numeric_limits<double>::quiet_NaN(), true) == 0);
+    CHECK(signalBarsAbove(-20.0, true) == 0 && signalBarsAbove(200.0, true) == kSignalBars);
+}
+
+// THE EDGES OF THE CAPTURE while only listening (WF1: "94.7" listed at the very edge of what the radio saw, with nothing there)
+void edges() {
+    const cascade::core::firstsound::Band band{};
+    const double centre = 95.5e6, span = 2.0e6;   // WF1's picture: 94.7 to 96.3 on screen, centred on 95.5
+    const std::vector<float> g = frame(2048, centre, span, {94.7e6, 95.9e6}, 50e3);
+    StationList listening(band);
+    listening.addFrame(g.data(), g.size(), centre, span);
+    listening.addFrame(g.data(), g.size(), centre, span);
+    CHECK(listening.count() == 1u);
+    if (listening.count() == 1u) { CHECK(std::fabs(listening.listed()[0].hz - 95.9e6) < 1.0); }
+    // a look's step needs the channel at its edge: its neighbour step is just as far from it
+    StationList sweeping(band);
+    sweeping.addFrame(g.data(), g.size(), centre, span, true);
+    sweeping.addFrame(g.data(), g.size(), centre, span, true);
+    CHECK(sweeping.count() == 2u);
+}
+
 // LOOKING AROUND LEAVES NOTHING RUNNING (UT1: three plugins before, fourteen after). The ops are applied to the rows as the engine would, every activity is chosen in
 // turn, and at no step does anything run but the one being looked at; the radio at the end leaves every plugin as it was found.
 void lookingAround() {
@@ -675,6 +735,8 @@ int main() {
     memory();
     switching();
     lookingAround();
+    meter();
+    edges();
     afterSoundStop();
     return testSummary("test_slint_host_simple_view");
 }
