@@ -72,6 +72,7 @@ PageTab mapPage() {
     t.map.targets = modelOf(std::vector<MapTarget>{});
     t.map.legend = modelOf(std::vector<LegendRow>{});
     t.map.list_columns = modelOf(std::vector<slint::SharedString>{ss("CALLSIGN"), ss("ID"), ss("NOTE")});
+    t.map.list_footnote = ss("Distance and bearing need the RX position above.");   // there is no such field "above" in Simple
     TableRow r{};
     r.cells = modelOf(std::vector<slint::SharedString>{ss("FOXSDR1"), ss("4D2025"), ss("")});
     t.map.list_rows = modelOf(std::vector<TableRow>{r});
@@ -405,9 +406,11 @@ int main() {
     const bool stdFit = !find("Fit").empty(), stdOpts = !find("Map options").empty(), stdPreset = !find("ADS-B 1090 MHz").empty();
     const bool stdMap = !find("Map", Role::Image).empty();
     CHECKV(stdFit && stdOpts && stdPreset && stdMap, "the Standard way lost a control: Fit %d options %d preset %d map %d", stdFit, stdOpts, stdPreset, stdMap);
+    CHECKV(!find("Distance and bearing need the RX position above.", Role::Text).empty(), "the Standard way lost the footnote");
     ui->set_mode(1);
     show();
     CHECKV(find("Fit").empty() && find("Map options").empty() && find("ADS-B 1090 MHz").empty(), "a bare page still shows its controls");
+    CHECKV(find("Distance and bearing need the RX position above.", Role::Text).empty(), "a bare page points at a position field it does not draw");
     CHECKV(!find("Map", Role::Image).empty(), "a bare page lost its map: bare hides controls, never results");
 
     // ------------------------------------------------------------ 7. A FULL SET (lane SV2, 0.99.122; the owner, 15 Dec 2026: the buttons ran far past their column and the names were
