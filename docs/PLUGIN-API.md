@@ -461,6 +461,13 @@ above. An instrument's memory rows (`CASCADE_CAP_INSTRUMENT` with a row feed) fo
 the same contract and behave the same way. The web remote does not show panel rows
 at all, so a flagged row is not delivered to a browser.
 
+**From 0.99.122 a plugin may have 64 commands**, of which at most 16
+(`CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN`) are keys on the plate; the rest must be
+row-only (below), for a list with a row per item. A command is a plate key until
+it is marked, so add and mark one at a time while the plate has a place free, and
+stop at `CASCADE_API_LIMIT`: an older host gives 16 in all. Taking the row-only
+flag away from a command answers `CASCADE_API_LIMIT` when the plate is full.
+
 #### A command that is only for rows (0.99.118)
 
 A command is also drawn as a key on your module's page, so a table of nine
@@ -473,7 +480,7 @@ if (CASCADE_HOST_HAS(host, set_command_flags))
     host->set_command_flags(host->ctx, 12, CASCADE_COMMAND_FLAG_ROW_ONLY);
 ```
 
-It is still a command: it counts towards the limit of 16, rows bound to it are
+It is still a command, rows bound to it are
 keys, and its press arrives through `poll_command`. A command starts with no
 flags; relabelling it with `add_command` keeps them and `remove_command` forgets
 them. `set_command_flags` answers `CASCADE_API_NOT_FOUND` for an id you have not

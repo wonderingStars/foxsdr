@@ -646,6 +646,10 @@ std::int32_t PluginApiCore::setCommandFlags(const PluginApiClient& c, std::uint3
     for (std::size_t i = 0; i < st.commandCount; ++i) {
         if (st.commands[i].id != id) { continue; }
         if (st.commands[i].flags != flags) {
+            // Back onto the plate only where it has a place (0.99.122: rows may have more commands than the plate keys).
+            if ((flags & CASCADE_COMMAND_FLAG_ROW_ONLY) == 0u && plateCount(st) >= CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN) {
+                return CASCADE_API_LIMIT;
+            }
             st.commands[i].flags = flags;
             commandsSeq_.fetch_add(1, std::memory_order_release);
         }
@@ -1646,7 +1650,10 @@ std::int32_t PluginApiCore::addCommand(const PluginApiClient& c, std::uint32_t i
             return CASCADE_API_OK;
         }
     }
-    if (st.commandCount >= CASCADE_MAX_COMMANDS_PER_PLUGIN) { return CASCADE_API_LIMIT; }
+    // A new command is a key on the plate until it is marked, so the plate must have a place for it.
+    if (st.commandCount >= CASCADE_MAX_COMMANDS_PER_PLUGIN || plateCount(st) >= CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN) {
+        return CASCADE_API_LIMIT;
+    }
     st.commands[st.commandCount++] = slot;
     commandsSeq_.fetch_add(1, std::memory_order_release);
     return CASCADE_API_OK;

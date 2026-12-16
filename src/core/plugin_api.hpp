@@ -535,6 +535,12 @@ private:
         std::size_t pressHead = 0;
         std::size_t pressCount = 0;
     };
+    // The commands that are keys on the plate (not ROW_ONLY), for CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN. Call with mutex_ held.
+    static std::size_t plateCount(const ClientState& st) {
+        std::size_t n = 0;
+        for (std::size_t i = 0; i < st.commandCount; ++i) { n += (st.commands[i].flags & CASCADE_COMMAND_FLAG_ROW_ONLY) == 0u ? 1u : 0u; }
+        return n;
+    }
 
     // The common gate: attached, live. Returns CASCADE_API_OK or DETACHED.
     std::int32_t gate(const PluginApiClient& c) const;
