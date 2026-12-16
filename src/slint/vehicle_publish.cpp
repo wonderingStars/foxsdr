@@ -187,7 +187,10 @@ void Publisher::publishAutostart() {
 }
 
 bool Publisher::shortcut(const std::string& id) {
-    if (noticeUp()) { return true; }   // nothing is worked from the keyboard under the notice
+    if (noticeUp()) {   // nothing is worked from the keyboard under the notice; Esc closes it, as it closes every other box (0.99.122)
+        if (id == "escape") { gate_.cancel(); publishGate(); }
+        return true;
+    }
     if (!active()) { return false; }
     if (id == "startStop") {
         driver_.setReceive(!driver_.receiveWanted());
