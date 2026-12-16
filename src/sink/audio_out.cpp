@@ -147,6 +147,7 @@ std::vector<AudioDevice> AudioOut::listOutputDevices() {
     if (!lk.owns_lock()) { return devices; }
     const PaDeviceIndex count = Pa_GetDeviceCount();
     const PaDeviceIndex def = Pa_GetDefaultOutputDevice();
+    bool mmeSeen = false;
     for (PaDeviceIndex i = 0; i < count; ++i) {
         const PaDeviceInfo* info = Pa_GetDeviceInfo(i);
         // Input-only devices (microphones) are not output sinks; skip them
@@ -156,6 +157,14 @@ std::vector<AudioDevice> AudioOut::listOutputDevices() {
             static_cast<int>(i),
             info->name != nullptr ? std::string(info->name) : std::string(),
             i == def});
+        const PaHostApiInfo* api = Pa_GetHostApiInfo(info->hostApi);
+        if (api != nullptr && api->type == paMME) {
+            devices.back().windowsInterface = 1;
+            devices.back().soundMapper = !mmeSeen;
+            mmeSeen = true;
+        } else if (api != nullptr && api->type == paWASAPI) {
+            devices.back().windowsInterface = 2;
+        }
     }
     return devices;
 }

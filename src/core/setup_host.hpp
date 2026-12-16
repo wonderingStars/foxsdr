@@ -37,12 +37,29 @@ public:
     struct Outputs {
         std::vector<std::string> names;
         int windowsDefault = 0;
+        std::vector<int> iface;     // one for each name: kSoundOld, kSoundNew or kSoundOther; empty = not known (nothing is paired)
+        int mapper = -1;            // the old interface's stand-in for "whatever Windows' default is now" (the Sound Mapper), -1 = none
     };
+    static constexpr int kSoundOther = 0;
+    static constexpr int kSoundOld = 1;   // Windows MME: names cut at 31 letters
+    static constexpr int kSoundNew = 2;   // Windows WASAPI: whole names
     virtual ~SoundPort() = default;
     virtual Outputs outputs() = 0;
     virtual void playTune(int index) = 0;     // starts the short test tune on that output, replacing one that is playing
     virtual void stopTune() = 0;
 };
+// THE SETUP'S ROWS (0.99.122): one for each real output, with its whole name. Windows lists an output twice, once through the old sound interface (name cut at 31 letters) and
+// once through the newer one. The two are one row when the cut name fits exactly one whole name (the lists carry no device identity).
+struct SoundRow {
+    std::string title;   // the whole name, what the person reads
+    std::string apply;   // the name the finish looks for in the engine's list
+    int play = 0;        // the port's index for the tune
+};
+struct SoundRows {
+    std::vector<SoundRow> rows;
+    int windowsDefault = -1;   // the row tagged "Windows default"
+};
+SoundRows soundRowsFor(const SoundPort::Outputs& outputs);
 // The silent sink every test uses (and any run that must make no sound): it records what it was asked and plays nothing.
 class SilentSoundPort : public SoundPort {
 public:
@@ -242,6 +259,8 @@ public:
     SetupView view();
     // A button or a choice. ids: see act() in setup_host.cpp (documented there). Returns false when it was refused.
     bool act(const std::string& id, int arg = 0, const std::string& text = std::string());
+    // The name the finish applies for the output the person said yes to (the row's title is the whole name; the engine's list may carry the cut one).
+    std::string soundApplyName(const std::string& title);
 
     // The window was closed (or the program is closing it): records that the offer was made to an existing person. Changes nothing else.
     void noteClosed();
@@ -286,6 +305,9 @@ private:
     bool checkRan_ = false;               // the radio check was started in this run
     bool preselected_ = false;            // the saved radio's family was selected in the check's list
     bool soundTried_ = false;             // "Play a test sound" was pressed for the output in use
+    SoundRows soundRows_;          // the rows the flow counts (setSoundOutputs got their titles)
+    bool soundMoved_ = false;       // "No" moved the tune on: the page says where to
+    void playRow(int row);
     std::atomic<int> notReady_{-1};       // an existing person's "radio not ready" flag, held until they finish (-1: none)
     std::function<void(bool)> persistNotReady_;
     void dropCheck();

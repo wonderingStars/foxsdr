@@ -30,6 +30,8 @@ public:
         devices_ = out_.listOutputDevices();
         for (std::size_t i = 0; i < devices_.size(); ++i) {
             o.names.push_back(devices_[i].name);
+            o.iface.push_back(devices_[i].windowsInterface == 1 ? kSoundOld : devices_[i].windowsInterface == 2 ? kSoundNew : kSoundOther);
+            if (devices_[i].soundMapper) { o.mapper = static_cast<int>(i); }
             if (devices_[i].isDefault) { o.windowsDefault = static_cast<int>(i); }
         }
         return o;

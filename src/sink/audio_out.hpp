@@ -53,6 +53,8 @@ struct AudioDevice {
     int index;       // PortAudio device index, valid for open()
     std::string name;
     bool isDefault;  // true for the host API's default output device
+    int windowsInterface = 0;   // 1 the old one (MME, names cut at 31 letters), 2 the newer one (WASAPI), 0 another
+    bool soundMapper = false;   // MME's first output: follows whatever Windows' default is now (audio_default_device.hpp)
 };
 
 // THE TWO NUMBERS A HOST API DIVIDES BY. PortAudio's ALSA backend turns the
