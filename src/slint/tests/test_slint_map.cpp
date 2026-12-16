@@ -16,11 +16,17 @@
 
 #include "map_specimen.h"
 
+#ifndef SLINT_FEATURE_EXPERIMENTAL
+#define SLINT_FEATURE_EXPERIMENTAL 1
+#endif
+#include <slint-testing.h>
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <memory>
+#include <string>
 #include <vector>
 
 using namespace foxsdr::slinttest;
@@ -961,5 +967,57 @@ int main() {
     f = render(ui, kW, kH);
     f.savePng(shotDir() + "map-specimen-final.png");
 
+    // THE CREDIT IS WHOLE (0.99.122, UT1: cut to "OpenStreetM..."): it is the line the map's licence asks for. At every size the pane can have it is all there, on one line or more, inside
+    // the map and over neither the scale bar nor the zoom keys; on a wide map it is where it always was, centred on the bottom edge.
+    {
+        const char* kCredits[] = {"Map data (c) OpenStreetMap contributors", "Kartendaten (c) OpenStreetMap-Mitwirkende, Kartenstil (c) Beispielhaus"};
+        const float kWide[] = {260.f, 330.f, 400.f, 700.f}, kTall[] = {90.f, 200.f, 500.f}, kFrac[] = {0.2f, 0.45f};
+        for (const char* credit : kCredits) {
+            float fullW = 0, fullH = 0, x = 0, y = 0, cw = 0, ch = 0;
+            const auto measure = [&](float w, float h) {
+                ui->set_view_w(w);
+                ui->set_view_h(h);
+                render(ui, kW, kH);
+                int found = 0;
+                std::string seen;
+                slint::testing::ElementHandle::visit_elements(ui, [&](const slint::testing::ElementHandle& e) {
+                    const auto l = e.accessible_label();
+                    if (l) seen += "[" + std::string(*l) + "]";
+                    if (!l || std::string(*l) != credit) return;
+                    ++found;
+                    x = e.absolute_position().x; y = e.absolute_position().y; cw = e.size().width; ch = e.size().height;
+                });
+                if (found != 1) { static int said = 0; if (said++ < 2) std::printf("      %d elements carry the credit; labels: %.400s\n", found, seen.c_str()); }
+                return found;
+            };
+            ui->set_attribution(slint::SharedString(credit));
+            ui->set_scale_frac(0.2f);
+            ui->set_scale_text("5000 km");
+            CHECK(measure(1600.f, 1000.f) == 1);
+            fullW = cw;
+            fullH = ch;
+            if (!(std::fabs(x - (1600.f - cw) / 2.f) < 1.f && std::fabs(y - (1000.f - ch - 6.f)) < 1.f)) { std::printf("      wide map: the credit is at %.0f,%.0f\n", x, y); CHECK(false); }
+            for (const float w : kWide) for (const float h : kTall) for (const float frac : kFrac) {
+                ui->set_scale_frac(frac);
+                CHECK(measure(w, h) == 1);
+                const int lines = static_cast<int>(std::lround(ch / fullH));
+                const bool whole = cw >= fullW - 0.5f || (lines >= 2 && cw * static_cast<float>(lines) >= fullW);
+                const bool inside = x >= -0.5f && x + cw <= w + 0.5f && y >= -0.5f && y + ch <= h + 0.5f;
+                const bool overKeys = x + cw > w - 35.f && y + ch > h - 65.f;
+                const bool overScale = x < 12.f + std::max(frac * w, 40.f) && y + ch > h - 44.f && y < h - 12.f;
+                const bool ok = whole && inside && !overKeys && !overScale;
+                if (!ok) std::printf("      %.0f x %.0f, scale %.2f: credit (%.0f wide whole) is %.0f x %.0f at %.0f,%.0f%s%s%s%s\n", w, h, frac, fullW, cw, ch, x, y, whole ? "" : " CUT",
+                                     inside ? "" : " OUTSIDE", overKeys ? " ON THE ZOOM KEYS" : "", overScale ? " ON THE SCALE BAR" : "");
+                CHECK(ok);
+                if (credit == kCredits[0] && frac < 0.3f && (w == 260.f || w == 400.f) && h == 200.f) render(ui, static_cast<int>(w), static_cast<int>(h)).savePng(shotDir() + "map-credit-" + std::to_string(static_cast<int>(w)) + ".png");
+            }
+        }
+        ui->set_attribution("Map data - test");
+        ui->set_scale_frac(0.2f);
+        ui->set_scale_text("10 km");
+        ui->set_view_w(static_cast<float>(kW));
+        ui->set_view_h(static_cast<float>(kH));
+        render(ui, kW, kH);
+    }
     return testSummary("test_slint_map");
 }
