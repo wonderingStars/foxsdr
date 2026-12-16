@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Išbandyti integruotą generatorių",
   "Tune": "Derinti",
   "Tune %s MHz": "Derinti %s MHz",
+  "Tune %s kHz": "Derinti %s kHz",
   "Tune a free radio automatically (tuner pool)": "Automatiškai suderinti laisvą SDR (imtuvų telkinys)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Pirmiausia suderinkite stiprią FM stotį WFM režimu. Rezultatas yra pasiūlymas: šis klavišas nieko netaiko.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Derinkite pagal kanalo numerį: CB, PMR446, jūrų VHF ir kiti.",

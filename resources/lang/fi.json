@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Kokeile sisäänrakennettua generaattoria",
   "Tune": "Viritä",
   "Tune %s MHz": "Viritä taajuudelle %s MHz",
+  "Tune %s kHz": "Viritä taajuudelle %s kHz",
   "Tune a free radio automatically (tuner pool)": "Viritä vapaa radio automaattisesti (viritinpooli)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Virittä ensin voimakas FM-asema WFM-tilassa. Tulos on ehdotus: tämä painike ei ota mitään käyttöön.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Viritä kanavan numerolla: CB, PMR446, meri-VHF ja muut.",

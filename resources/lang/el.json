@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Δοκιμάστε την ενσωματωμένη γεννήτρια",
   "Tune": "Συντονισμός",
   "Tune %s MHz": "Συντονισμός: %s MHz",
+  "Tune %s kHz": "Συντονισμός: %s kHz",
   "Tune a free radio automatically (tuner pool)": "Αυτόματος συντονισμός ελεύθερου δέκτη (δεξαμενή δεκτών)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Συντονίστε πρώτα έναν ισχυρό σταθμό FM σε WFM. Το αποτέλεσμα είναι πρόταση: αυτό το πλήκτρο δεν εφαρμόζει τίποτα.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Συντονισμός με αριθμό καναλιού: CB, PMR446, ναυτικά VHF και άλλα.",

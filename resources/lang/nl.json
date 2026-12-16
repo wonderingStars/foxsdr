@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "De ingebouwde generator proberen",
   "Tune": "Afstemmen",
   "Tune %s MHz": "Afstemmen op %s MHz",
+  "Tune %s kHz": "Afstemmen op %s kHz",
   "Tune a free radio automatically (tuner pool)": "Automatisch een vrije radio afstemmen (tunerpool)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Stem eerst een sterk FM-station af in WFM. Het resultaat is een suggestie: deze toets past niets toe.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Stem af op kanaalnummer: CB, PMR446, maritieme VHF en andere.",

@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Prova den inbyggda generatorn",
   "Tune": "Ställ in",
   "Tune %s MHz": "Ställ in %s MHz",
+  "Tune %s kHz": "Ställ in %s kHz",
   "Tune a free radio automatically (tuner pool)": "Ställ in en ledig radio automatiskt (tunerpool)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Ställ först in en stark FM-station i WFM. Resultatet är ett förslag: den här knappen tillämpar ingenting.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Ställ in med kanalnummer: CB, PMR446, marin VHF och andra.",

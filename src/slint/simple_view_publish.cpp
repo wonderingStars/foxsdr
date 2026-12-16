@@ -116,27 +116,29 @@ void SimpleViewPublisher::wire() {
         if (files.empty()) { return; }
         plugins_.stopList(files, true);
         // the plugin had moved the radio: back to the last station, so that what returns can be heard
-        const double back = returnAfterSoundStop(stations_.band(), state_.tunedHz, lastBandHz_);
+        const double back = band_.am ? 0.0 : returnAfterSoundStop(stations_.band(), state_.tunedHz, lastBandHz_);
         if (back > 0.0 && hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), back)); }
     });
     g.on_play_toggled([this] { if (hooks_.act) { hooks_.act(actsForPlay((state_.flags & FOXAPI_RX_RUNNING) != 0u)); } });
     g.on_previous_station([this] {
         lookNote_.clear();
-        if (hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, -1))); }
+        stepStation(-1);
     });
     g.on_next_station([this] {
         lookNote_.clear();
-        if (hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, 1))); }
+        stepStation(1);
     });
     g.on_station_picked([this](int i) {
         lookNote_.clear();
         // the station the KEY shows, not the i-th of a list that may have grown since it was drawn
         if (i < 0 || i >= static_cast<int>(chipStations_.size()) || !hooks_.act) { return; }
-        hooks_.act(actsForStation(radioIn(state_), stations_.band(), chipStations_[static_cast<std::size_t>(i)].hz));
+        const double hz = chipStations_[static_cast<std::size_t>(i)].hz;
+        hooks_.act(band_.am ? actsForBandStation(radioIn(state_), hz) : actsForStation(radioIn(state_), stations_.band(), hz));
     });
     g.on_quieter([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), -1)); } });
     g.on_louder([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), 1)); } });
     g.on_look_again([this] {
+        if (band_.am) { return; }   // the look is an FM look: in AM it would take the radio away from what is being listened to
         // the list is emptied only when a sweep can follow (a source that cannot look keeps what was found)
         if ((state_.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u) { stations_.clear(); }
         lookAsked_ = true;
@@ -289,12 +291,17 @@ void SimpleViewPublisher::feedStations(const FoxReceiverState& state) {
 void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     auto& g = ui_.global<::SimpleView>();
     feedStations(state);
+    band_ = hooks_.bandList ? hooks_.bandList() : BandList{};
     const bool playing = (state.flags & FOXAPI_RX_RUNNING) != 0u;
-    const FrequencyText f = frequencyText(state.tunedHz);
+    const FrequencyText f = band_.am ? FrequencyText{kiloText(state.tunedHz), "kHz"} : frequencyText(state.tunedHz);
     const int bars = meterBars(meterSnrDb_, state.sMeter, playing);
     const int vol = volumeStepsOf(state.volume);
-    const std::vector<Station> listed = stations_.listed();
-    const int on = stationOn(listed, state.tunedHz);
+    std::vector<Station> listed = stations_.listed();
+    if (band_.am) {
+        listed.clear();
+        for (const BandStation& b : band_.stations) { Station one; one.hz = b.hz; listed.push_back(one); }
+    }
+    const int on = band_.am ? bandStationOn(band_.stations, state.tunedHz) : stationOn(listed, state.tunedHz);
     const bool looking = hooks_.looking ? hooks_.looking() : false;
     // the name the tuned station sends (RDS), believed once the tuning has stayed on the channel a few ticks
     const std::int64_t channel = static_cast<std::int64_t>(std::llround(state.tunedHz / 1e5));
@@ -316,7 +323,12 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         if (lookNote_.empty() && !listed.empty()) { lookNote_ = cascade::core::formatText(cascade::i18n::tr("Stations found: %d"), static_cast<int>(listed.size())); }
     }
     std::string sig = lookNote_ + "|" + std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
-    for (const Station& s : listed) { sig += "|" + stationLabel(s.hz) + nameOf(s.hz); }
+    if (band_.am) {
+        sig += "|am";
+        for (const BandStation& b : band_.stations) { sig += "|" + kiloText(b.hz) + b.name; }
+    } else {
+        for (const Station& s : listed) { sig += "|" + stationLabel(s.hz) + nameOf(s.hz); }
+    }
     if (!changed("radio", sig)) { return; }
     g.set_face(0);
     g.set_title(ss(cascade::i18n::tr("Radio")));
@@ -335,6 +347,16 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     std::vector<SimpleChip> chips;
     for (std::size_t i = 0; i < listed.size(); ++i) {
         SimpleChip c{};
+        if (band_.am) {   // the name, else "1089 kHz"
+            const std::string khz = kiloText(listed[i].hz);
+            const std::string& called = band_.stations[i].name;
+            const std::string tune = cascade::core::formatText(cascade::i18n::tr("Tune %s kHz"), khz.c_str());
+            c.label = ss(called.empty() ? khz + " kHz" : called);
+            c.accessible = ss(called.empty() ? tune : tune + ", " + called);
+            c.on = static_cast<int>(i) == on;
+            chips.push_back(c);
+            continue;
+        }
         const std::string mhz = stationLabel(listed[i].hz);
         const std::string name = nameOf(listed[i].hz);
         c.label = ss(name.empty() ? mhz : mhz + "  " + name);
@@ -347,7 +369,8 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     chipStations_ = listed;
     // one line under the keys: it is looking; what the look asked for came to; or, with nothing listed, what to do (while playing the list fills as stations are heard)
     std::string note;
-    if (looking) { note = cascade::i18n::tr("Looking for stations..."); }
+    if (band_.am) { note.clear(); }   // the FM look's sentences do not belong under AM stations
+    else if (looking) { note = cascade::i18n::tr("Looking for stations..."); }
     else if (!lookNote_.empty()) { note = lookNote_; }
     else if (listed.empty()) {
         note = playing ? cascade::i18n::tr("Listening for stations. Look for stations again searches the whole band.")
@@ -355,6 +378,15 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     }
     g.set_stations_note(ss(note));
     g.set_looking(looking);
+}
+
+void SimpleViewPublisher::stepStation(int dir) {
+    if (!hooks_.act) { return; }
+    if (band_.am) {
+        if (!band_.stations.empty()) { hooks_.act(actsForBandStation(radioIn(state_), bandNeighbour(band_.stations, state_.tunedHz, dir))); }
+        return;
+    }
+    hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, dir)));
 }
 
 void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state) {

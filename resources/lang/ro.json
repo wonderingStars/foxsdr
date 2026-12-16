@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Încercați generatorul integrat",
   "Tune": "Acordează",
   "Tune %s MHz": "Acordează pe %s MHz",
+  "Tune %s kHz": "Acordează pe %s kHz",
   "Tune a free radio automatically (tuner pool)": "Acordează automat un radio liber (grup de tunere)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Acordați mai întâi o stație FM puternică în WFM. Rezultatul este o sugestie: această tastă nu aplică nimic.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Acordați după numărul canalului: CB, PMR446, VHF maritim și altele.",

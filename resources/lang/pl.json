@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Wypróbuj wbudowany generator",
   "Tune": "Dostrój",
   "Tune %s MHz": "Dostrój do %s MHz",
+  "Tune %s kHz": "Dostrój do %s kHz",
   "Tune a free radio automatically (tuner pool)": "Automatyczne strojenie wolnego radia (pula tunerów)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Najpierw dostrój mocną stację FM w WFM. Wynik jest sugestią: ten przycisk niczego nie stosuje.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Strojenie numerem kanału: CB, PMR446, morskie VHF i inne.",

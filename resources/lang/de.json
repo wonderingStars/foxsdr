@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Eingebauten Generator ausprobieren",
   "Tune": "Abstimmen",
   "Tune %s MHz": "Auf %s MHz abstimmen",
+  "Tune %s kHz": "Auf %s kHz abstimmen",
   "Tune a free radio automatically (tuner pool)": "Freies SDR automatisch abstimmen (Tuner-Pool)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Stimmen Sie zuerst einen starken UKW-Sender in WFM ab. Das Ergebnis ist ein Vorschlag: Diese Taste übernimmt nichts.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Nach Kanalnummer abstimmen: CB, PMR446, Seefunk UKW und weitere.",

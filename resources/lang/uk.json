@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Спробувати вбудований генератор",
   "Tune": "Налаштувати",
   "Tune %s MHz": "Налаштуватися на %s MHz",
+  "Tune %s kHz": "Налаштуватися на %s kHz",
   "Tune a free radio automatically (tuner pool)": "Автоматично налаштовувати вільний приймач (пул тюнерів)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Спершу налаштуйтеся на потужну FM-станцію в WFM. Результат — пропозиція: ця кнопка нічого не застосовує.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Налаштування за номером каналу: CB, PMR446, морський УКХ та інші.",

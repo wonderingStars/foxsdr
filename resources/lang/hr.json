@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Isprobajte ugrađeni generator",
   "Tune": "Ugodi",
   "Tune %s MHz": "Ugodi na %s MHz",
+  "Tune %s kHz": "Ugodi na %s kHz",
   "Tune a free radio automatically (tuner pool)": "Automatski ugodi slobodan radio (skupina tunera)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Prvo ugodite jaku FM postaju u WFM-u. Rezultat je prijedlog: ova tipka ništa ne primjenjuje.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Ugađanje po broju kanala: CB, PMR446, pomorski VHF i drugi.",

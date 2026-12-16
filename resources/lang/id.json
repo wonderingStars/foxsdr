@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Coba generator bawaan",
   "Tune": "Tala",
   "Tune %s MHz": "Tala %s MHz",
+  "Tune %s kHz": "Tala %s kHz",
   "Tune a free radio automatically (tuner pool)": "Tala radio yang bebas secara otomatis (penggabungan tuner)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Setel dulu stasiun FM yang kuat di WFM. Hasilnya hanya saran: tombol ini tidak menerapkan apa pun.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Tala dengan nomor kanal: CB, PMR446, VHF maritim dan lainnya.",

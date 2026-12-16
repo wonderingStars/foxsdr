@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "내장 신호 발생기 사용해 보기",
   "Tune": "튜닝",
   "Tune %s MHz": "%s MHz로 튜닝",
+  "Tune %s kHz": "%s kHz로 튜닝",
   "Tune a free radio automatically (tuner pool)": "비어 있는 라디오 자동 튜닝(튜너 풀링)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "먼저 WFM에서 강한 FM 방송국에 맞추세요. 결과는 제안일 뿐이며 이 키는 아무것도 적용하지 않습니다.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "채널 번호로 동조: CB, PMR446, 해상 VHF 등.",

@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Próbálja ki a beépített jelgenerátort",
   "Tune": "Hangolás",
   "Tune %s MHz": "Hangolás: %s MHz",
+  "Tune %s kHz": "Hangolás: %s kHz",
   "Tune a free radio automatically (tuner pool)": "Szabad rádió automatikus hangolása (tunerek összevonása)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Először hangoljon be egy erős FM állomást WFM-ben. Az eredmény javaslat: ez a gomb nem alkalmaz semmit.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Hangolás csatornaszámmal: CB, PMR446, tengeri URH és mások.",

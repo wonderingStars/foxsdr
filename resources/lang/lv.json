@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Izmēģināt iebūvēto ģeneratoru",
   "Tune": "Noskaņot",
   "Tune %s MHz": "Noskaņot %s MHz",
+  "Tune %s kHz": "Noskaņot %s kHz",
   "Tune a free radio automatically (tuner pool)": "Automātiski noskaņot brīvu radio (uztvērēju apvienošana)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Vispirms noskaņojiet spēcīgu FM staciju WFM režīmā. Rezultāts ir ieteikums: šis taustiņš neko nepiemēro.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Skaņojiet pēc kanāla numura: CB, PMR446, jūras VHF un citi.",

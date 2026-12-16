@@ -258,4 +258,18 @@ private:
     std::string chosen_ = kRadioId;
 };
 
+// THE AM BAND (lane WF1): the waterfall's page hands the stations of the band it shows, and in AM the station keys, Previous/Next and the big figure follow that list.
+struct BandStation {
+    double hz = 0.0;
+    std::string name;
+};
+struct BandList {
+    bool am = false;                     // false: FM, the view's own list
+    std::vector<BandStation> stations;   // in the order the keys show them
+};
+std::string kiloText(double hz);                                              // "1089"; "1089.5" off a whole kilohertz; "" with no frequency
+int bandStationOn(const std::vector<BandStation>& list, double tunedHz);      // the key that is lit, -1 none
+double bandNeighbour(const std::vector<BandStation>& list, double tunedHz, int dir);   // the next station up or down in frequency, round the ends; tunedHz with none
+std::vector<Act> actsForBandStation(const RadioIn& radio, double hz);         // tunes it and LEAVES THE MODE ALONE; moves the centre when the radio does not see it
+
 }  // namespace foxsdr::simpleview

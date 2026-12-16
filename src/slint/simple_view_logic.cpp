@@ -628,4 +628,38 @@ std::vector<Act> actsForVolume(const RadioIn& radio, int stepDelta) {
     return {Act{ActKind::Volume, next}};
 }
 
+std::string kiloText(double hz) {
+    if (!(hz > 0.0) || !std::isfinite(hz)) { return {}; }
+    char text[32];
+    const double k = std::round(hz / 100.0) / 10.0;
+    std::snprintf(text, sizeof(text), std::fabs(k - std::round(k)) < 0.05 ? "%.0f" : "%.1f", k);
+    return text;
+}
+
+int bandStationOn(const std::vector<BandStation>& list, double tunedHz) {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        if (std::fabs(list[i].hz - tunedHz) <= 2000.0) { return static_cast<int>(i); }   // AM channels are 9 or 10 kHz apart
+    }
+    return -1;
+}
+
+double bandNeighbour(const std::vector<BandStation>& list, double tunedHz, int dir) {
+    if (dir == 0) { return tunedHz; }
+    double next = 0.0, end = 0.0;   // the nearest beyond the tuned one, and where the other end is
+    for (const BandStation& s : list) {
+        const bool beyond = dir > 0 ? s.hz > tunedHz + 2000.0 : s.hz < tunedHz - 2000.0;
+        if (beyond && (next == 0.0 || (dir > 0 ? s.hz < next : s.hz > next))) { next = s.hz; }
+        if (end == 0.0 || (dir > 0 ? s.hz < end : s.hz > end)) { end = s.hz; }
+    }
+    return next > 0.0 ? next : (end > 0.0 ? end : tunedHz);
+}
+
+std::vector<Act> actsForBandStation(const RadioIn& radio, double hz) {
+    std::vector<Act> out;
+    if (!(hz > 0.0) || !std::isfinite(hz)) { return out; }
+    if (!(radio.spanHz > 0.0 && std::fabs(hz - radio.centreHz) <= 0.4 * radio.spanHz)) { out.push_back({ActKind::SetCentre, hz}); }
+    out.push_back({ActKind::Tune, hz});
+    return out;
+}
+
 }  // namespace foxsdr::simpleview

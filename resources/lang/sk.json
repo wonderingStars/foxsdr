@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Vyskúšať vstavaný generátor",
   "Tune": "Naladiť",
   "Tune %s MHz": "Naladiť %s MHz",
+  "Tune %s kHz": "Naladiť %s kHz",
   "Tune a free radio automatically (tuner pool)": "Automaticky naladiť voľné rádio (združené tunery)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Najprv naladte silnú FM stanicu vo WFM. Výsledok je návrh: toto tlačidlo nič nepoužije.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Ladenie podľa čísla kanála: CB, PMR446, námorné VKV a ďalšie.",

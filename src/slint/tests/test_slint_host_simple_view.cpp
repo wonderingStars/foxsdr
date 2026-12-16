@@ -626,6 +626,29 @@ void framing() {
     CHECK(std::fabs(lat - 51.0) < 1e-9 && std::fabs(lon + 3.0) < 1e-9 && span == kFaceSpanHeardDeg);   // one aircraft: not zoomed to a street
 }
 
+// THE AM BAND (WF1's list drives the keys)
+void amBand() {
+    CHECK(kiloText(1089e3) == "1089" && kiloText(1089.5e3) == "1089.5" && kiloText(198e3) == "198");
+    CHECK(kiloText(0.0).empty() && kiloText(-1.0).empty() && kiloText(std::numeric_limits<double>::quiet_NaN()).empty());
+    const std::vector<BandStation> list = {{909e3, ""}, {1089e3, "Made Up"}, {1215e3, ""}};
+    CHECK(bandStationOn(list, 1089e3) == 1 && bandStationOn(list, 1089.4e3) == 1);
+    CHECK(bandStationOn(list, 1100e3) == -1 && bandStationOn({}, 1089e3) == -1);
+    CHECK(bandNeighbour(list, 1089e3, 1) == 1215e3 && bandNeighbour(list, 1089e3, -1) == 909e3);
+    CHECK(bandNeighbour(list, 1215e3, 1) == 909e3 && bandNeighbour(list, 909e3, -1) == 1215e3);   // round the ends
+    CHECK(bandNeighbour(list, 1000e3, 1) == 1089e3 && bandNeighbour(list, 1000e3, -1) == 909e3);  // from between two
+    CHECK(bandNeighbour({}, 1000e3, 1) == 1000e3 && bandNeighbour(list, 1000e3, 0) == 1000e3);
+    RadioIn radio;
+    radio.centreHz = 1.0e6;
+    radio.spanHz = 2.0e6;
+    radio.demod = 2;   // whatever AM is: it is not to be touched
+    const std::vector<Act> near = actsForBandStation(radio, 1089e3);
+    CHECK(near.size() == 1u && near[0].kind == ActKind::Tune && near[0].value == 1089e3);
+    radio.centreHz = 95.5e6;
+    const std::vector<Act> far = actsForBandStation(radio, 1089e3);
+    CHECK(far.size() == 2u && far[0].kind == ActKind::SetCentre && far[1].kind == ActKind::Tune);
+    CHECK(actsForBandStation(radio, 0.0).empty());
+}
+
 // noise as a radio gives it (the power in a bin is exponentially distributed), with a station of `aboveDb` over its mean at `atHz`; deterministic
 std::vector<float> air(unsigned seed, double centre, double span, double atHz = 0.0, double aboveDb = 0.0, double halfWidthHz = 75e3) {
     std::vector<float> bins(2048);
@@ -794,6 +817,7 @@ int main() {
     meterOnNarrowCaptures();
     edges();
     framing();
+    amBand();
     afterSoundStop();
     return testSummary("test_slint_host_simple_view");
 }

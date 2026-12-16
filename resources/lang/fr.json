@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Essayer le générateur intégré",
   "Tune": "Accorder",
   "Tune %s MHz": "Accorder sur %s MHz",
+  "Tune %s kHz": "Accorder sur %s kHz",
   "Tune a free radio automatically (tuner pool)": "Accorder automatiquement une radio libre (réserve de tuners)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Accordez d'abord une station FM puissante en WFM. Le résultat est une suggestion : cette touche n'applique rien.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Accord par numéro de canal : CB, PMR446, VHF marine et autres.",

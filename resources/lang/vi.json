@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Thử bộ tạo tín hiệu tích hợp",
   "Tune": "Chỉnh tần",
   "Tune %s MHz": "Chỉnh tần %s MHz",
+  "Tune %s kHz": "Chỉnh tần %s kHz",
   "Tune a free radio automatically (tuner pool)": "Tự động chỉnh một radio rảnh (gom bộ dò)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Hãy dò một đài FM mạnh ở WFM trước. Kết quả chỉ là gợi ý: phím này không áp dụng gì cả.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Dò theo số kênh: CB, PMR446, VHF hàng hải và khác.",

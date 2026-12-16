@@ -38,6 +38,7 @@ struct Hooks {
     std::function<std::string()> lookNote;                              // ...and, when it could not look, why (one sentence); "" after a look that ran
     std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (the setup's own country-and-town entry; the Standard view's position entry only when no window could be made)
     cascade::core::firstsound::Band band;                               // the FM band of this country
+    std::function<BandList()> bandList;                                 // lane WF1's page: in AM its stations are on the keys (unset: FM, the view's own list); read every tick
 };
 
 // a station on the keys: where it is, the name it sends (RDS; "" not heard) and how far it stood above the noise (for the waterfall's labels)
@@ -71,6 +72,7 @@ private:
     void publishNote(const FoxReceiverState& state);
     void publishRail(const std::vector<RailItem>& rail);
     void publishRadio(const FoxReceiverState& state);
+    void stepStation(int dir);                    // Previous / Next: through the FM list, or through WF1's AM list
     void publishPlugin(const RailItem& item, const FoxReceiverState& state);
     void publishAircraft(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state);
     void feedStations(const FoxReceiverState& state);
@@ -84,6 +86,7 @@ private:
     Hooks hooks_;
     Session session_;
     StationList stations_;
+    BandList band_;                              // as the hook gave it on the last tick
     std::vector<float> bins_;
     std::optional<double> meterSnrDb_;          // the signal meter: how far the channel at meterHz_ stands above the noise; empty when the capture cannot tell
     double meterHz_ = 0.0;

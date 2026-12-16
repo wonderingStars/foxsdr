@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Proovi sisseehitatud generaatorit",
   "Tune": "Häälesta",
   "Tune %s MHz": "Häälesta %s MHz",
+  "Tune %s kHz": "Häälesta %s kHz",
   "Tune a free radio automatically (tuner pool)": "Häälesta vaba raadio automaatselt (tuunerite kogum)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Häälesta kõigepealt tugev FM-jaam WFM-is. Tulemus on soovitus: see klahv ei rakenda midagi.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Häälestage kanali numbri järgi: CB, PMR446, mereside VHF ja teised.",

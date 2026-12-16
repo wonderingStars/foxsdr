@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Yerleşik üreteci deneyin",
   "Tune": "Ayarla",
   "Tune %s MHz": "Ayarla: %s MHz",
+  "Tune %s kHz": "Ayarla: %s kHz",
   "Tune a free radio automatically (tuner pool)": "Boştaki bir radyoyu otomatik ayarla (alıcı havuzu)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Önce WFM'de güçlü bir FM istasyonuna ayarlayın. Sonuç bir öneridir: bu tuş hiçbir şey uygulamaz.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Kanal numarasıyla ayarlayın: CB, PMR446, deniz VHF ve diğerleri.",

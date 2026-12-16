@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "Probar el generador integrado",
   "Tune": "Sintonizar",
   "Tune %s MHz": "Sintonizar %s MHz",
+  "Tune %s kHz": "Sintonizar %s kHz",
   "Tune a free radio automatically (tuner pool)": "Sintonizar automáticamente una radio libre (reserva de sintonizadores)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "Sintoniza primero una emisora de FM potente en WFM. El resultado es una sugerencia: esta tecla no aplica nada.",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "Sintonice por número de canal: CB, PMR446, VHF marino y otros.",

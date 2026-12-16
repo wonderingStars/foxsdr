@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "試用內建訊號產生器",
   "Tune": "調諧",
   "Tune %s MHz": "調諧到 %s MHz",
+  "Tune %s kHz": "調諧到 %s kHz",
   "Tune a free radio automatically (tuner pool)": "自動調諧閒置的無線電(調諧器集區)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "請先在 WFM 中調諧到一個強的 FM 廣播電台。結果只是建議：此鍵不會套用任何內容。",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "依頻道號碼調諧：CB、PMR446、海事 VHF 等。",

@@ -5272,6 +5272,7 @@
   "Try the built-in generator": "内蔵の信号発生器を試す",
   "Tune": "チューニング",
   "Tune %s MHz": "%s MHz に合わせる",
+  "Tune %s kHz": "%s kHz に合わせる",
   "Tune a free radio automatically (tuner pool)": "空いているSDRを自動で同調(チューナーのプール)",
   "Tune a strong FM broadcast station in WFM first. The result is a suggestion: nothing is applied by this key.": "まず WFM で強力な FM 放送局に同調してください。結果は提案であり、このキーは何も適用しません。",
   "Tune by channel number: CB, PMR446, marine VHF and others.": "チャンネル番号で同調: CB、PMR446、海上VHFなど。",
