@@ -771,7 +771,10 @@ void KitPublisher::fillOutput(PageTab& t, const std::string& filter, bool withBa
         x.tone = l.tone == 1 ? LineTone::Warn : l.tone == 2 ? LineTone::Err : LineTone::Normal;
         lines.push_back(std::move(x));
     }
-    sig += "L" + n(ring.size()) + (ring.empty() ? "" : std::to_string(ring.back().id)) + "F" + filter + n(shown);
+    // Simple's list is read from the top, so the newest is there; it must not then scroll itself down to the oldest
+    const bool newestFirst = !filter.empty() && filter == faceNewestFirst_;
+    if (newestFirst) { std::reverse(lines.begin(), lines.end()); t.follow = false; }
+    sig += "L" + n(ring.size()) + (ring.empty() ? "" : std::to_string(ring.back().id)) + "F" + filter + n(shown) + (newestFirst ? "N" : "");
     t.lines = model(std::move(lines));
     t.count_text = ss(cascade::core::formatText(shown == 1 ? cascade::i18n::tr("%d line") : cascade::i18n::tr("%d lines"), static_cast<int>(shown)));
     std::vector<DecoderBar> bars;

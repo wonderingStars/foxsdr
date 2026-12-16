@@ -96,9 +96,21 @@ template <class FactFn>
 std::string radioTroubleLine(int chosen, FactFn&& fact) {
     std::string value;
     if (!fact("fact.radio." + std::to_string(chosen) + ".dropNote", value)) { return std::string(); }
-    const cascade::core::dropwarn::Parsed p = cascade::core::dropwarn::parseFact(value);
-    return p.active ? cascade::core::dropwarn::sentence(p.advice, p.signalGenerator) : std::string();
+    // SIMPLE'S OWN WORDS: Standard's ask for a lower sample rate (Simple has no such control) and name the device (some languages with "SDR"). "link" (lane SF2: the radio's samples are not
+    // all arriving) is read as "other" for the parse. The built-in test signal has no USB port: Standard's own words for it, without the sample rate.
+    namespace dw = cascade::core::dropwarn;
+    const std::size_t at = value.find(" link ");
+    if (at != std::string::npos) { value.replace(at, 6, " other "); }
+    const dw::Parsed p = dw::parseFact(value);
+    if (!p.active) { return std::string(); }
+    if (p.signalGenerator) { return dw::sentence(p.advice == dw::Advice::Busy ? dw::Advice::Other : p.advice, true); }
+    const std::string head = cascade::i18n::tr("FoxSDR is losing part of the signal.");
+    if (p.advice == dw::Advice::BatterySaver || p.advice == dw::Advice::SlowClock) { return head + " " + dw::adviceLine(p.advice, false); }
+    return head + " " + cascade::i18n::tr("Try another USB port, or close other programs.");
 }
+
+// THE STATION SEARCH'S REFUSAL in Simple's words (core/first_sound.cpp): Standard says "choose a radio", and Simple has no radio chooser, only "Show all controls". "" and any other sentence pass.
+std::string simpleLookNote(const std::string& standard);
 
 struct Started {
     std::string runId;

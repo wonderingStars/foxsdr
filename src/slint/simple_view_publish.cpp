@@ -156,10 +156,6 @@ void SimpleViewPublisher::wire() {
         if (std::find(muting.begin(), muting.end(), shownFile_) != muting.end()) { plugins_.stopList({shownFile_}, true); }
         else { plugins_.startStop(shownFile_, true); }   // the same call the Standard view's Stop key makes
     });
-    g.on_zoom([this](int d) {
-        const int index = ui_.global<::SimpleView>().get_page_index();
-        if (index >= 0) { ui_.global<::KitEvents>().invoke_page_map_zoom_key(index, d); }   // the map page's own zoom keys' handler
-    });
     g.on_place_open([this] { if (hooks_.placeOpen) { hooks_.placeOpen(); } });
 }
 
@@ -319,7 +315,7 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     };
     if (lookAsked_ && !looking) {   // what the look the person asked for came to
         lookAsked_ = false;
-        lookNote_ = hooks_.lookNote ? hooks_.lookNote() : std::string();
+        lookNote_ = hooks_.lookNote ? simpleLookNote(hooks_.lookNote()) : std::string();
         if (lookNote_.empty() && !listed.empty()) { lookNote_ = cascade::core::formatText(cascade::i18n::tr("Stations found: %d"), static_cast<int>(listed.size())); }
     }
     std::string sig = lookNote_ + "|" + std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
@@ -474,7 +470,8 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
     const bool haveHome = (state.flags & FOXAPI_RX_POSITION_SET) != 0u;
     const bool askPlace = faceNeedsPlace(kind, section) && !haveHome;
     int index = kit_.faceIndex(row.file, section);
-    if (index < 0) { index = kit_.faceOpen(row.file, section, kind == FaceKind::Aircraft); }
+    // the text page is one page for every plugin in Standard: asked every time, so that it lists this plugin's lines, newest on top
+    if (index < 0 || section == foxsdr::slintkit::Section::Output) { index = kit_.faceOpen(row.file, section, kind == FaceKind::Aircraft); }
     std::string sig = "plugin|" + row.file + "|" + std::to_string(index) + "|" + (running ? "r" : "s") + (key == foxsdr::slintkit::SimpleKey::None ? "n" : "") + (askPlace ? "?" : "");
     if (changed("face", sig)) {
         g.set_face(kind == FaceKind::Aircraft ? 1 : 2);

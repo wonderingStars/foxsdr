@@ -720,7 +720,7 @@ export component PageBody inherits Rectangle {
                 Key { label: @tr("Show all"); small: true; min-w: 0px; tooltip: @tr("Show every plugin's lines again"); clicked => { KitEvents.page-output-show-all(root.index); } }
                 Rectangle { horizontal-stretch: 1; }
             }
-            LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening..."); clear-shown: !root.page.simple && !root.bare;
+            LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening..."); clear-shown: !root.page.simple && !root.bare; follow-shown: !root.bare;
                 clear-clicked => { root.log-clear(root.index); } copy-clicked => { root.log-copy(root.index); } follow-toggled(v) => { root.log-follow(root.index, v); } }
         }
         // 2 picture
@@ -796,7 +796,7 @@ export component PageBody inherits Rectangle {
                         can-go: root.page.map.card.can-go; following: root.page.map.card.following; show-close: true;
                         photo: root.page.map.card.photo; photo-ready: root.page.map.card.photo-ready; photo-fetching: root.page.map.card.photo-fetching; photo-credit: root.page.map.card.photo-credit;
                         go-clicked => { KitEvents.decode-details-go(); } follow-clicked => { KitEvents.decode-details-follow(); } close-clicked => { KitEvents.map-card-close(root.index); } photo-clicked => { KitEvents.details-photo-clicked(); } }
-                    if root.page.map.list-footnote != "" : Text { text: root.page.map.list-footnote; font-size: Theme.font-hint; color: Theme.dim; wrap: word-wrap; horizontal-stretch: 1; }
+                    if root.page.map.list-footnote != "" && !root.bare : Text { text: root.page.map.list-footnote; font-size: Theme.font-hint; color: Theme.dim; wrap: word-wrap; horizontal-stretch: 1; }
                 }
                 // THE DIVIDER (MAP FOCUS): 6 px between the list and the map. The list's width follows the pointer from the press (absolute pointer x, not "current width plus this move", which compounds when
                 // the divider moves under the pointer): 0 hides the list, half the row is the most; a double-click puts it back at 260 px.
