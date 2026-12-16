@@ -195,7 +195,7 @@ std::string chosenNote(const pc::RadioOption& o) {
     }
     if (o.target.kind == pc::RadioTarget::Kind::Generator) { return tr("Test signals only: nothing from the air."); }
     if (o.target.kind == pc::RadioTarget::Kind::NewSlot) { return tr("Choose its device on the Radio part before START."); }
-    if (o.fit.why == pc::FitWhy::NeedsHfPath) { return tr("Below 24 MHz only an RTL-SDR Blog V4 or direct sampling hears it."); }
+    if (o.fit.why == pc::FitWhy::NeedsHfPath) { return tr("Below 24 MHz only an RTL-SDR Blog V4, a Blog V4L or direct sampling hears it."); }
     if (o.fit.why == pc::FitWhy::RangeUnknown) { return tr("Its tuning range is not known until it opens."); }
     return out;
 }
