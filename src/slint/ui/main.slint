@@ -771,7 +771,7 @@ export component MainWindow inherits Window {
                                 tooltip: root.bias-tooltip; accessible-label: root.bias-tee-on ? @tr("Bias tee on") : @tr("Bias tee off - asks before switching on");
                                 clicked => { if (root.bias-tee-on) { root.bias-tee-clicked(); } else { root.bias-question-open = true; } } }
                         }
-                        ElidedHint { text: root.bias-hint; min-font-size: 8px; max-lines: 2; }
+                        ElidedHint { text: root.bias-hint; min-font-size: 8px; }   // ONE line: a second one here made the strip taller and pushed the page under the offer strip at 1024x640
                     }
             }
         }
