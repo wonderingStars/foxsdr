@@ -1398,7 +1398,6 @@ bool SoapySource::open(const std::string& args) {
         // SF3: makeArgs plus the larger USB receive transfers where the row is a USB B200 (core/device_scan_plan.hpp, withUsbB200Buffers), else empty. Make is
         // tried with these first and, if the driver refuses, once more with makeArgs alone - the open as it was before.
         std::string bufferedArgs;
-        bool buffersRefused = false;
         enum class Result { Ok, NullDevice, NoRxChannel, NullStream, Threw } result = Result::Ok;
         std::string threw;
         // Readbacks land here, not in the members: the mirrors are atomics
@@ -1441,7 +1440,6 @@ bool SoapySource::open(const std::string& args) {
                 try {
                     s->link_->dev = SoapySDR::Device::make(o.bufferedArgs);
                 } catch (...) {
-                    o.buffersRefused = true;
                     s->link_->dev = SoapySDR::Device::make(o.makeArgs);
                 }
             } else {
@@ -1569,10 +1567,6 @@ bool SoapySource::open(const std::string& args) {
         noteVendorFault("opening the device");
         abandonDeviceLocked();
         return false;
-    }
-    // One fixed line, no serial and no address: which way the B200 was opened is the first thing to know when its samples go missing.
-    if (!o.bufferedArgs.empty() && o.result == Open::Result::Ok) {
-        core::diagLogf("soapy: B200 opened %s", o.buffersRefused ? "without the larger USB receive transfers (the driver refused them)" : "with larger USB receive transfers");
     }
     switch (o.result) {
         case Open::Result::Ok:
