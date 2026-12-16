@@ -210,6 +210,9 @@ int main() {
         CHECK(squelchAuto(-200) && squelchAuto(-199.5) && !squelchAuto(-120));
         CHECK_NEAR(squelchDbFromNorm(0.5), -60, 1e-9);
         CHECK_NEAR(squelchDbFromNorm(1.5), 0, 0);            // clamped
+        CHECK(squelchAuto(squelchDbFromNorm(0.0)) && squelchAuto(squelchDbFromNorm(-1.0)));   // the dial's left end is fully open (0.99.122)
+        CHECK(!squelchAuto(squelchDbFromNorm(0.01)));
+        CHECK_NEAR(squelchDbFromNorm(0.01), -118.8, 1e-9);
         CHECK_NEAR(levelNorm(-12.4), 1.0 - 12.4 / 60.0, 1e-9);
         CHECK_NEAR(levelNorm(-90), 0.0, 0);                  // the meter's -60 dB floor
         CHECK_NEAR(levelNorm(3), 1.0, 0);

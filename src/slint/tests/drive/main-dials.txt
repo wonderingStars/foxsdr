@@ -13,6 +13,6 @@ state volume < 0.35
 +15 state squelchDb > -80
 state squelchDb < -40
 +1 click "AUTO"#2
-+15 state squelchDb == -200
++15 state fact.squelch.auto == 1
 +1 click "AUTO"#2
-+15 state squelchDb == -85
++15 state fact.squelch.auto == 0
