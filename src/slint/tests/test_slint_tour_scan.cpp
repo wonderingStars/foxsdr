@@ -75,6 +75,9 @@ int main(int argc, char** argv) {
     CHECK(has(mainCpp, "e.brandNewProfile = laneKFirstRun;"));
     // A NEW PERSON GETS THE FIRST-TIME SETUP AND NEVER THE OLD "Welcome to FoxSDR" BOX (0.99.122): the program hands that box no first run, even when the setup could not open
     CHECK(has(mainCpp, "e.firstRun = false;"));
+    CHECK(has(mainCpp, "setupOffered = r.firstTimeSetup;"));
+    CHECK(has(mainCpp, "e.setupOffered = setupOffered;"));
+    CHECK(has(publish, "stateForNewProfile(existing, brandNew, env.setupOffered)"));
     // the card says eight and the engine says eight
     const auto numberAfter = [](const std::string& text, const std::string& name) {   // "<name> = <digits>" (no regex: the files are large)
         const auto at = text.find(name + " =");

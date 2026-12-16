@@ -41,7 +41,7 @@ State stateFromText(const std::string& text);         // anything unreadable is 
 State readStateFile(const std::string& settingsDir);
 bool writeStateFile(const std::string& settingsDir, State s);                  // false when it could not be written (the tour then simply offers again next time)
 // A brand-new profile (the wizard's firstRunNeeded) by a version that has the tour starts `pending`; an updating profile has no value and stays Absent. `never` is never overwritten.
-State stateForNewProfile(State existing, bool brandNewProfile);
+State stateForNewProfile(State existing, bool brandNewProfile, bool setupOffered = false);
 
 // ------------------------------------------------------------------------------------------------------ F2, F8: the offer rule
 struct OfferInputs {
