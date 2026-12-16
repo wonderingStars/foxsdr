@@ -574,6 +574,10 @@ struct AppWindowTestAccess {
         return waitPolled(a, [&] { th::engine(a).pollSoundCard(); },
                           [&] { return !th::engine(a).soundCardOpenPending_ && !th::engine(a).soundCardScanPending_; });
     }
+    static std::string keptKind(AppWindow& a) { return rd(a, [&] { return th::engine(a).restoreKeep_.kind; }); }
+    static std::string keptArgs(AppWindow& a) {
+        return rd(a, [&] { return th::engine(a).restoreKeep_.kind == "soapy" ? th::engine(a).restoreKeep_.soapyArgs : th::engine(a).restoreKeep_.nativeArgs; });
+    }
     static std::string kind(AppWindow& a) { return rd(a, [&] { return th::engine(a).sourceKind_; }); }
     static int sourceSel(AppWindow& a) { return rd(a, [&] { return th::engine(a).sourceSel_; }); }
     static bool haveDevice(AppWindow& a) { return rd(a, [&] { return th::engine(a).device_ != nullptr; }); }
@@ -3067,6 +3071,10 @@ void pluginOps(AppWindow& a) {
         CHECK(ok(A::apply(a, text(FOXAPI_OP_DECODER_START, key))));
     }
 
+    // (0.99.122) "a setup was just finished": nothing to say and nothing to refuse - the engine reads the settings folder's own note. What it then does is tests/test_engine_api_store.cpp.
+    covering(FOXAPP_OP_STREET_MAPS);
+    CHECK(ok(A::apply(a, ints(FOXAPP_OP_STREET_MAPS, 0))));
+
     covering(FOXAPP_OP_PLUGIN_RUN_MODE);
     {
         // HOW ONE PLUGIN RUNS (0.99.73, stub campaign B2): STOPPED, ALWAYS (pinned) and AUTO, by the module's file name; the engine holds
@@ -3979,6 +3987,33 @@ void otherOps(AppWindow& a) {
 // consume in place, now commands -----------------------------------------------
 
 void statusLineOps(AppWindow& a) {
+    // THE SAVED RADIO PUT BACK after the first-run setup's radio check (0.99.122): a check ends on the signal generator, which forgets the saved radio; this op
+    // says which it was, so the settings go on naming it and a radio that is there opens again.
+    covering(FOXAPP_OP_KEEP_SAVED_RADIO);
+    {
+        CHECK(ok(A::apply(a, text(FOXAPI_OP_SELECT_SOURCE, "rtlsdr:serial=0001"))));
+        CHECK(A::waitOpen(a));
+        // another source is running: refused, and nothing is remembered in its place
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_KEEP_SAVED_RADIO, "soapy:driver=fake,serial=9")), FOXAPI_NO_CHANGE));
+        CHECK(A::keptKind(a).empty() && A::kind(a) == "rtlsdr");
+        CHECK(ok(A::apply(a, text(FOXAPI_OP_SELECT_SOURCE, "siggen"))));
+        CHECK(A::keptKind(a).empty());                                   // the pick of the generator forgot it, as ever
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_KEEP_SAVED_RADIO, "")), FOXAPI_BAD_ARGUMENT));
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_KEEP_SAVED_RADIO, "rtlsdr:")), FOXAPI_BAD_ARGUMENT));
+        CHECK(refused(A::apply(a, text(FOXAPP_OP_KEEP_SAVED_RADIO, "siggen:")), FOXAPI_BAD_ARGUMENT));
+        // a radio that is there: opened again, at the rate it had
+        CHECK(ok(A::apply(a, text(FOXAPP_OP_KEEP_SAVED_RADIO, "rtlsdr:serial=0001", 0, 0, 1.8e6))));
+        CHECK(A::waitOpen(a));
+        CHECK(A::kind(a) == "rtlsdr" && A::haveDevice(a));
+        CHECK(ok(A::apply(a, text(FOXAPI_OP_SELECT_SOURCE, "siggen"))));
+        // a recording that is not there: nothing opens, and it is still the source the settings name
+        CHECK(ok(A::apply(a, text(FOXAPP_OP_KEEP_SAVED_RADIO, "file:no-such-recording.wav"))));
+        CHECK(A::kind(a) == "siggen" && A::keptKind(a) == "file");
+        CHECK(ok(A::apply(a, text(FOXAPI_OP_SELECT_SOURCE, "soapy:driver=fake,serial=9"))));
+        CHECK(A::waitOpen(a));
+        CHECK(ok(A::apply(a, text(FOXAPI_OP_SELECT_SOURCE, "siggen"))));
+    }
+
     covering(FOXAPP_OP_SET_SOURCE_ERROR);
     {
         A::exclusive(a, [&] {  // (the pass writes the line too: set, command and read with none between)

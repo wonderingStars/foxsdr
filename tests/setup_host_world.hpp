@@ -144,6 +144,14 @@ inline std::vector<PluginCatalogEntry> catalogue() {
         e.category = pj["category"].get<std::string>();
         e.experimental = pj["experimental"].get<bool>();
         if (pj.contains("legalNotice")) { e.legalNotice = pj["legalNotice"].get<std::string>(); }
+        // (the captured list has no platform rows; the street maps need one for this machine, as the published list has: core/setup_flow.cpp streetMapsIncluded)
+        if (e.id == "openmaptiles-basemap") {
+            cascade::core::PluginPlatform p;
+            p.os = cascade::core::PluginRepo::hostOs();
+            p.arch = cascade::core::PluginRepo::hostArch();
+            p.file = e.id + ".dll";
+            e.platforms.push_back(p);
+        }
         out.push_back(e);
     }
     return out;

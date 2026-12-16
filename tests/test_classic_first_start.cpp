@@ -133,6 +133,9 @@ void pureParts() {
     CHECK(ran == 3);
     result = fsx::SetupRun::Finished;
     CHECK(fsx::handOverToSetupIfNeeded(false, hooks) == fsx::HandOver::SetupRan);   // LG1's two shapes still mean what they meant
+    // A window the new one handed back to never asks again in the same run (0.99.122): a marker that could not be written cannot send the two back and forth
+    CHECK(fsx::handOverToSetupIfNeeded(false, hooks, true) == fsx::HandOver::NotNeeded);
+
     // THE REAL ANSWERS (no stand-ins any more): the core's three words map to this header's by name, nothing is invented.
     CHECK(fsx::fromCore(cascade::core::setup::SetupRun::Unavailable) == fsx::SetupRun::Unavailable);
     CHECK(fsx::fromCore(cascade::core::setup::SetupRun::Finished) == fsx::SetupRun::Finished);
@@ -149,6 +152,7 @@ void pureParts() {
     std::ifstream in(fs::path(CASCADE_SOURCE_DIR) / "src" / "main.cpp", std::ios::binary);
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const std::size_t ask = text.find("handOverToSetupIfNeeded(boot.frames >= 0");
+    CHECK(text.find("classicSetupHooks(") != std::string::npos && text.find("}), boot.handover.present);") != std::string::npos);
     const std::size_t restore = text.find("service.restore()");
     CHECK(ask != std::string::npos);
     CHECK(restore != std::string::npos);

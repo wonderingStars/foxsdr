@@ -268,7 +268,8 @@ int main(int argc, char** argv) {
     cascade::core::handover::HandoverAtExit handoverExit;
     // The start of the main entry: a person who last chose Legacy gets Legacy. Nothing exists yet - no lock, no radio, no window. A window started BY a hand-over never hands back (the loop
     // guard), and a Legacy program that is not there leaves the person in this window.
-    if (!boot.handover.present && !configPath.empty() && cascade::core::handover::readChoice(configPath) == cascade::core::handover::Window::Legacy &&
+    const bool setupOffer = boot.frames < 0 && !configPath.empty() && cascade::core::setup::setupNeed(std::filesystem::path(configPath).parent_path()) == cascade::core::setup::SetupNeed::Update;   // the one offer comes first
+    if (!setupOffer && !boot.handover.present && !configPath.empty() && cascade::core::handover::readChoice(configPath) == cascade::core::handover::Window::Legacy &&
         cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {
         cascade::core::handover::Request r;
         r.from = cascade::core::handover::Window::New;
@@ -417,7 +418,6 @@ int main(int argc, char** argv) {
 
     // 0.99.121, lane SW1: THE FIRST-RUN SETUP WINDOW (src/slint/setup_win_run.hpp), shown BEFORE the main window is made: a new or half-done profile gets the whole setup, an existing profile only the
     // "Your radio is not working. Fix it now?" sheet (RK1's rules: once a day, never while a radio works). Closing it means "open FoxSDR anyway"; nothing is sent. Not in a bounded (scripted) run.
-    bool newSetupShown = false;
     std::unique_ptr<foxsdr::setupwin::SetupSession> rerunSetup;
     std::unique_ptr<foxsdr::setupwin::SetupSession> placeSession;   // the place entry on its own, opened by the Simple view's "Tell FoxSDR where you are" (SV1's placeOpen)
     // THE SAVED SIMPLE CHOICE, as the setup writes it (the join of SV1 and SW1): once the Simple view exists, through it (the face on screen and the saved entry change together); before that - the
@@ -429,6 +429,7 @@ int main(int argc, char** argv) {
         ri.engine = handle;
         ri.session = session;
         ri.configPath = configPath;
+        ri.handedFromLegacy = boot.handover.present && boot.handover.from == cascade::core::handover::Window::Legacy;
         ri.createWindow = [&] {
             const foxsdr::slintguard::RendererChoice renderer(gfxMark.present);
             return SetupWindow::create();
@@ -451,7 +452,15 @@ int main(int argc, char** argv) {
     };
     if (boot.frames < 0 && !bounded.bounded() && !configPath.empty()) {
         const foxsdr::setupwin::RunOutcome r = foxsdr::setupwin::runAtStart(setupInputs());
-        newSetupShown = r.shown;
+        if (r.backToLegacy && cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {   // a Legacy person, offered setup once, goes back to their window
+            cascade::core::handover::Request back;
+            back.from = cascade::core::handover::Window::New;
+            back.target = cascade::core::handover::Window::Legacy;
+            back.safePlugins = boot.safePlugins;
+            handoverExit.set(back);
+            duties.finish(); kit.release(); service.stop(); duties.closed(); api->close_session(session);   // the end of main, in its order
+            return 0;
+        }
     }
 
     // THE START-UP GUARD, STARTED BEFORE THE WINDOW EXISTS (first_frame_guard.hpp): creating the window and drawing its first frames are where a
@@ -2414,7 +2423,7 @@ int main(int argc, char** argv) {
         e.exportsDir = settingsFolder.empty() ? std::string() : (settingsFolder / "exports").string();
         e.version = cascade::versionString();
         e.bounded = bounded.bounded();
-        e.firstRun = laneKFirstRun && !newSetupShown;   // 0.99.121 SW1: the new setup window took over the first run
+        e.firstRun = false;   // 0.99.122: a new person gets the first-time setup, never the old welcome box
         e.restoredFrom = restored.restoredFrom;   // the settings came back from a dated copy: the window says so once (review core-1 finding 2)
         e.submit = [&](const FoxCommand& c, std::uint32_t radio) { submit(c, radio); };
         e.nowMs = [] { return static_cast<double>(nowMs()); };

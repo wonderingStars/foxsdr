@@ -23,6 +23,7 @@
 #define CASCADE_CORE_SETUP_FLOW_HPP
 
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -123,8 +124,8 @@ std::vector<Place> placesForCountry(const std::string& countryCode);          //
 bool nearestPlace(const std::string& countryCode, double latDeg, double lonDeg, Place& out);
 bool validPosition(double latDeg, double lonDeg);
 
-// The sentence the Location screen shows under the fields. A DRAFT the owner has not read: the main session swaps in his approved text here and nowhere else.
-inline constexpr const char* kLocationPrivacyDraft = FOX_TR_NOOP("This stays on your computer. FoxSDR never sends it anywhere.");
+// The sentence the Location screen shows under the fields: the owner's own wording (approved 16 Dec 2026). Not to be changed without him.
+inline constexpr const char* kLocationPrivacyDraft = FOX_TR_NOOP("FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.");
 
 struct SetupOutcome {
     RadioOutcome radio = RadioOutcome::Unset;
@@ -139,7 +140,26 @@ struct SetupOutcome {
     std::vector<std::string> pluginsNeedingLocation;   // A4: installed, and part of what they show needs the position: the Simple view asks for it when it is needed
     Look look = Look::Simple;
     bool usageReports = true;                // today's default (owner decision); the wizard shows it and lets the person turn it off
+    // FALSE when the person already had this and did not change it (CurrentSettings): then nothing is written, applied or sent for it. A new person: all true.
+    bool applyUsageReports = true;
+    bool applyRadio = true;
+    bool applyLook = true;
     bool locationNeededButMissing() const { return !pluginsNeedingLocation.empty() && !location.positionSet; }
+};
+
+// ---- what a person who updates already has --------------------------------------------------------------------------------------------------------------------------
+// Read from their settings before the setup opens (setup_host.hpp: readCurrentSettings). Every step starts from it, and only what the person changes is written back.
+struct CurrentSettings {
+    std::string sourceKind;                  // config "sourceKind"; "" or "siggen": no saved radio
+    std::string radioName;                   // what the Radio step calls the saved radio ("RTL-SDR"): never a serial number
+    bool positionSet = false;
+    double latDeg = 0.0, lonDeg = 0.0;
+    Look look = Look::Standard;              // the face they see today: an update never moves them to Simple
+    bool usageReports = true;                // their own choice, as saved
+    std::vector<std::string> installedIds;   // plugins the plugin manifest records and the folder still holds
+    std::vector<std::string> unmanagedFiles; // plugin files put there by hand
+    bool hasRadio() const { return !sourceKind.empty() && sourceKind != "siggen"; }
+    int installedCount() const { return static_cast<int>(installedIds.size() + unmanagedFiles.size()); }
 };
 
 // Writes the outcome into the settings the host owns, through the config's own fields: the receiver position (only when a position was given), the usage-reports switch and the source
@@ -154,13 +174,21 @@ struct LaunchTarget {
 LaunchTarget launchTargetFor(Look look, bool storePackage);
 
 // ---- persistence -----------------------------------------------------------------------------------------------------------------------------------------------------
-enum class SetupNeed : std::uint8_t { NotNeeded, Fresh, Resume };
+// Update: a profile that already has settings and has not been offered this setup yet: it is opened ONCE, filled in with what they have.
+enum class SetupNeed : std::uint8_t { NotNeeded, Fresh, Resume, Update };
 inline constexpr const char* kSetupFile = "first-run-setup.json";
+// The offer was made (finished, skipped or closed): the setup never comes back by itself. An empty marker beside the settings.
+inline constexpr const char* kSetupOfferedFile = "setup-offered";
+bool markSetupOffered(const std::filesystem::path& settingsDir);
 // The question the program asks at every start, before it opens its window.
 SetupNeed setupNeed(const std::filesystem::path& settingsDir);
+// WHOSE PROFILE THIS IS, DECIDED ONCE (0.99.122): the restore that finds nothing of a person's here writes this record before anything else of the run can write into the
+// folder, so every later setupNeed() answers Resume - whatever settings file has appeared since. Writes nothing over a record that is there.
+bool markNewProfile(const std::filesystem::path& settingsDir);
 
 // ---- the flow ---------------------------------------------------------------------------------------------------------------------------------------------------------
-enum class Origin : std::uint8_t { NewProfile, Rerun };
+// Update: the one offer to a person who already has settings. Nothing at all is written until they finish.
+enum class Origin : std::uint8_t { NewProfile, Rerun, Update };
 
 class SetupFlow {
 public:
@@ -170,6 +198,16 @@ public:
     // Starts a flow the way the program would: NewProfile when setupNeed says Fresh or Resume (Resume loads the saved answers and the step), Rerun otherwise (prefilled from the last
     // done setup, at the Radio step). Returns false when setup is not needed and `origin` is NewProfile.
     static bool open(const std::filesystem::path& settingsDir, Origin origin, RunGuard guard, SetupFlow& out);
+
+    // The settings an existing person already has: every step starts from them. Call once, after open().
+    void startFrom(const CurrentSettings& now);
+    const CurrentSettings* current() const { return current_ ? &*current_ : nullptr; }
+    Origin origin() const { return origin_; }
+    bool radioKept() const { return radioKept_; }     // the saved radio is kept as it is: no check runs
+    void checkRadioAgain() { radioKept_ = false; }
+    void keepRadio();
+    void radioPicked() { radioPicked_ = true; }       // the person chose a radio from the list, or pressed "Use this radio"
+    bool soundKept() const;                           // the output FoxSDR uses today is selected: nothing to confirm
 
     bool blocked() const { return guard_ != RunGuard::Ok; }
     std::string blockedLine() const;
@@ -229,6 +267,10 @@ public:
     bool tickPlugin(const std::string& id, bool on);   // only in Choose; refuses held plugins, unknown ids
     const std::vector<std::string>& tickedPlugins() const { return ticked_; }
     bool chooseNoPlugins();
+    // A plugin the person already has (CurrentSettings): shown as installed, never downloaded again.
+    // Whether the plugins page may say "Street maps: included" (core/street_maps.hpp): they are there already, or finishing the setup will bring them.
+    bool streetMapsIncluded() const;
+    bool isInstalled(const std::string& id) const;
     // Installs what the choice names into `pluginsDir` through `port`. Setup goes on whatever happens: offline or failed installs end in one line.
     InstallReport installChosen(PluginInstallPort& port, const std::string& pluginsDir);
     bool pluginsInstalledDone() const { return installDone_; }
@@ -268,6 +310,10 @@ private:
     bool resumed_ = false;
     bool lastSaveOk_ = true;
     bool persist_ = true;
+    std::optional<CurrentSettings> current_;
+    bool radioKept_ = false;
+    bool radioPicked_ = false;
+    int keptOutput_ = -1;
 
     RadioStatus radioStatus_;
     RadioOutcome radioOutcome_ = RadioOutcome::Unset;
@@ -290,6 +336,8 @@ private:
     FitResult fit_;
     PluginChoice pluginChoice_ = PluginChoice::Unset;
     std::vector<std::string> ticked_;
+    std::vector<std::string> installed_;     // what was there before this setup
+    std::vector<std::string> notInstalled(std::vector<std::string> ids) const;
     bool installDone_ = false;
     InstallReport installReport_;
 

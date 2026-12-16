@@ -11389,6 +11389,9 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 removeOrphanedPlugin(text);
             }
             return res;
+        case FOXAPP_OP_STREET_MAPS:
+            streetMapsDue_ = !streetMapsDir_.empty();
+            return res;
         case FOXAPI_OP_STORE_REMOVE:
             removeInstalledPlugin(text);
             return res;
@@ -11724,6 +11727,24 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
 
         // --- status lines and flags a panel used to clear or consume in place
         // (engine/stage3b-pre 2c, docs/engine-stage3.md OPEN 1) --------------
+        case FOXAPP_OP_KEEP_SAVED_RADIO: {
+            if (rx().deviceOpenPending_) { return refuse(FOXAPI_BUSY, "a radio is still opening"); }
+            if (rx().device_ != nullptr || rx().sourceKind_ != "siggen") { return refuse(FOXAPI_NO_CHANGE, "another source is running"); }
+            const std::size_t colon = text.find(':');
+            if (colon == std::string::npos) { return refuse(FOXAPI_BAD_ARGUMENT, "a saved radio is written as <kind>:<arguments>"); }
+            const std::string kind = text.substr(0, colon);
+            const std::string args = text.substr(colon + 1);
+            const bool soapy = kind == "soapy";
+            const cascade::gui::RememberedSource keep = cascade::gui::rememberedSourceAfterFailedOpen(
+                kind, soapy ? args : cfgSoapyArgs_, soapy ? cfgNativeArgs_ : args, kind == "file" ? args : std::string(), c.num[0]);
+            if (!keep.valid()) { return refuse(FOXAPI_BAD_ARGUMENT, "that names no radio"); }
+            cancelSavedRadioRetry();
+            rx().restoreKeep_ = keep;
+            rx().restoreKeepLabel_ = kind;
+            sourceSel_ = -1;
+            if (soapy || cascade::gui::isNativeSourceKind(kind)) { launchSavedRadioOpen(/*arrival=*/false, /*startHeld=*/false); }
+            return res;
+        }
         case FOXAPP_OP_SET_SOURCE_ERROR:
             // The window's OWN validation (a typed frequency it could not
             // parse) - text empty clears it, exactly as `.clear()` did.
@@ -11994,7 +12015,7 @@ void Engine::telemetryStartup(const cascade::core::AppConfig& cfgGiven, const st
     telemetryEnabled_ = cfg.telemetryEnabled;
     telemetryChoiceUnread_ = !cfg.telemetryEnabled && cfg.telemetryChoiceUnread;
     if (telemetryChoiceUnread_) {
-        cascade::core::diagLogf("usage reporting: the stored choice could not be read earlier, so nothing is sent until it is switched on here");
+        cascade::core::diagLogf("usage reporting: not asked yet or the stored choice could not be read earlier, so nothing is sent until it is switched on here");
     }
     telemetryInstallId_ = cfg.telemetryInstallId;
     telemetryFirstRun_ = cfg.telemetryFirstRun;
@@ -13966,6 +13987,7 @@ void Engine::pumpWorkers() {
     // and waste a frame on every module in the queue.
     timed.next("plugin add-all");
     pumpAddAll();
+    pumpStreetMaps();
 }
 
 void Engine::pollSdrPlayTrouble() {

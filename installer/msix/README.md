@@ -947,7 +947,7 @@ Written against the joined tree at `b10e10a3`. **DONE 2026-12-15, lane ST1, on t
   PACKAGED `cascade.exe` the start must read the same file, and when the file EXISTS and says "new", hand over to the new window exactly as the "Window layout" choice does
   (`handoverExit.set(r)` with `Window::Legacy -> New`, after the setup hook, before the engine starts). It must NOT use `readChoice()` alone: that answers "new" when there is no file, which would
   move every existing Store profile into the new window (section 14.1). So a `choiceRecorded(configPath)` (file exists) beside `readChoice` is needed. Package-only, because the installed copy's
-  second Start entry "FoxSDR (Legacy)" means "always Legacy". The loop guard exists (`boot.handover.present`: a window started by a hand-over never hands back).
+  second Start entry "FoxSDR (Classic)" means "always Legacy". The loop guard exists (`boot.handover.present`: a window started by a hand-over never hands back).
 * **F3. The two stand-in hooks** in `src/main.cpp:75` (`standInSetupHooks()`) become `classicSetupDone()` / `classicRunSetup()` (`src/core/setup_handover.hpp` says how). It is already in INT3's
   brief (item b); it is listed here because without it a Store copy shows no setup at all, whatever the package holds.
 

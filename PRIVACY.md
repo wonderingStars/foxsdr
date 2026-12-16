@@ -189,6 +189,9 @@ exactly as many.
   element sets from CelesTrak about every twelve hours, falling back to a
   copy at foxsdr.com/tle/all.tle when CelesTrak does not answer. The request
   carries no identifier.
+- Street maps. The first-time setup installs the Map Imagery plugin, which fetches map pictures from OpenStreetMap (tile.openstreetmap.org). Each
+  request tells that server your internet address and which area the map shows, down to about a street when you zoom right in. Your position itself
+  is not sent. Map pictures you have already seen are kept on your computer. Turning the plugin off stops these requests.
 - **The Airband section's airport lookup makes no network request.** The
   airport frequency table (the FAA's for the United States, OurAirports' for
   everywhere else) is built into FoxSDR. "Nearest airports" compares your

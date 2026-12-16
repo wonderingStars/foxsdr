@@ -21,6 +21,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -153,6 +154,7 @@ struct SetupView {
     int pluginCount = 0;
     std::string setupLine;                // "RTL-SDR with telescopic rods and a long wire"
     std::string legalLine;
+    std::string includedLine;             // the plugins page: the one plugin that comes by itself ("Street maps: included"), never a tick box
     unsigned generation = 0;              // bumps when the picture may have changed
 };
 
@@ -190,6 +192,8 @@ struct HostPorts {
     FinishPorts finish;
     std::function<bool(const std::string& url)> openUrl;     // the maker's page, in the person's browser
     std::function<void(const std::string& text)> copyText;   // the Linux step's lines
+    // What an existing person already has (Origin::Update, and "run setup again" from the menu). Empty: a new person.
+    std::optional<CurrentSettings> current;
     std::int64_t today = 0;                                   // FixAsk: the day number (setupcheck::dayNumber) the question is marked with
 };
 
@@ -208,6 +212,12 @@ struct FinishResult {
 // The end, with its ports: loads the profile's config, applies the outcome (applyOutcomeToConfig), saves it, then keeps the look's choice: Simple and Standard through SV1's writer, Classic
 // through the hand-over's remembered window choice. Nothing is started. `outcome` is flow.outcome().
 FinishResult applyFinish(const SetupOutcome& outcome, const FinishPorts& ports);
+
+// ---- what an existing person has ----------------------------------------------------------------------------------------------------------------------------------------
+// Reads it from the settings file, the window-choice file and the plugin folder. READS ONLY. `simpleViewOn` answers from the config's view3d text whether the Simple view is the
+// saved face; `handedFromClassic` is true when the Classic window started this one. False when there is no settings path.
+bool readCurrentSettings(const std::string& configPath, const std::string& pluginsDir, const std::function<bool(const std::string& view3d)>& simpleViewOn, bool handedFromClassic,
+                         CurrentSettings& out);
 
 // ---- the host --------------------------------------------------------------------------------------------------------------------------------------------------------------------
 class SetupHost {
@@ -232,6 +242,10 @@ public:
     // A button or a choice. ids: see act() in setup_host.cpp (documented there). Returns false when it was refused.
     bool act(const std::string& id, int arg = 0, const std::string& text = std::string());
 
+    // The window was closed (or the program is closing it): records that the offer was made to an existing person. Changes nothing else.
+    void noteClosed();
+    // The radio check opened a radio for someone who has a saved one (or had none), and they did not choose another: the program puts their source back.
+    bool radioToRestore() const;
     bool finished() const { return closed_; }                 // the window should close
     const FinishResult& result() const { return result_; }
     bool openedFoxSdr() const { return openFoxSdr_; }          // the person chose to open FoxSDR (or the sheet ended)
@@ -241,6 +255,7 @@ public:
     bool sheetFixPressed() const { return sheetFix_; }
     // The radio the check last settled on and the person would use ("" when none is usable): the id of setup's own naming (radioIdsFor). The program re-selects it when setup ends early.
     std::string chosenRadioId() const;
+    const CurrentSettings* current() const { return flow_.current(); }
 
 private:
     void startCheck();
@@ -267,6 +282,16 @@ private:
     std::vector<PluginCatalogEntry> loaded_;
     bool loadedOk_ = false;
     bool catalogueApplied_ = false;
+    bool checkRan_ = false;               // the radio check was started in this run
+    bool preselected_ = false;            // the saved radio's family was selected in the check's list
+    bool soundTried_ = false;             // "Play a test sound" was pressed for the output in use
+    std::atomic<int> notReady_{-1};       // an existing person's "radio not ready" flag, held until they finish (-1: none)
+    std::function<void(bool)> persistNotReady_;
+    void dropCheck();
+    void buildWelcome(SetupView& v);
+    void buildKeptRadio(SetupView& v);
+    void addKeepChoice(std::vector<ViewButton>& bs, const setupcheck::Snapshot& s);
+    bool offering() const { return flow_.current() != nullptr && flow_.origin() == Origin::Update; }
     RadioCheckAdapter adapter_;
     unsigned fedRuns_ = 0;
     bool installPending_ = false;

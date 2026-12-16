@@ -40,6 +40,8 @@
 #include "core/config.hpp"
 #include "core/diag_log.hpp"
 #include "core/event_trail.hpp"
+#include "core/plugin_run.hpp"
+#include "core/street_maps.hpp"
 #include "core/i18n.hpp"
 #include "core/list_age.hpp"
 #include "core/plugin_cleanup.hpp"
@@ -555,6 +557,35 @@ void Engine::startUpdate(const cascade::core::PluginUpdate& u) {
 }
 
 // ===========================================================================
+// THE STREET MAPS (0.99.122, core/street_maps.hpp)
+// ===========================================================================
+void Engine::beginStreetMaps(const std::string& settingsDir) {
+    streetMapsDir_ = settingsDir;
+    streetMapsDue_ = !settingsDir.empty();
+}
+
+void Engine::pumpStreetMaps() {
+    if (!streetMapsDue_ || safePlugins_ || pluginDir_.empty()) { return; }
+    // the store is in use: a later pass
+    if (catalogPending_ || installPending_ || screenshotPending_ || cleanupPending_ || addAllRun_.active || pressRun_.kind != PressRun::Kind::None) { return; }
+    streetMapsDue_ = false;   // ONE TRY A RUN: with no internet the next start asks again
+    const std::filesystem::path dir(streetMapsDir_);
+    if (!cascade::core::streetMapsWanted(dir)) { return; }
+    for (const auto& p : pluginInventory_.plugins) {
+        if (p.id == cascade::core::kStreetMapsId) {   // they have it: their copy and their setting stand
+            cascade::core::markStreetMapsDone(dir);
+            return;
+        }
+    }
+    // THE STORE'S OWN PRESS: the catalogue's row, read now if it has to be, and its sha256. Nothing about it is written here.
+    PressRun run;
+    run.kind = PressRun::Kind::Install;
+    run.key = cascade::core::kStreetMapsId;
+    run.quiet = true;
+    (void)beginPress(std::move(run));
+}
+
+// ===========================================================================
 // THE NEWEST VERSION ON A PRESS (0.99.118, lane E33; the members' comment in engine.hpp says the rules)
 // ===========================================================================
 
@@ -602,6 +633,7 @@ void Engine::continuePress(PressRun run, bool readOk) {
         runPress(run);
         return;
     }
+    if (run.quiet) { return; }   // nothing to say and nothing to go on with: the next start asks again
     // A RETRY'S READ THAT FAILED: the download's own failure stands.
     if (run.isRetry) {
         installError_ = run.origError;
@@ -627,6 +659,7 @@ void Engine::runPress(const PressRun& run) {
     };
     // A retry that ends without a new transfer is the first transfer's failure: its words stand, and it is still this press's arrival, with no file.
     const auto retryFailed = [&] {
+        if (run.quiet) { return; }
         installError_ = run.origError;
         noticeRun_.push_back({run.key, std::string()});
     };
@@ -636,7 +669,7 @@ void Engine::runPress(const PressRun& run) {
             if (idx < 0) {
                 if (run.isRetry) {
                     retryFailed();
-                } else {
+                } else if (!run.quiet) {
                     installError_ = FOX_TR_NOOP("no catalogue entry with that id; fetch the catalogue and try again");
                 }
                 return;
@@ -648,10 +681,11 @@ void Engine::runPress(const PressRun& run) {
             }
             const std::string blocked = pluginInstallBlockedReason(idx, run.acknowledged);
             if (!blocked.empty()) {
-                installError_ = blocked;
+                if (!run.quiet) { installError_ = blocked; }
                 return;
             }
             lastPress_ = run;
+            quietInstall_ = run.quiet;
             startInstall(e);
             return;
         }
@@ -843,6 +877,14 @@ void Engine::pollPluginAsync() {
         const std::string noticeKey = installBusyId_;
         installBusyName_.clear();
         installBusyId_.clear();
+        const bool quiet = quietInstall_;
+        quietInstall_ = false;
+        if (r.ok && noticeKey == cascade::core::kStreetMapsId && !streetMapsDir_.empty() && cascade::core::streetMapsWanted(std::filesystem::path(streetMapsDir_))) {
+            // Fetched at last (by the program or by their own press): it has been there once. "Installs and switches on": a stop left from a copy of long ago goes.
+            cascade::core::markStreetMapsDone(std::filesystem::path(streetMapsDir_));
+            const auto it = pluginRun_.find(cascade::core::pluginRunId(std::filesystem::path(r.installedPath).filename().string()));
+            if (it != pluginRun_.end() && it->second == cascade::core::PluginRun::Stopped) { pluginRun_.erase(it); }
+        }
         // The point of the rescan: the file is on disk, but it is not a PLUGIN until the host has loaded and validated it - and if it fails
         // validation the user needs to see that here, immediately, rather than after a restart. It also re-runs enforcement, which is what makes
         // an update lift the retirement in the same pass it lands.
@@ -867,12 +909,14 @@ void Engine::pollPluginAsync() {
         // catalogue is read once more and the run goes on with the row it has then (continuePress / pumpAddAll); only what still fails is reported.
         const bool retrying = !r.ok && r.installedPath.empty() && armRetry(r.error, noticeKey);
         // For the notices: what this press brought, told to the window once the whole run is over (below).
-        if (!retrying) {
+        if (!retrying && !quiet) {
             noticeRun_.push_back({noticeKey, r.installedPath.empty() ? std::string() : std::filesystem::path(r.installedPath).filename().string()});
         }
         // The breadcrumb trail (core/event_trail.hpp): a plugin was fitted - installed or updated - by the person's own press. No name: which plugin is the plugin list's.
-        if (r.ok) { cascade::core::trail::note(cascade::core::trail::Event::PlugFit); }
-        if (r.ok) {
+        if (r.ok && !quiet) { cascade::core::trail::note(cascade::core::trail::Event::PlugFit); }
+        if (quiet) {
+            // no line in the store either way (the log keeps the failure: PluginRepo's own)
+        } else if (r.ok) {
             std::string reportBuf;
             cascade::core::formatUtf8(reportBuf, r.isUpdate ? tr("Updated %s to %s") : tr("Installed %s to %s"), r.name.c_str(),
                                       r.installedPath.c_str());

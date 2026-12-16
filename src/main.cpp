@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
     cascade::gui::firststart::HandOver handOver = cascade::gui::firststart::HandOver::NotNeeded;
     {
         handOver = cascade::gui::firststart::handOverToSetupIfNeeded(boot.frames >= 0,
-            cascade::gui::firststart::classicSetupHooks([](const std::string& sentence) { cascade::core::diagLogf("setup: %s", sentence.c_str()); }));
+            cascade::gui::firststart::classicSetupHooks([](const std::string& sentence) { cascade::core::diagLogf("setup: %s", sentence.c_str()); }), boot.handover.present);
         if (handOver == cascade::gui::firststart::HandOver::SetupHandedOver) {
             cascade::core::diagLogf("setup: the new window was started to show the first-time setup; this window ends");
             return 0;

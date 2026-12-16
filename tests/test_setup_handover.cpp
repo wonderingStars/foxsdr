@@ -78,15 +78,17 @@ void testSetupDone() {
         }
         CHECK(setupNeed(dir) == SetupNeed::Resume && !classicSetupDoneIn(dir));
     }
-    {   // an existing 0.99.120 profile (a config.json): done, it never sees the setup
+    {   // an existing 0.99.120 profile (a config.json): the Classic window hands over for the one offer, then never again
         const fs::path dir = g_base / "existing";
         spit(dir / "config.json", R"({"sourceKind":"rtlsdr"})");
-        CHECK(classicSetupDoneIn(dir));
+        CHECK(!classicSetupDoneIn(dir));
+        CHECK(markSetupOffered(dir) && classicSetupDoneIn(dir));
     }
-    {   // the old marker alone: done
+    {   // the old marker alone: the same
         const fs::path dir = g_base / "marker";
         spit(dir / cascade::core::sys::kFirstRunMarker, "1\n");
-        CHECK(classicSetupDoneIn(dir));
+        CHECK(!classicSetupDoneIn(dir));
+        CHECK(markSetupOffered(dir) && classicSetupDoneIn(dir));
     }
     {   // the no-argument form is the same answer for this user's folder (compared, not asserted: it depends on the machine)
         const std::string path = cascade::core::ConfigStore::defaultPath();

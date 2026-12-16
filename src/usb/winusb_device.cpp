@@ -57,6 +57,7 @@
 #include "usb/bounded_enumeration.hpp"
 #include "usb/usb_device.hpp"
 #include "usb/usb_host_place.hpp"
+#include "usb/test_usb_switch.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -1725,10 +1726,21 @@ std::vector<UsbDeviceInfo> enumerateUnboundWalk(const std::vector<UsbId>& ids);
 
 // THE ENGINE'S CONTROL THREAD LOOKS THROUGH A BOUND (0.99.121; bounded_enumeration.hpp): any other thread walks as it always did.
 std::vector<UsbDeviceInfo> enumerateWinUsb(const std::vector<UsbId>& ids) {
+    if (const TestUsb t = testUsb(); t != TestUsb::Real) {   // test_usb_switch.hpp: no radio of this PC is looked at
+        std::vector<UsbDeviceInfo> standIn;
+        for (const UsbId& id : ids) {
+            if (t == TestUsb::StandIn && id.vid == 0x0bda && id.pid == 0x2838) {
+                standIn.push_back({id.vid, id.pid, "foxsdr-test-stand-in", "TESTSTANDIN", "RTL-SDR (test stand-in)", std::string()});
+                break;
+            }
+        }
+        return standIn;
+    }
     return boundedEnumeration(enumerationKey('b', ids), [ids] { return enumerateWinUsbWalk(ids); });
 }
 
 std::vector<UsbDeviceInfo> enumerateUnbound(const std::vector<UsbId>& ids) {
+    if (testUsb() != TestUsb::Real) { return std::vector<UsbDeviceInfo>(); }
     return boundedEnumeration(enumerationKey('u', ids), [ids] { return enumerateUnboundWalk(ids); });
 }
 
@@ -1883,6 +1895,7 @@ std::vector<UsbDeviceInfo> enumerateUnboundWalk(const std::vector<UsbId>& ids) {
 bool presentUsbIds(std::vector<UsbId>& out) {
     noteUsbListing();
     out.clear();
+    if (testUsb() != TestUsb::Real) { return true; }   // listed, and nothing there
     // Every PRESENT devnode the USB bus driver enumerated, of every class -
     // the same walk as above, narrowed to the "USB" enumerator, reading one
     // property each. Nothing is opened (rule 1).
@@ -1907,6 +1920,10 @@ bool presentUsbIds(std::vector<UsbId>& out) {
 
 std::unique_ptr<UsbDevice> openWinUsb(const std::string& path, std::string& error) {
     error.clear();
+    if (testUsb() != TestUsb::Real) {
+        error = "test switch FOXSDR_TEST_USB: no USB radio is opened in this run";
+        return nullptr;
+    }
     const std::wstring wpath = widen(path);
     if (wpath.empty()) {
         error = "openWinUsb() needs a device interface path";

@@ -33,6 +33,8 @@
 #include "user_wait.hpp"
 #include "setup_win_hooks.hpp"
 #include "setup_win_publish.hpp"
+#include "simple_view_choice.hpp"
+#include "core/window_handover.hpp"
 
 #ifdef _WIN32
 #ifndef NOMINMAX
@@ -174,14 +176,14 @@ bool applyToEngine(const FoxEngineApi* api, FoxSession* session, const cs::Setup
     EngineIo io = ioOver(api, session);
     auto send = [&](FoxCommand c) { io.submit(c); };
     if (o.location.positionSet) { (void)setPositionLive(api, session, o.location.latDeg, o.location.lonDeg); }
-    {
+    if (o.applyUsageReports) {   // false: an existing person who did not change it - nothing is sent to the engine, so their choice cannot move
         FoxCommand c{};
         c.structSize = sizeof(c);
         c.op = FOXAPP_OP_TELEMETRY_CONSENT;
         c.ival[0] = o.usageReports ? 1 : 0;
         send(c);
     }
-    if ((o.radio == cs::RadioOutcome::Working || o.radio == cs::RadioOutcome::WorkingNoSignal) && !o.radioId.empty()) { selectRadioById(io, o.radioId); }
+    if (o.applyRadio && (o.radio == cs::RadioOutcome::Working || o.radio == cs::RadioOutcome::WorkingNoSignal) && !o.radioId.empty()) { selectRadioById(io, o.radioId); }
     // the sound output the person heard the tune on (the Windows default is no choice: the engine keeps its own): through the engine's own AUDIO_DEVICE command (the join, hand change e)
     if (o.soundHeard && !o.soundOutput.empty()) { (void)selectOutputByName(io, o.soundOutput); }
     return true;
@@ -224,6 +226,7 @@ struct SetupSession::Impl {
     bool running = false;
     RunOutcome out;
     std::shared_ptr<cs::SetupData> data;
+    std::optional<SavedSource> saved;    // an existing person's radio, as it was when setup opened
     std::function<void()> onDone;
 
     explicit Impl(RunInputs i) : in(std::move(i)) {}
@@ -240,10 +243,19 @@ struct SetupSession::Impl {
         out.setupFinished = host->result().done;
         out.sheetFixPressed = host->sheetFixPressed();
         out.finish = host->result();
-        if (!out.setupFinished) {   // closed early: the check let go of the radio it tested; the one that works is selected again, so the person is not left on the signal generator
-            const std::string id = host->chosenRadioId();
+        if (saved && host->radioToRestore()) {   // an existing person's radio check ended without them taking another radio: theirs is put back
+            EngineIo io = ioOver(in.api, in.session);
+            io.sleepMs = [this](int ms) {
+                if (in.ownHeartbeat) { (void)in.api->heartbeat(in.session); }
+                std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+            };
+            restoreSavedSource(io, *saved, 9000);
+        } else if (!out.setupFinished) {   // closed early: the check let go of the radio it tested; the one that works is selected again, so the person is not left on the signal generator
+            const std::string id = host->chosenRadioId();   // (empty for an existing person)
             if (!id.empty()) { EngineIo io = ioOver(in.api, in.session); selectRadioById(io, id); }
         }
+        if (!out.setupFinished) { host->noteClosed(); }   // the offer to an existing person is made once: closed counts
+        else { EngineIo io = ioOver(in.api, in.session); askForStreetMaps(io); }   // finished in a running program: the street maps are fetched now
         if (onDone) { auto cb = onDone; onDone = nullptr; cb(); }
     }
 };
@@ -278,6 +290,18 @@ bool SetupSession::start() {
     p.finish.saveUiLook = [api = in.api, s = in.session](cs::Look l) { return saveUiLookLive(api, s, l); };
     p.finish.setPosition = [api = in.api, s = in.session](double lat, double lon) { return setPositionLive(api, s, lat, lon); };
     p.finish.applyToEngine = [api = in.api, s = in.session](const cs::SetupOutcome& o) { return applyToEngine(api, s, o); };
+    // AN EXISTING PERSON (the one offer after an update, or "run the setup again"): the setup starts from what they have, and changes only what they change
+    if (in.mode == cs::SetupHost::Mode::Setup && in.origin != cs::Origin::NewProfile) {
+        cs::CurrentSettings now;
+        const auto simpleOn = [](const std::string& view3d) { return foxsdr::simpleview::withSimpleChoice(view3d, true) == view3d; };
+        if (cs::readCurrentSettings(in.configPath, cascade::core::PluginHost::defaultPluginDir(), simpleOn, in.handedFromLegacy, now)) {
+            p.current = now;
+            cascade::core::AppConfig cfg;
+            std::string err;
+            EngineIo own = ioOver(in.api, in.session);
+            if (cascade::core::ConfigStore::load(in.configPath, cfg, err)) { m.saved = savedSourceFrom(cfg, own); }
+        }
+    }
     m.data = std::make_shared<cs::SetupData>();
     {
         std::string err;
@@ -388,7 +412,21 @@ RunOutcome runAtStart(RunInputs in) {
     RunOutcome none;
     const fs::path dir = fs::path(in.configPath).parent_path();
     const cs::RunGuard guard = cs::checkRunIdentity(cs::systemIdentityPort());
-    if (cs::setupNeed(dir) != cs::SetupNeed::NotNeeded) {
+    const cs::SetupNeed need = cs::setupNeed(dir);
+    if (need == cs::SetupNeed::Update) {   // the one offer to a person who updated
+        const bool legacy = in.handedFromLegacy || cascade::core::handover::readChoice(in.configPath) == cascade::core::handover::Window::Legacy;
+        if (guard != cs::RunGuard::Ok) {   // not now: offered at the next ordinary start, and they keep their window
+            none.backToLegacy = legacy;
+            return none;
+        }
+        in.mode = cs::SetupHost::Mode::Setup;
+        in.origin = cs::Origin::Update;
+        in.guard = guard;
+        RunOutcome o = runSetup(std::move(in));
+        o.backToLegacy = o.setupFinished ? o.finish.look == cs::Look::Classic : legacy;
+        return o;
+    }
+    if (need != cs::SetupNeed::NotNeeded) {
         in.mode = cs::SetupHost::Mode::Setup;
         in.origin = cs::Origin::NewProfile;
         in.guard = guard;
