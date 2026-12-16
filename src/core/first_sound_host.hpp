@@ -38,6 +38,7 @@ public:
     void tick(const FoxReceiverState& state, double nowS);
     // Before the first tick: "look for stations again" with the radio that is open (Controller::lookAgain).
     void lookAgain() { controller_.lookAgain(); }
+    void playTheOpenRadio() { controller_.playTheOpenRadio(); }
 
     bool finished() const { return controller_.finished(); }
     Result result() const { return controller_.result(); }

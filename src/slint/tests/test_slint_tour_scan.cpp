@@ -76,6 +76,9 @@ int main(int argc, char** argv) {
     // A NEW PERSON GETS THE FIRST-TIME SETUP AND NEVER THE OLD "Welcome to FoxSDR" BOX (0.99.122): the program hands that box no first run, even when the setup could not open
     CHECK(has(mainCpp, "e.firstRun = false;"));
     CHECK(has(mainCpp, "setupOffered = r.firstTimeSetup;"));
+    // a finished setup with a working radio: first sound plays that radio (the setup's last page says so)
+    CHECK(has(mainCpp, "setupPlays = r.firstTimeSetup && r.setupFinished && r.finish.playing;"));
+    CHECK(has(mainCpp, "start.setupPlays = setupPlays;"));
     CHECK(has(mainCpp, "e.setupOffered = setupOffered;"));
     CHECK(has(publish, "stateForNewProfile(existing, brandNew, env.setupOffered)"));
     // the card says eight and the engine says eight

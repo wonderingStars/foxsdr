@@ -450,10 +450,11 @@ int main(int argc, char** argv) {
         };
         return ri;
     };
-    bool setupOffered = false;
+    bool setupOffered = false, setupPlays = false;
     if (boot.frames < 0 && !bounded.bounded() && !configPath.empty()) {
         const foxsdr::setupwin::RunOutcome r = foxsdr::setupwin::runAtStart(setupInputs());
         setupOffered = r.firstTimeSetup;
+        setupPlays = r.firstTimeSetup && r.setupFinished && r.finish.playing;
         if (r.backToLegacy && cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {   // a Legacy person, offered setup once, goes back to their window
             cascade::core::handover::Request back;
             back.from = cascade::core::handover::Window::New;
@@ -4294,6 +4295,7 @@ int main(int argc, char** argv) {
                 start.newProfile = restored.newProfile;
                 start.settingsLoaded = restored.loaded;
                 start.bounded = bounded.bounded();
+                start.setupPlays = setupPlays;
                 start.savedRadioKept = !keep.empty();
                 start.radioOpen = (state.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u;
                 firstSoundTable = std::make_unique<foxsdr::slintkit::LiveTable>(api, session);
