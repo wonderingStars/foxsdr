@@ -613,10 +613,11 @@ export component MainWindow inherits Window {
                 HorizontalLayout { // notifications + window keys
                     min-width: 220px; spacing: 4px; alignment: end;
                     VerticalLayout { alignment: center; Key { label: @tr("Layouts"); ghost: true; small: true; min-w: 0px; accessible-label: @tr("Layouts"); tooltip: @tr("Show the layouts"); clicked => { LayoutsModel.menu-requested(self.absolute-position.x, self.absolute-position.y + self.height); } } }
-                    VerticalLayout { alignment: center;
+                    // the bell shows only when there is something to show: nothing raises a count yet, and pressed empty it only opened SYSTEM
+                    if root.notifications > 0 : VerticalLayout { alignment: center;
                         Rectangle { width: 30px; height: 30px;
                             Key { icon: @image-url("icons/bell.svg"); icon-only: true; ghost: true; accessible-label: root.notifications-tooltip; tooltip: root.notifications-tooltip; clicked => { root.bank-selected(4); } }
-                            if root.notifications > 0 : Rectangle { x: 18px; y: 4px; width: 8px; height: 8px; border-radius: 4px; background: Theme.accent; }
+                            Rectangle { x: 18px; y: 4px; width: 8px; height: 8px; border-radius: 4px; background: Theme.accent; }
                         }
                     }
                     VerticalLayout { alignment: center; Key { icon: @image-url("icons/minimise.svg"); icon-only: true; ghost: true; accessible-label: @tr("Minimise"); tooltip: @tr("Minimise"); clicked => { root.minimise-clicked(); } } }
