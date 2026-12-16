@@ -374,6 +374,7 @@ FitResult computeFit(const SetupData& data, const RadioProfile& radio, const Ant
                 break;
             case BandKind::ChooseOnly:
                 r.group = Group::Choose;
+                r.ownSoftware = true;
                 r.reason = trWhy(row.why);
                 break;
             case BandKind::Bands: {

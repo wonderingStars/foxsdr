@@ -131,6 +131,7 @@ struct FitRow {
     std::string legalNotice;
     bool needsLocation = false;        // part of it needs the receiver position (A4): installed all the same, flagged
     bool ticked = false;               // the default tick: Works and not experimental
+    bool ownSoftware = false;   // needs another program or a recording, whatever the radio (BandKind::ChooseOnly)
 };
 
 struct FitResult {

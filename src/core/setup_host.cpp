@@ -548,7 +548,7 @@ Screen SetupHost::screen() const {
     case Step::Antennas: return Screen::Antennas;
     case Step::Location: return Screen::Location;
     case Step::Plugins:
-        if (installStarted_ || flow_.pluginsInstalledDone()) { return Screen::PluginsInstall; }
+        if (installStarted_ || (flow_.pluginsInstalledDone() && flow_.pluginChoice() != PluginChoice::None)) { return Screen::PluginsInstall; }
         return flow_.pluginChoice() == PluginChoice::Choose ? Screen::PluginsChoose : Screen::PluginsAsk;
     case Step::Look: return Screen::Look;
     case Step::Privacy: return Screen::Privacy;
@@ -765,6 +765,7 @@ void SetupHost::buildPlugins(SetupView& v) {
         }
         for (const FitRow& r : fit.rows) {
             if (flow_.isInstalled(r.id) || (r.group != Group::Works && r.group != Group::Weak)) { continue; }
+            if (r.group == Group::Works && !r.ticked) { continue; }   // "Install all" leaves an experimental one out, so it is not listed with a tick
             ViewItem it;
             it.id = r.id;
             it.title = r.name;
@@ -781,47 +782,74 @@ void SetupHost::buildPlugins(SetupView& v) {
         int n = 0;   // what "Install all" would download: what they have is never downloaded again
         for (const std::string& id : fit.installAllIds()) { n += flow_.isInstalled(id) ? 0 : 1; }
         const std::string all = n == 1 ? std::string(tr("Install all 1")) : fmt1(tr("Install all %d"), n);
+        // "0 plugins work with your setup" reads as a fault: a radio and antennas that suit none, or no radio, are not one (0.99.122).
+        if (!existing && v.pluginCount == 0) {
+            v.title = tr("Choose your plugins");
+            v.subtitle = tr("You can add plugins now, or later from the plugin store.");
+        }
         if (existing) {
             v.buttons.push_back(button("plug.choose", tr("Let me choose"), 1));
             if (n > 0) { v.buttons.push_back(button("plug.all", all, 1)); }
             v.buttons.push_back(button("next", tr("Next"), 0));
             return;
         }
+        if (n == 0) {   // never an "Install all" of nothing: "No plugins" is the main key
+            v.buttons.push_back(button("plug.choose", tr("Let me choose"), 1));
+            v.buttons.push_back(button("plug.none", tr("No plugins"), 0));
+            return;
+        }
         v.buttons.push_back(button("plug.none", tr("No plugins"), 2));
         v.buttons.push_back(button("plug.choose", tr("Let me choose"), 1));
-        v.buttons.push_back(button("plug.all", all, 0, n > 0));
+        v.buttons.push_back(button("plug.all", all, 0));
         return;
     }
     if (scr == Screen::PluginsChoose) {
         v.title = tr("Choose your plugins");
         v.subtitle = tr("Tick what you want. You can add more later from the plugin store.");
-        const Group order[] = {Group::Works, Group::Weak, Group::Needs, Group::Choose};
-        for (const Group g : order) {
-            std::string head;
-            switch (g) {
-            case Group::Works: head = tr("Works with your antennas"); break;
-            case Group::Weak: head = tr("May work weakly"); break;
-            case Group::Needs: head = tr("Needs something you don't have yet"); break;
-            case Group::Choose: head = tr("Needs your own software or a recording"); break;
+        const auto addRow = [&](const FitRow& r, const std::string& head, bool withReason) {
+            ViewItem it;
+            it.id = r.id;
+            it.title = r.name;
+            it.sub = r.summary;
+            it.group = head;
+            it.ticked = std::find(flow_.tickedPlugins().begin(), flow_.tickedPlugins().end(), r.id) != flow_.tickedPlugins().end();
+            if (flow_.isInstalled(r.id)) {
+                it.ticked = true;
+                it.enabled = false;
+                it.state = tr("Installed");
             }
-            for (const FitRow& r : fit.rows) {
-                if (r.group != g) { continue; }
-                ViewItem it;
-                it.id = r.id;
-                it.title = r.name;
-                it.sub = r.summary;
-                it.group = head;
-                it.ticked = std::find(flow_.tickedPlugins().begin(), flow_.tickedPlugins().end(), r.id) != flow_.tickedPlugins().end();
-                if (flow_.isInstalled(r.id)) {
-                    it.ticked = true;
-                    it.enabled = false;
-                    it.state = tr("Installed");
+            if (r.hasLegalNotice) { it.tag = tr("Notice"); }
+            else if (r.experimental) { it.tag = tr("Experimental"); }
+            else if (withReason) { it.tag = r.reason; }
+            if (r.needsLocation && it.tag.empty()) { it.tag = tr("Needs your location"); }
+            v.items.push_back(std::move(it));
+        };
+        // THE DATA FILE COULD NOT BE READ: nothing is known about any plugin, so one neutral heading and no reasons (0.99.122).
+        const bool judged = p_.data != nullptr && !p_.data->bandIds().empty() && p_.data->reachLoaded();
+        if (!judged) {
+            std::vector<std::pair<std::string, const FitRow*>> all;
+            for (const FitRow& r : fit.rows) { all.emplace_back(lowerOf(r.name), &r); }
+            std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            for (const auto& p : all) { addRow(*p.second, tr("Plugins"), false); }
+        } else {
+            const Group order[] = {Group::Works, Group::Weak, Group::Needs, Group::Choose};
+            for (const Group g : order) {
+                std::string head;
+                switch (g) {
+                case Group::Works: head = tr("Works with your antennas"); break;
+                case Group::Weak: head = tr("May work weakly"); break;
+                case Group::Needs: head = tr("Needs something you don't have yet"); break;
+                case Group::Choose: head = tr("Needs your own software or a recording"); break;
                 }
-                if (r.hasLegalNotice) { it.tag = tr("Notice"); }
-                else if (r.experimental) { it.tag = tr("Experimental"); }
-                else if (g != Group::Works) { it.tag = r.reason; }
-                if (r.needsLocation && it.tag.empty()) { it.tag = tr("Needs your location"); }
-                v.items.push_back(std::move(it));
+                // a plugin whose frequencies are not known needs no software of the person's own: it has a heading of its own, before that one
+                if (g == Group::Choose) {
+                    for (const FitRow& r : fit.rows) {
+                        if (r.group == g && !r.ownSoftware) { addRow(r, tr("Other plugins"), true); }
+                    }
+                }
+                for (const FitRow& r : fit.rows) {
+                    if (r.group == g && (g != Group::Choose || r.ownSoftware)) { addRow(r, head, g != Group::Works); }
+                }
             }
         }
         const int total = static_cast<int>(fit.rows.size());
@@ -832,7 +860,11 @@ void SetupHost::buildPlugins(SetupView& v) {
             v.buttons.push_back(button("next", tr("Next"), 0));
             return;
         }
-        v.buttons.push_back(button("plug.install", sel == 1 ? std::string(tr("Install 1 selected")) : fmt1(tr("Install %d selected"), sel), 0, sel > 0));
+        if (sel == 0) {
+            v.buttons.push_back(button("plug.none", tr("No plugins"), 0));
+            return;
+        }
+        v.buttons.push_back(button("plug.install", sel == 1 ? std::string(tr("Install 1 selected")) : fmt1(tr("Install %d selected"), sel), 0));
         return;
     }
     // installing / installed
@@ -865,6 +897,7 @@ void SetupHost::buildPlugins(SetupView& v) {
     } else {
         v.title = tr("Your plugins are in place");
         v.subtitle = flow_.installReport().line;
+        v.canBack = true;
         v.buttons.push_back(button("next", tr("Next"), 0, flow_.canNext()));
     }
 }
