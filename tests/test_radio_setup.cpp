@@ -1211,6 +1211,7 @@ void testTheReportSaysWhatItAlwaysSaid() {
     CHECK(contains(always, "radio_found"));
     CHECK(named == always);
     CHECK(!contains(named, "Blog"));
+    CHECK(!contains(named, "SECRET"));   // nor the instance id, which can hold a serial number
 }
 
 // THE NOTICE IS NOT A FINDING: the findings are counted anonymously and filed as radio_found events (noteFindings reads f.items), so the placeholder must change none of them.

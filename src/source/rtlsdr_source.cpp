@@ -1510,9 +1510,10 @@ std::function<int()> makeRadioListedFn(RadioIdentity id, RadioListFn list) {
     };
 }
 
-std::vector<NativeDeviceInfo> enumerateRtlSdr() {
+std::vector<NativeDeviceInfo> enumerateRtlSdr() { return rtlSdrDevicesFrom(usb::enumerateWinUsb(rtlSdrUsbIds())); }
+
+std::vector<NativeDeviceInfo> rtlSdrDevicesFrom(const std::vector<usb::UsbDeviceInfo>& found) {
     std::vector<NativeDeviceInfo> out;
-    const std::vector<usb::UsbDeviceInfo> found = usb::enumerateWinUsb(rtlSdrUsbIds());
     int index = 0;
     for (const usb::UsbDeviceInfo& d : found) {
         NativeDeviceInfo info;

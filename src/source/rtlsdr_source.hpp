@@ -87,6 +87,8 @@ const std::vector<usb::UsbId>& rtlSdrUsbIds();
 // knows - the bus-reported description and the serial - so a dongle that is
 // already streaming in this process appears in the list unharmed.
 std::vector<NativeDeviceInfo> enumerateRtlSdr();
+// The same rows from a walk already made, one row for each device and in its order (so a row can be matched back to its device).
+std::vector<NativeDeviceInfo> rtlSdrDevicesFrom(const std::vector<usb::UsbDeviceInfo>& found);
 
 // THE BUS AS THE OPEN SEES IT, three questions a test answers with fakes (the shipped ones are the SetupAPI walks; nothing is opened by any of them): the RTL-SDRs bound
 // to WinUSB, the RTL-SDRs present on the bus with no WinUSB interface, and every USB id present (false when the listing could not be taken).

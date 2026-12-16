@@ -27,6 +27,10 @@
 #include "core/config.hpp"
 #include "core/setup_host.hpp"
 #include "core/setup_radio_check.hpp"
+#include <optional>
+#include <string>
+#include <vector>
+
 #include "core/winusb_install.hpp"
 #include "foxsdr_api.h"
 
@@ -42,6 +46,14 @@ struct EngineIo {
     std::function<std::int64_t()> nowMs;
 };
 
+// One stick as the bus lists it beside the program's row for it: the device node's instance id and the row's SELECT_SOURCE text. Both in memory only.
+struct StickRow {
+    std::string unit;
+    std::string rowId;
+};
+// The sticks of a family, from the same walk the program's list is built from. nullopt: this family or system cannot say which device a row is.
+std::optional<std::vector<StickRow>> stickRowsFromBus(const std::string& family);
+
 struct EngineHookOptions {
     bool packaged = false;                        // a Microsoft Store copy: the driver install is a page and steps, never a button
     std::function<std::int64_t()> nowMs;          // the check's clock
@@ -49,6 +61,8 @@ struct EngineHookOptions {
     int openWaitMs = 9000;                        // how long an open may take before it is called failed
     // the install: winusb::installWithPrompt in the product; a test's stand-in
     std::function<cascade::core::winusb::Result(const std::string& instanceId)> installDriver;
+    // the sticks: stickRowsFromBus in the product; a test's stand-in
+    std::function<std::optional<std::vector<StickRow>>(const std::string& family)> stickRows;
 };
 
 // The listen, joined to lane NS1's judge. `look` is 0 for the first look and 1 for the second (the second starts half a step along so a signal between two centres of the first is seen).
@@ -56,6 +70,10 @@ cascade::core::setupcheck::ListenResult listenWith(EngineIo& io, int look);
 
 // The row of the n-th radio of `family` in the DEVICES list ("" when none): its SELECT_SOURCE text (the row's fact fact.source.id.<id>).
 std::string rowFor(EngineIo& io, const std::string& family, int nth);
+
+// The row of the radio this run's setup calls `radioId` ("rtlsdr:0bda:2838:1"), in the program's list now ("" = none): the stick that was tested, never another. An id
+// nothing was opened for goes by its place in its family.
+std::string rowForRadioId(EngineIo& io, const std::string& radioId);
 
 // THE CHOSEN SOUND OUTPUT, applied through the engine's own AUDIO_DEVICE command (0.99.121 join, from lane SW1's gap): the engine's list of sound outputs (FOXAPI_LIST_AUDIO_DEVICES) is read, the
 // device with exactly this name is found, and the number the engine gave it (value[0], what AUDIO_DEVICE takes) is sent. False, and nothing sent, for an empty name (the Windows default stands),

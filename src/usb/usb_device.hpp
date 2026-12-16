@@ -108,6 +108,9 @@ struct UsbDeviceInfo {
     // when none could be read. Together with the interface path and the serial it is what lets a driver know it found the SAME radio again after it dropped off the
     // bus (two dongles can share a serial; they cannot share a port). Never printed, never reported.
     std::string location;
+    // The instance id of that same USB device node (Windows; "" elsewhere): how a row of a driver's list is matched to the device another walk saw. It can hold the
+    // serial number: in memory only, never printed, never reported.
+    std::string deviceId;
 };
 
 // THE COMPOSITION OF A LOCATION from what SetupAPI can say about a device node, in order of preference (one place, so a test can feed it fake property values):

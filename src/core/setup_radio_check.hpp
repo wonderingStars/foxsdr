@@ -106,6 +106,9 @@ struct Candidate {
     std::uint16_t pid = 0;
     std::string installTarget;     // the instance id the one-click driver install is aimed at ("" = none); never shown, never logged
     bool onUsb = true;             // false: only the program's own lists hold it (a network radio; an RX888, whose id is Cypress FX3's own)
+    std::string unit;              // WHICH device this is: its instance id ("" = not known). It can hold a serial number: in memory only, never shown, logged or sent
+    int place = 0;                 // how many radios of this family that can be opened come before it: used only where `unit` cannot name a row
+    int twin = 0;                  // how many of this family and ids come before it: the last number of its radio id ("rtlsdr:0bda:2838:1")
 };
 
 enum class EntryStatus { Ready, NoSignal, NeedsFoxSdrDriver, NeedsMakerSoftware, NeedsStep, Busy, OpenFailed, NotListed };
