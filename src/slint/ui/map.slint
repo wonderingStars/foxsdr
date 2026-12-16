@@ -80,13 +80,16 @@ component HaloText inherits Rectangle {
     in property <int> text-weight: Theme.weight-medium;
     in property <length> text-spacing: 0px;
     in property <length> max-w: 100000px;
-    width: min(ink-text.preferred-width, root.max-w);
+    in property <bool> wrap;                          // the line may go onto more lines, max-w wide, instead of being elided
+    width: root.wrap ? root.max-w : min(ink-text.preferred-width, root.max-w);
     height: ink-text.preferred-height;
     for d in [{ dx: -1px, dy: 0px }, { dx: 1px, dy: 0px }, { dx: 0px, dy: -1px }, { dx: 0px, dy: 1px }] : Text {
         x: d.dx;
         y: d.dy;
         width: root.width;       // lane J: a caption longer than max-w is elided in every copy (the shadow copies ran past the pane's edge)
         text: root.text;
+        wrap: root.wrap ? word-wrap : no-wrap;
+        horizontal-alignment: root.wrap ? center : left;
         color: Theme.bg;
         font-family: Theme.font-ui;
         font-size: root.text-size;
@@ -100,6 +103,8 @@ component HaloText inherits Rectangle {
         y: 0px;
         width: root.width;
         text: root.text;
+        wrap: root.wrap ? word-wrap : no-wrap;
+        horizontal-alignment: root.wrap ? center : left;
         color: root.ink;
         font-family: Theme.font-ui;
         font-size: root.text-size;
@@ -567,21 +572,34 @@ export component MapPane inherits Rectangle {
     }
 
     // ================= the attribution, bottom centre =================
-    if root.attribution != "" : HaloText {
+    // THE CREDIT IS THE LINE THE MAP'S LICENCE ASKS FOR: NEVER CUT (0.99.122, UT1: "OpenStreetM..."). On the bottom edge where it fits on one line between the scale and the zoom keys
+    // (centred if it can be, as it always was on a wide map); otherwise on a line of its own above the scale, wrapping onto more. The tiles note gives way to it.
+    credit-words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: root.attribution; font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-medium; accessible-role: none; }
+    scale-words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: root.scale-text; font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-medium; accessible-role: none; }
+    private property <bool> has-scale: root.scale-frac > 0 || root.scale-text != "";
+    private property <length> scale-end: root.has-scale ? 12px + max(min(root.width - 24px, root.scale-frac * root.width), scale-words.preferred-width) : 0px;
+    private property <length> credit-left: max(6px, root.scale-end + 8px);
+    private property <length> credit-right: root.width - 41px;          // the zoom keys begin 35 px from the edge
+    private property <bool> credit-beside: credit-words.preferred-width <= root.credit-right - root.credit-left;
+    credit := HaloText {
+        visible: root.attribution != "";
         text: root.attribution;
         ink: Theme.dim;
-        max-w: max(40px, root.width - 260px);
-        x: (root.width - self.width) / 2;
-        y: root.height - self.height - 6px;
+        accessible-role: text;
+        accessible-label: root.attribution;
+        wrap: !root.credit-beside && credit-words.preferred-width > root.credit-right - 6px;
+        max-w: max(40px, root.credit-right - 6px);
+        x: max(root.credit-beside ? root.credit-left : 6px, min((root.width - self.width) / 2, root.credit-right - self.width));
+        y: max(0px, root.credit-beside || !root.has-scale ? root.height - self.height - 6px : root.height - 46px - self.height);
     }
 
     // ================= the tiles note: one quiet line, bottom centre above the attribution (user bug B) =================
-    if root.tiles-note != "" : HaloText {
+    if root.tiles-note != "" && (root.credit-beside || credit.y >= 18px) : HaloText {
         text: root.tiles-note;
         ink: Theme.fg-soft;
         max-w: max(40px, root.width - 260px);
         x: (root.width - self.width) / 2;
-        y: root.height - self.height - 26px;
+        y: root.credit-beside ? root.height - self.height - 26px : credit.y - self.height - 2px;
     }
 
     // ================= the zoom keys, bottom right =================
