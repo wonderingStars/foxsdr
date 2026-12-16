@@ -22,6 +22,11 @@
 
 #include "plugin_abi.h"
 
+// The name it gives itself; built again with a long one for the Patch page's parts bin and the rail (test_patch_info_pane).
+#ifndef FIXTURE_NAME
+#define FIXTURE_NAME "Image Probe"
+#endif
+
 namespace {
 
 // OPTIONAL EVENT LOG (0.99.73), the same convention as tests/fixtures/rescan_probe_plugin.cpp:
@@ -101,7 +106,7 @@ const CascadeCapabilityEntry kCapabilities[] = {
 const CascadePluginDesc kDesc = {
     static_cast<uint32_t>(sizeof(CascadePluginDesc)),
     CASCADE_PLUGIN_ABI_VERSION,
-    "Image Probe",
+    FIXTURE_NAME,
     "1.0.0",
     "FoxSDR tests",
     "PolyForm-Noncommercial-1.0.0",
