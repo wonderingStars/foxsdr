@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "Rádio je číslo od 1 do 8.",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "Rádio je pripojené, ale jeho ovládač alebo oprávnenie nie sú nastavené pre FoxSDR. Otvorte stránku Nastavenie rádia, kde to opravíte, a potom vyberte rádio znova.",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "Rádio posiela len asi %d%% vzoriek, ktoré by malo, takže sa zvuk trhá. Väčšia vyrovnávacia pamäť zvuku to nespraví: zvoľte pre toto rádio nižšiu vzorkovaciu frekvenciu.",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "Rádio posiela len asi %d%% vzoriek, ktoré by malo. Zvoľte pre toto rádio nižšiu vzorkovaciu frekvenciu.",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "Rádio sa ešte otvára. Tento plugin nedostáva nič, kým sa rádio neotvorí.",
   "The radio is tuned away from this channel.": "Rádio je naladené mimo tohto kanála.",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "Rádio sa stále odpája od USB. Skúste iný port USB, kratší kábel alebo napájaný rozbočovač a potom rádio znova vyberte.",

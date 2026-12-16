@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "Радіо - число від 1 до 8.",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "Радіо підключено, але його драйвер або дозвіл не налаштовано для FoxSDR. Відкрийте сторінку «Налаштування радіо», щоб це виправити, потім знову виберіть радіо.",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "Радіо надсилає лише близько %d%% потрібних відліків, тому звук уривається. Більший буфер звуку цього не виправить: виберіть для цього радіо нижчу частоту дискретизації.",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "Радіо надсилає лише близько %d%% потрібних відліків. Виберіть для цього радіо нижчу частоту дискретизації.",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "Радіо ще відкривається. Цей плагін нічого не отримує, доки воно не відкриється.",
   "The radio is tuned away from this channel.": "Приймач налаштовано осторонь цього каналу.",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "Радіо постійно відключається від USB. Спробуйте інший порт USB, коротший кабель або концентратор із власним живленням, а потім виберіть радіо знову.",

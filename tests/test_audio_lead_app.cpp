@@ -191,7 +191,7 @@ public:
     std::string error() const override { return std::string(); }
 };
 
-// A radio that is nothing but its kind (RateSupply): section 14d reads which line the engine holds its share against.
+// A radio that is nothing but its kind (RateSupply): sections 14c and 14d read which line the engine holds its share against.
 class KindSource final : public cascade::source::IqSource {
 public:
     explicit KindSource(cascade::source::RateSupply k) : kind_(k) {}
@@ -220,6 +220,7 @@ struct AppWindowTestAccess {
     static void useSource(AppWindow& a, cascade::source::RateSupply k) {
         passseam::on(th::engine(a), [&] { th::engine(a).pipeline_.setSource(std::make_unique<KindSource>(k)); });
     }
+    static void pollDsp(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).pollDspMinute(); }); }
     // EVERY READ AND WRITE OF THE ENGINE GOES THROUGH THE SEAM (tests/pass_seam.hpp), as tests/test_converter_app_paths.cpp does.
     static cascade::sink::AudioOut& audio(AppWindow& a) { return th::engine(a).pipeline_.audio(); }
     static void closeMinute(AppWindow& a, double sourceShare = -1.0) {
@@ -1124,6 +1125,37 @@ int main() {
         CHECK(Access::leadNow(app) == 120);
         CHECK(logLinesAfter(kMark, "audio: buffer kept at 120 ms - 3 of the 3 starved callbacks came with receiver stops") == 1);
         CHECK(logLinesAfter(kMark, "came with receiver stops") == 1);
+    }
+
+    // --- 14c. THE PERSON IS TOLD EVEN WHEN THE SOUND DID NOT RUN DRY (0.99.122, lane SF2) -------------------------------------------------
+    // A USB 2 B200 at 61.44 MS/s delivered 4.5% of its samples and no sentence appeared: the DSP chain still got more than it wanted, so no
+    // callback starved, and the sentence was written only beside a starved one. It says the sound breaks up only when it did.
+    {
+        th::TestWindow app;
+        cascade::sink::AudioOut& out = Access::audio(app);
+        out.close();
+        cascade::core::diagLogf("test marker: quiet shortfall");
+        const char* kMark = "test marker: quiet shortfall";
+        Access::closeMinute(app, 0.045);
+        CHECK(Access::healthNote(app).find("5%") != std::string::npos);
+        CHECK(Access::healthNote(app).find("sample rate") != std::string::npos);
+        CHECK(Access::healthNote(app).find("breaks up") == std::string::npos);
+        CHECK(logLinesAfter(kMark, "the radio delivered only 5% of its samples") == 1);
+        CHECK(Access::leadNow(app) == 120);
+        // A minute that did break up says so, in the same place.
+        starve(out, 5);
+        Access::closeMinute(app, 0.045);
+        CHECK(Access::healthNote(app).find("breaks up") != std::string::npos);
+        // ...and a whole minute takes it down.
+        Access::closeMinute(app, 0.97);
+        CHECK(Access::healthNote(app).empty());
+        // Another source: the sentence was about the radio that has gone.
+        Access::closeMinute(app, 0.045);
+        Access::pollDsp(app);
+        CHECK(!Access::healthNote(app).empty());
+        Access::useSource(app, cascade::source::RateSupply::NotARadio);
+        Access::pollDsp(app);
+        CHECK(Access::healthNote(app).empty());
     }
 
     // --- 14d. THE LINE DEPENDS ON WHAT THE SOURCE IS (0.99.122, lane SF2) -----------------------------------------------------------------

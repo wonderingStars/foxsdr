@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "라디오는 1에서 8 사이의 숫자입니다.",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "라디오는 연결되어 있지만 드라이버나 권한이 FoxSDR용으로 설정되어 있지 않습니다. '라디오 설정' 페이지를 열어 해결한 다음 라디오를 다시 선택하세요.",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "라디오가 보내는 샘플이 있어야 할 양의 약 %d%%뿐이어서 소리가 끊깁니다. 오디오 버퍼를 늘려도 해결되지 않습니다. 이 라디오의 샘플 레이트를 낮추세요.",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "라디오가 보내는 샘플이 있어야 할 양의 약 %d%%뿐입니다. 이 라디오의 샘플 레이트를 낮추세요.",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "라디오가 아직 열리는 중입니다. 열릴 때까지 이 플러그인에는 아무것도 공급되지 않습니다.",
   "The radio is tuned away from this channel.": "라디오가 이 채널에서 벗어난 주파수에 맞춰져 있습니다.",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "라디오가 USB에서 계속 끊어집니다. 다른 USB 포트, 더 짧은 케이블 또는 전원이 있는 허브를 사용해 본 뒤 라디오를 다시 선택하세요.",

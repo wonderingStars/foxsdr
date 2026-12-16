@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "Radijas yra skaičius nuo 1 iki 8.",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "Radijas prijungtas, bet jo tvarkyklė arba leidimas FoxSDR nenustatyti. Atverkite puslapį \"Radijo nustatymas\", kad tai sutvarkytumėte, tada dar kartą pasirinkite radiją.",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "Radijas siunčia tik apie %d%% reikiamų imčių, todėl garsas trūkinėja. Didesnis garso buferis to nepataisys: šiam radijui pasirinkite mažesnį imčių dažnį.",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "Radijas siunčia tik apie %d%% reikiamų imčių. Šiam radijui pasirinkite mažesnį imčių dažnį.",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "SDR dar atidaromas. Šiam papildiniui nieko netiekiama, kol jis neatsidarys.",
   "The radio is tuned away from this channel.": "Radijas suderintas į šalį nuo šio kanalo.",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "Radijas nuolat atsijungia nuo USB. Pabandykite kitą USB prievadą, trumpesnį kabelį arba atskirai maitinamą šakotuvą, tada vėl pasirinkite radiją.",

@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "Radioen er et tal fra 1 til 8.",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "Radioen er tilsluttet, men dens driver eller tilladelse er ikke sat op til FoxSDR. Åbn siden Radioopsætning for at rette det, og vælg derefter radioen igen.",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "Radioen sender kun omkring %d%% af de samples, den burde, så lyden hakker. En større lydbuffer kan ikke løse det: vælg en lavere samplingsrate til denne radio.",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "Radioen sender kun omkring %d%% af de samples, den burde. Vælg en lavere samplingsrate til denne radio.",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "Radioen er stadig ved at åbne. Intet forsynes til dette plugin, før den er åben.",
   "The radio is tuned away from this channel.": "Radioen er stillet væk fra denne kanal.",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "Radioen bliver ved med at falde af USB. Prøv en anden USB-port, et kortere kabel eller en hub med strømforsyning, og vælg derefter radioen igen.",

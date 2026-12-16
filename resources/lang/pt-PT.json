@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "O rádio é um número de 1 a 8.",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "O rádio está ligado ao computador, mas o respetivo controlador ou permissão não está configurado para o FoxSDR. Abra a página Configuração do rádio para o corrigir e depois escolha o rádio de novo.",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "O rádio está a enviar só cerca de %d%% das amostras que devia, por isso o som falha. Um buffer de som maior não resolve isto: escolha uma taxa de amostragem mais baixa para este rádio.",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "O rádio está a enviar só cerca de %d%% das amostras que devia. Escolha uma taxa de amostragem mais baixa para este rádio.",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "O rádio ainda está a abrir. Nada é enviado a este plugin até terminar de abrir.",
   "The radio is tuned away from this channel.": "O rádio está sintonizado fora deste canal.",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "O rádio continua a desligar-se da USB. Experimente outra porta USB, um cabo mais curto ou um hub com alimentação própria e depois escolha novamente o rádio.",

@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "Raadio on arv vahemikus 1 kuni 8.",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "Raadio on ühendatud, kuid selle draiver või luba pole FoxSDR-i jaoks seadistatud. Ava selle parandamiseks leht \"Raadio seadistus\" ja vali siis raadio uuesti.",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "Raadio saadab vaid umbes %d%% näidistest, mida peaks, nii et heli katkeb. Suurem helipuhver seda ei paranda: vali sellele raadiole madalam diskreetimissagedus.",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "Raadio saadab vaid umbes %d%% näidistest, mida peaks. Vali sellele raadiole madalam diskreetimissagedus.",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "Raadio avaneb alles. Sellele lisandmoodulile ei anta midagi enne, kui see on avanenud.",
   "The radio is tuned away from this channel.": "Raadio on häälestatud sellest kanalist kõrvale.",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "Raadio ühendus USB-ga katkeb korduvalt. Proovige teist USB-porti, lühemat kaablit või oma toitega jaoturit ning valige seejärel raadio uuesti.",

@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "Radio adalah angka dari 1 sampai 8.",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "Radio sudah dicolokkan, tetapi driver atau izinnya belum diatur untuk FoxSDR. Buka halaman Pengaturan radio untuk memperbaikinya, lalu pilih radio itu lagi.",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "Radio hanya mengirim sekitar %d%% dari sampel yang seharusnya, jadi suaranya terputus-putus. Buffer suara yang lebih besar tidak dapat memperbaikinya: pilih laju sampel yang lebih rendah untuk radio ini.",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "Radio hanya mengirim sekitar %d%% dari sampel yang seharusnya. Pilih laju sampel yang lebih rendah untuk radio ini.",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "Radio masih dibuka. Tidak ada yang diumpan ke plugin ini sampai radio terbuka.",
   "The radio is tuned away from this channel.": "Radio ditala di luar kanal ini.",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "Radio terus terlepas dari USB. Coba port USB lain, kabel yang lebih pendek, atau hub berdaya sendiri, lalu pilih radio itu lagi.",

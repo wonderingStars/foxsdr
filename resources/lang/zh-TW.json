@@ -4979,6 +4979,7 @@
   "The radio is a number from 1 to 8.": "電台編號是 1 到 8 之間的數字。",
   "The radio is plugged in, but its driver or permission is not set up for FoxSDR. Open the Radio setup page to fix it, then pick the radio again.": "無線電已插上，但它的驅動程式或權限尚未為 FoxSDR 設定好。請開啟「無線電設定」頁面加以修正，然後重新選擇這台無線電。",
   "The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.": "無線電只傳送了應有取樣的約 %d%%，因此聲音斷斷續續。更大的音訊緩衝區無法解決此問題：請為這台無線電選擇較低的取樣率。",
+  "The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio.": "無線電只傳送了應有取樣的約 %d%%。請為這台無線電選擇較低的取樣率。",
   "The radio is still opening. Nothing is fed to this plugin until it has opened.": "無線電仍在開啟中。在其開啟之前，不會向此外掛程式饋入任何訊號。",
   "The radio is tuned away from this channel.": "電台已偏離此頻道。",
   "The radio keeps dropping off USB. Try another USB port, a shorter cable or a powered hub, then choose the radio again.": "無線電不斷從 USB 中斷連線。請改用其他 USB 連接埠、較短的纜線或有獨立供電的集線器，然後重新選擇該無線電。",

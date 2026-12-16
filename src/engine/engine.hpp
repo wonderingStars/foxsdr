@@ -1546,7 +1546,8 @@ private:
     std::map<cascade::core::patch::NodeId, int> patchQuietMinutes_;
     // Closes the minute (starved callbacks, the log line, the step up or down), for the receiver's sink and each patch speaker.
     // `sourceShare`: the radio's delivered samples over the samples its rate promised, for the minute (audioMinuteSourceShare), or a negative
-    // number when the minute cannot be judged. Below sink::kSourceShareShortBelow the starved callbacks are the radio's, and the buffer is not raised.
+    // number when the minute cannot be judged. Below sink::kSourceShareShortBelow (…Usb for a USB radio whose unit is shown) the starved
+    // callbacks are the radio's, the buffer is not raised, and the Sinks panel says what arrived.
     void closeAudioMinute(std::size_t ringFramesNow, double sourceShare = -1.0);
     double audioMinuteSourceShare(double elapsedS);
     // THE PIPELINE'S RING, ONCE A MINUTE (0.99.86, GitHub issue 6; master's AppWindow::pollDspMinute / closeDspMinute, re-expressed
@@ -1568,6 +1569,7 @@ private:
     void pollDropWarnChange();
     void armDropWarn();   // the minute clock armed: the changes that built the stream are not the person's (pollDspMinute)
     void judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs);
+    void dropShortfallNote();
     // The audio buffer setting (FOXAPP_OP_SET_AUDIO_BUFFER and the restore): an invalid value is AUTOMATIC.
     void setAudioBufferMs(int ms);
     // The lead the sink demands now, in milliseconds (what a patch speaker made afterwards is seeded with).

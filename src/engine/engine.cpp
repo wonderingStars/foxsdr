@@ -890,6 +890,10 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
             static_cast<unsigned long long>(primingNow - rx().audioPrimingAtLogStart_), lowWaterMs,
             capacityMs);
     }
+    // A RADIO THAT SENT TOO LITTLE: under 0.6 of its rate, or under 0.85 for a USB radio whose unit is shown (sink::sourceShareShort).
+    const bool radioShort = cascade::sink::sourceShareShort(
+        sourceShare, rx().pipeline_.activeSource().rateSupply() == cascade::source::RateSupply::UsbRadio ? cascade::sink::kSourceShareShortBelowUsb
+                                                                                                         : cascade::sink::kSourceShareShortBelow);
     // THE DEVICE'S OWN CALLBACK for the minute (AudioOut::takeCallbackStats; taken every minute so a bad minute's figures are its own), said
     // beside the digest when something starved: how many callbacks came, the longest wait between two, the largest request and how often
     // PortAudio itself flagged an underflow. In ten of the fourteen 0.99.120 reports of group 25B7DE every thread of ours was healthy and
@@ -897,7 +901,7 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
     // huge requests, or were flagged by the host. Numbers only.
     {
         const cascade::sink::AudioOut::CallbackStats cb = out.takeCallbackStats();
-        if (starved > 0) {
+        if (starved > 0 || radioShort) {
             char share[40];
             if (sourceShare >= 0.0) { std::snprintf(share, sizeof(share), "%ld%%", std::lround(sourceShare * 100.0)); }
             else { std::snprintf(share, sizeof(share), "not judged"); }
@@ -947,12 +951,8 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
         opensNow >= rx().audioOpensAtLogStart_ ? opensNow - rx().audioOpensAtLogStart_ : 0;
     rx().audioOpensAtLogStart_ = opensNow;
     const std::uint64_t discounted = stopsThisMinute + opensThisMinute;
-    // A RADIO THAT SENT UNDER 0.6 OF ITS RATE (0.99.121; sink::sourceShareShort): the starved callbacks are the radio's, so they are no reason to
-    // deepen the buffer - it raises nothing, files nothing, and the Sinks panel says so. The count is still the digest's and still ends a quiet run.
-    // Under 0.6 of its rate, or under 0.85 for a USB radio whose unit is shown (source::RateSupply).
-    const bool radioShort = cascade::sink::sourceShareShort(
-        sourceShare, rx().pipeline_.activeSource().rateSupply() == cascade::source::RateSupply::UsbRadio ? cascade::sink::kSourceShareShortBelowUsb
-                                                                                                         : cascade::sink::kSourceShareShortBelow);
+    // IN A SHORT MINUTE (radioShort, above) the starved callbacks are the radio's, so they are no reason to deepen the buffer - it raises
+    // nothing, files nothing, and the Sinks panel says so. The count is still the digest's and still ends a quiet run.
     const std::uint64_t starvedBeyondStops = radioShort ? 0u : (starved > discounted ? starved - discounted : 0);
 
     // THE BUFFER THAT DEEPENS ITSELF (0.99.73) AND EASES BACK (0.99.83). The
@@ -986,25 +986,28 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
         return shown;
     };
     const int leadMs = cascade::sink::audioLeadMs(out.leadFrames());
-    if (radioShort && starved > 0) {
+    if (radioShort) {
         const long percent = std::lround(sourceShare * 100.0);
         cascade::core::diagLogf(
             "audio: buffer kept at %d ms - the radio delivered only %ld%% of its samples in the minute, so a deeper buffer cannot help "
             "(%llu starved callbacks)",
             leadMs, percent, static_cast<unsigned long long>(starved));
-        // The sentence for the person, in the place the watchdog's notes go; never over one of the watchdog's (a stopped or refused output matters more).
-        if (rx().audioHealthNote_.empty() || rx().audioShortfallNoteLive_) {
+        // The sentence for the person, in the place the watchdog's notes go; never over one of the watchdog's (a stopped or refused output
+        // matters more). It says the sound breaks up only when it did (a starved callback that no stop or re-opened output explains).
+        if (rx().audioHealthNote_.empty() || rx().audioHealthNote_ == rx().audioShortfallNote_) {
             std::string buf;
             cascade::core::formatUtf8(buf,
-                                      tr("The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio."),
+                                      starved > discounted
+                                          ? tr("The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.")
+                                          : tr("The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio."),
                                       static_cast<int>(percent));
             rx().audioHealthNote_ = buf;
-            rx().audioShortfallNoteLive_ = true;
+            rx().audioShortfallNote_ = buf;
+            rx().audioShortfallSwitches_ = rx().pipeline_.sourceSwitches();
         }
-    } else if (sourceShare >= 0.0 && !radioShort && rx().audioShortfallNoteLive_) {
-        // The radio is whole again: take down only our own sentence.
-        rx().audioHealthNote_.clear();
-        rx().audioShortfallNoteLive_ = false;
+    } else if (sourceShare >= 0.0) {
+        // The radio is whole again.
+        dropShortfallNote();
     }
     if (pluginsReloadedThisMinute) {
         // Say why nothing steps, but only when there is something not to step
@@ -1325,7 +1328,16 @@ void Engine::armDropWarn() {
     rx().dropWarnChangesTaken_ = true;
 }
 
+// Takes down the shortfall sentence, and only that: a note the watchdog wrote over it stays.
+void Engine::dropShortfallNote() {
+    if (rx().audioShortfallNote_.empty()) { return; }
+    if (rx().audioHealthNote_ == rx().audioShortfallNote_) { rx().audioHealthNote_.clear(); }
+    rx().audioShortfallNote_.clear();
+}
+
 void Engine::pollDropWarnChange() {
+    // The sound's "sending only N%" sentence is about one radio: another source takes it down at once.
+    if (!rx().audioShortfallNote_.empty() && rx().pipeline_.sourceSwitches() != rx().audioShortfallSwitches_) { dropShortfallNote(); }
     const std::uint64_t changes = rx().pipeline_.rateChanges() + rx().pipeline_.sourceSwitches() + rx().receiverStops_;
     if (!rx().dropWarnChangesTaken_) {   // the first look only takes the mark: the changes that built the stream are not the person's
         rx().dropWarnChangesTaken_ = true;
