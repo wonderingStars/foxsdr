@@ -908,7 +908,7 @@ export component ModulePage inherits Rectangle {
                     clicked => { root.reenable-clicked(); }
                 }
             }
-            if root.keep-shown : Checkbox {
+            if root.keep-shown : Checkbox { follows: true;
                 label: root.keep-text;
                 checked: root.keep-running;
                 enabled: root.enabled;

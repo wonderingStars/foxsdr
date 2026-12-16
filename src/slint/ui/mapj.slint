@@ -106,7 +106,7 @@ export component MapJBar inherits Rectangle {
     if root.m.layers-open : VerticalLayout { spacing: 2px;
         Rectangle { height: 44px;      // two rows of switches: a grid left to itself takes the whole page
         GridLayout { spacing: 10px;
-            for row[i] in root.m.layers : Checkbox { row: i < 5 ? 0 : 1; col: i < 5 ? i : i - 5; label: row.label; checked: row.on; enabled: row.enabled; tooltip: row.tip;
+            for row[i] in root.m.layers : Checkbox { follows: true; row: i < 5 ? 0 : 1; col: i < 5 ? i : i - 5; label: row.label; checked: row.on; enabled: row.enabled; tooltip: row.tip;
                 toggled(v) => { MapJEvents.act(root.index, "layer", "" + i + ":" + (v ? "1" : "0")); } }   // not-translated: the host's operation name
         }
         }
@@ -136,9 +136,9 @@ export component MapJBar inherits Rectangle {
     }
     if root.m.filter.shown : VerticalLayout { spacing: 2px;
         HorizontalLayout { spacing: 12px; alignment: start;
-            Checkbox { label: @tr("Filter aircraft"); checked: root.m.filter.enabled; tooltip: @tr("Show only the aircraft that pass every condition below"); toggled(v) => { MapJEvents.act(root.index, "filter-on", v ? "1" : "0"); } }   // not-translated: the host's operation name
-            Checkbox { label: @tr("Hide on ground"); checked: root.m.filter.hide-ground; tooltip: @tr("Hides aircraft under 50 ft that are slower than 25 m/s"); toggled(v) => { MapJEvents.act(root.index, "filter-ground", v ? "1" : "0"); } }   // not-translated: the host's operation name
-            Checkbox { label: @tr("Military or interesting"); checked: root.m.filter.military; enabled: root.m.filter.plugin-fields; tooltip: @tr("Needs the ADS-B plugin to say which aircraft these are"); toggled(v) => { MapJEvents.act(root.index, "filter-military", v ? "1" : "0"); } }   // not-translated: the host's operation name
+            Checkbox { follows: true; label: @tr("Filter aircraft"); checked: root.m.filter.enabled; tooltip: @tr("Show only the aircraft that pass every condition below"); toggled(v) => { MapJEvents.act(root.index, "filter-on", v ? "1" : "0"); } }   // not-translated: the host's operation name
+            Checkbox { follows: true; label: @tr("Hide on ground"); checked: root.m.filter.hide-ground; tooltip: @tr("Hides aircraft under 50 ft that are slower than 25 m/s"); toggled(v) => { MapJEvents.act(root.index, "filter-ground", v ? "1" : "0"); } }   // not-translated: the host's operation name
+            Checkbox { follows: true; label: @tr("Military or interesting"); checked: root.m.filter.military; enabled: root.m.filter.plugin-fields; tooltip: @tr("Needs the ADS-B plugin to say which aircraft these are"); toggled(v) => { MapJEvents.act(root.index, "filter-military", v ? "1" : "0"); } }   // not-translated: the host's operation name
             Text { text: root.m.filter.summary; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
         }
         HorizontalLayout { spacing: 8px;

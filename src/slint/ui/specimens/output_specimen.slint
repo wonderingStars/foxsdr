@@ -127,7 +127,7 @@ export component OutputSpecimen inherits Window {
         enabled: root.logs-enabled;
         tooltip: "Decoded text, newest at the bottom";
         clear-clicked => { root.clears-a += 1; }
-        follow-toggled(on) => { root.follow-toggles += 1; root.last-follow = on; }
+        follow-toggled(on) => { root.follow-toggles += 1; root.last-follow = on; root.follow-a = on; }   // the host writes it back
     }
 
     Rectangle { x: 10px; y: 170px; width: 520px; height: 70px; background: Theme.panel; }
@@ -141,7 +141,7 @@ export component OutputSpecimen inherits Window {
         count-text: root.count-b;
         enabled: root.logs-enabled;
         clear-clicked => { root.clears-b += 1; }
-        follow-toggled(on) => { root.follow-toggles += 1; root.last-follow = on; }
+        follow-toggled(on) => { root.follow-toggles += 1; root.last-follow = on; root.follow-b = on; }   // the host writes it back
     }
 
     Rectangle { x: 10px; y: 250px; width: 520px; height: 150px; background: Theme.panel; }
@@ -155,7 +155,7 @@ export component OutputSpecimen inherits Window {
         count-text: root.count-c;
         enabled: root.logs-enabled;
         clear-clicked => { root.clears-c += 1; }
-        follow-toggled(on) => { root.follow-toggles += 1; root.last-follow = on; }
+        follow-toggled(on) => { root.follow-toggles += 1; root.last-follow = on; root.follow-c = on; }   // the host writes it back
     }
 
     Rectangle { x: 550px; y: 10px; width: 360px; height: 230px; background: Theme.panel; }

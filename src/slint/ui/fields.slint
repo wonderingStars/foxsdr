@@ -39,6 +39,11 @@ export component Checkbox inherits Rectangle {
     in-out property <bool> checked;
     in property <bool> enabled: true;
     in property <string> tooltip;
+    // THE TICK FOLLOWS THE PROGRAM (0.99.122). A press that assigns `checked` ends a one-way `checked: model.x` binding for good, so after it the box never moves again when
+    // the program changes the value (a tester's Columns list: ticked, "Reset to default", the column went and the tick stayed). Set `follows` where the host publishes the
+    // value back: a press then only asks (`toggled` with the value wanted) and the host's answer moves the tick; a refused press leaves it truthfully where it was.
+    // Leave it false for a two-way `checked <=>`, and for a host that does not publish the value back (its tick would never move).
+    in property <bool> follows: false;
     callback toggled(bool);
     out property <bool> has-focus: fs.has-focus;
 
@@ -65,8 +70,12 @@ export component Checkbox inherits Rectangle {
 
     function toggle() {
         if (root.enabled) {
-            root.checked = !root.checked;
-            root.toggled(root.checked);
+            if (root.follows) {
+                root.toggled(!root.checked);
+            } else {
+                root.checked = !root.checked;
+                root.toggled(root.checked);
+            }
         }
     }
 

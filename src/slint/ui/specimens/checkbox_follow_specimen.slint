@@ -1,0 +1,41 @@
+// The sheet of tests/test_slint_checkbox_follow.cpp: every page and card that draws a checkbox with `follows`, each the product's own component, fed made-up values the test
+// changes as a host would. Only one of them is on the sheet at a time (`what`), so each checkbox is found by its label alone.
+import { Theme, Skin, Workbench } from "../theme.slint";
+import { PageTab, PageBody, MapModel, MapColumnChoice, KitEvents } from "../pages.slint";
+import { MapJModel, MapJEvents, LayerRow, FilterModel } from "../mapj.slint";
+import { MenuEvents } from "../plugin_menus.slint";
+import { TransmitPageModel, TransmitEvents } from "../transmit_page.slint";
+import { GlobeModel, GlobeControl, GlobeEvents } from "../globe_views.slint";
+import { DemodModel, DemodScopeWindow, ScopeEvents } from "../scope_modes.slint";
+import { ReceiverControlCard, StaleGrant, RunKeys } from "../forms.slint";
+import { Checkbox } from "../fields.slint";
+export { Theme, Skin, Workbench }
+export { KitEvents, MapJEvents, MenuEvents, TransmitEvents, GlobeEvents, ScopeEvents }
+export { PageTab, MapModel, MapColumnChoice, MapJModel, LayerRow, FilterModel, TransmitPageModel, GlobeModel, GlobeControl, DemodModel, StaleGrant }
+
+export component CheckboxFollowSpecimen inherits Window {
+    width: 1600px;
+    height: 1600px;
+    background: Theme.bg;
+    // 0 a plugin page, 1 the demod scope, 2 the Receiver control card, 3 a drawer entry's keys, 4 two bare checkboxes
+    in property <int> what;
+    in property <length> view-w: 1240px;
+    in property <PageTab> page;
+    in property <DemodModel> demod;
+    in property <[StaleGrant]> stale;
+    in property <bool> mutes;
+    in property <bool> value;
+    callback grant-toggled(int, bool);
+    callback mute-toggled(bool);
+    callback plain-toggled(bool);
+    callback follows-toggled(bool);
+    public function focus-follows() { following.focus(); }
+    out property <bool> plain-checked: plain.checked;
+
+    if root.what == 0 : PageBody { x: 0px; y: 0px; width: root.view-w; height: 1560px; page: root.page; index: 0; }
+    if root.what == 1 : DemodScopeWindow { win-x: 0px; win-y: 0px; win-w: 1100px; win-h: 900px; model: root.demod; }
+    if root.what == 2 : ReceiverControlCard { x: 10px; y: 10px; width: 500px; height: self.preferred-height; stale: root.stale; grant-toggled(i, v) => { root.grant-toggled(i, v); } }
+    if root.what == 3 : RunKeys { x: 10px; y: 10px; width: 500px; height: self.preferred-height; mutes: root.mutes; mute-shown: true; mute-toggled(v) => { root.mute-toggled(v); } }
+    plain := Checkbox { x: 1300px; y: 1570px; width: 100px; label: "plain"; checked: root.value; toggled(v) => { root.plain-toggled(v); } }
+    following := Checkbox { x: 1450px; y: 1570px; width: 100px; label: "following"; follows: true; checked: root.value; toggled(v) => { root.follows-toggled(v); } }
+}

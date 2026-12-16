@@ -479,16 +479,16 @@ component MapToolbar inherits Rectangle {
         if root.map.following != "" : Text { text: root.map.following; font-size: Theme.font-small; color: Theme.accent-soft; vertical-alignment: center; }
         if root.map.following != "" : Key { label: @tr("Stop following"); small: true; min-w: 0px; clicked => { root.stop-following(root.index); } }
         count-words := Text { text: root.map.count-text; font-size: Theme.font-small; color: Theme.muted; vertical-alignment: center; }
-        if !root.tight : Checkbox { min-width: self.preferred-width; label: @tr("On screen only"); checked: root.map.on-screen-only; tooltip: @tr("Lists only the targets inside the map you are looking at."); toggled(v) => { root.on-screen(root.index, v); } }
+        if !root.tight : Checkbox { follows: true; min-width: self.preferred-width; label: @tr("On screen only"); checked: root.map.on-screen-only; tooltip: @tr("Lists only the targets inside the map you are looking at."); toggled(v) => { root.on-screen(root.index, v); } }
         opts-key := Key { label: @tr("Map options"); small: true; min-w: 0px; on: root.opts-open; tooltip: @tr("Coverage, trails and the GPS receiver"); clicked => { root.opts-open = !root.opts-open; } }
     }
     if root.opts-open && root.tight : HorizontalLayout { alignment: start;
-        Checkbox { label: @tr("On screen only"); checked: root.map.on-screen-only; tooltip: @tr("Lists only the targets inside the map you are looking at."); toggled(v) => { root.on-screen(root.index, v); } }
+        Checkbox { follows: true; label: @tr("On screen only"); checked: root.map.on-screen-only; tooltip: @tr("Lists only the targets inside the map you are looking at."); toggled(v) => { root.on-screen(root.index, v); } }
     }
     if root.opts-open : HorizontalLayout { spacing: 10px; alignment: start;
-        Checkbox { label: @tr("Coverage"); checked: root.map.coverage-on; tooltip: @tr("Furthest any target has been plotted, per 5 degrees of bearing, from the receiver position, this session only."); toggled(v) => { root.coverage(root.index, v); } }
-        Checkbox { label: @tr("Trails"); checked: root.map.trails-on; tooltip: @tr("Draw the lines plugins publish: flight trails, predicted ground tracks and footprints."); toggled(v) => { root.trails(root.index, v); } }
-        Checkbox { label: @tr("Altitude colours"); checked: root.map.alt-colours; enabled: root.map.trails-on; tooltip: root.map.trails-on ? @tr("Colour each part of a trail by the altitude observed there.") : @tr("Turn Trails on to colour them by altitude."); toggled(v) => { root.alt-colours(root.index, v); } }
+        Checkbox { follows: true; label: @tr("Coverage"); checked: root.map.coverage-on; tooltip: @tr("Furthest any target has been plotted, per 5 degrees of bearing, from the receiver position, this session only."); toggled(v) => { root.coverage(root.index, v); } }
+        Checkbox { follows: true; label: @tr("Trails"); checked: root.map.trails-on; tooltip: @tr("Draw the lines plugins publish: flight trails, predicted ground tracks and footprints."); toggled(v) => { root.trails(root.index, v); } }
+        Checkbox { follows: true; label: @tr("Altitude colours"); checked: root.map.alt-colours; enabled: root.map.trails-on; tooltip: root.map.trails-on ? @tr("Colour each part of a trail by the altitude observed there.") : @tr("Turn Trails on to colour them by altitude."); toggled(v) => { root.alt-colours(root.index, v); } }
         SegGroup { small: true;   // the classic's Line / Ribbon combo, as two keys; greyed with the trails, as there
             HorizontalLayout { spacing: 2px;
                 SegKey { small: true; label: @tr("Line"); on: root.map.trail-style != 1 && root.map.trail-style != 2 && (!root.map.satellite || root.map.trails-on); enabled: root.map.trails-on || root.map.satellite; tooltip: @tr("Line draws a solid trail. Ribbon draws a translucent\nband, easier to follow over a detailed map, at the cost of\ncovering more of what is underneath."); clicked => { if (root.map.satellite && !root.map.trails-on) { root.trails(root.index, true); } root.trail-style(root.index, 0); } }
@@ -696,7 +696,7 @@ export component PageBody inherits Rectangle {
                         for k[ki] in root.page.runs-on : SegKey { small: true; label: k.label; on: k.on; accessible-label: k.accessible; tooltip: root.page.runs-on-tip; clicked => { MenuEvents.runs-on(root.index, ki + 1); } }
                     }
                 }
-                if root.page.mute-shown : Checkbox { label: @tr("Mute audio while running"); checked: root.page.mutes; toggled(v) => { MenuEvents.mute(root.index, v); } }
+                if root.page.mute-shown : Checkbox { follows: true; label: @tr("Mute audio while running"); checked: root.page.mutes; toggled(v) => { MenuEvents.mute(root.index, v); } }
             }
         } }
 
@@ -790,7 +790,7 @@ export component PageBody inherits Rectangle {
                     // Every change is saved at once and applies to every map page and to the classic window.
                     if root.page.map.cols-open && !root.bare : VerticalLayout { spacing: 2px; padding-left: 8px; padding-right: 8px; padding-bottom: 4px;
                         for ch in root.page.map.col-choices : HorizontalLayout { spacing: 4px;
-                            Checkbox { horizontal-stretch: 1; label: ch.label; checked: ch.shown; enabled: !ch.locked;
+                            Checkbox { follows: true; horizontal-stretch: 1; label: ch.label; checked: ch.shown; enabled: !ch.locked;
                                 tooltip: ch.locked ? @tr("Always shown") : @tr("Show this column");
                                 toggled(v) => { MapJEvents.act(root.index, "col-show", ch.key + ":" + (v ? "1" : "0")); } }   // not-translated: the host's operation name
                             Key { label: @tr("Up"); xs: true; min-w: 0px; enabled: ch.can-up; tooltip: @tr("Move {} up", ch.label); accessible-label: @tr("Move {} up", ch.label);
