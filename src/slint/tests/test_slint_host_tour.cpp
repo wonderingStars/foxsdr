@@ -59,10 +59,16 @@ void testState() {
     CHECK(stateForNewProfile(State::Never, true) == State::Never);
     CHECK(stateForNewProfile(State::Never, false) == State::Never);
     CHECK(stateForNewProfile(State::Pending, false) == State::Pending);
-    // WHERE THE FIRST-TIME SETUP WAS OFFERED, THE TOUR'S CARD NEVER PUTS ITSELF OVER THE RUNNING RECEIVER (0.99.122): a new person, and one with a card still owed from before
-    CHECK(stateForNewProfile(State::Absent, true, true) == State::Never);
-    CHECK(stateForNewProfile(State::Pending, false, true) == State::Never);
+    // WHOEVER HAS JUST BEEN THROUGH THE FIRST-TIME SETUP IS NOT OFFERED THE CARD (0.99.122), now or at the next start, and nothing saved says they took or refused the tour
+    CHECK(stateForNewProfile(State::Absent, true, true) == State::Absent);
+    CHECK(stateForNewProfile(State::Pending, false, true) == State::Absent);
     CHECK(stateForNewProfile(State::Absent, false, true) == State::Absent);   // nobody owed a card: no file is written for them ("Skip, keep my settings")
+    CHECK(stateForNewProfile(State::Never, false, true) == State::Never);     // a refusal already given stays theirs
+    {   // the next start: what was written (or not written) does not owe them the card
+        const State written = stateFromText(stateToText(stateForNewProfile(State::Pending, false, true)));
+        CHECK(written == State::Absent);
+        CHECK(stateForNewProfile(written, false) == State::Absent);
+    }
 }
 
 void testOffer() {

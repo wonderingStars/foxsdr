@@ -79,6 +79,8 @@ int main(int argc, char** argv) {
     // a finished setup with a working radio: first sound plays that radio (the setup's last page says so)
     CHECK(has(mainCpp, "setupPlays = r.firstTimeSetup && r.setupFinished && r.finish.playing;"));
     CHECK(has(mainCpp, "start.setupPlays = setupPlays;"));
+    // and the RADIO SETUP page does not open by itself on top of the window the setup just handed over (it has its own radio page)
+    CHECK(has(mainCpp, "bool setupAutoDone = setupOffered, setupTourSeen = false;"));
     CHECK(has(mainCpp, "e.setupOffered = setupOffered;"));
     CHECK(has(publish, "stateForNewProfile(existing, brandNew, env.setupOffered)"));
     // the card says eight and the engine says eight

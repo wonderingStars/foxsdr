@@ -2804,7 +2804,7 @@ int main(int argc, char** argv) {
     // ---- RADIO SETUP BY ITSELF (setup_auto.hpp): this launch is counted here; the tick below decides ----
     const std::string setupDir = duties.about().configPath.empty() ? std::string() : std::filesystem::path(duties.about().configPath).parent_path().string();
     foxsdr::slintsetup::Memory setupMemory;
-    bool setupAutoDone = false, setupTourSeen = false;
+    bool setupAutoDone = setupOffered, setupTourSeen = false;
     bool setupTourPending = false;
     const auto setupWindowUp = std::chrono::steady_clock::now();
     if (boot.frames >= 0) {   // a bounded run neither reads nor writes the person's memory: FOXSDR_SLINT_SETUP_LAUNCH=<n> says which launch it stands for, and without it the page never opens by itself
