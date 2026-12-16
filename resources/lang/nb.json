@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Radio %d: %s",
   "Radio %d: tuned to %s, %s.": "Radio %d: innstilt på %s, %s.",
   "Radio (1 to 8)": "Radio (1 til 8)",
+  "Radio (listening)": "Radio",
   "Radio drivers were not checked": "Radiodriverne ble ikke sjekket",
   "Radio extras": "Radiotillegg",
   "Radio for network streams and control": "Radio for nettverksstrømmer og styring",

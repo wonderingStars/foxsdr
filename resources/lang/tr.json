@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Radyo %d: %s",
   "Radio %d: tuned to %s, %s.": "Radyo %d: %s frekansına ayarlı, %s.",
   "Radio (1 to 8)": "Radyo (1 ile 8 arası)",
+  "Radio (listening)": "Radyo",
   "Radio drivers were not checked": "Radyo sürücüleri denetlenmedi",
   "Radio extras": "Telsiz ekstraları",
   "Radio for network streams and control": "Ağ akışları ve denetimi için radyo",

@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Rádio %d: %s",
   "Radio %d: tuned to %s, %s.": "Rádio %d: naladené na %s, %s.",
   "Radio (1 to 8)": "Rádio (1 až 8)",
+  "Radio (listening)": "Rádio",
   "Radio drivers were not checked": "Ovládače rádií neboli skontrolované",
   "Radio extras": "Doplnky rádia",
   "Radio for network streams and control": "Rádio pre sieťové prúdy a ovládanie",

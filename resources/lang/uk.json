@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Радіо %d: %s",
   "Radio %d: tuned to %s, %s.": "Радіо %d: налаштовано на %s, %s.",
   "Radio (1 to 8)": "Радіо (від 1 до 8)",
+  "Radio (listening)": "Радіо",
   "Radio drivers were not checked": "Драйвери радіо не перевірялися",
   "Radio extras": "Додатки радіо",
   "Radio for network streams and control": "Радіо для мережевих потоків і керування",

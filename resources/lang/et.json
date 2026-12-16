@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Raadio %d: %s",
   "Radio %d: tuned to %s, %s.": "Raadio %d: häälestatud sagedusele %s, %s.",
   "Radio (1 to 8)": "Raadio (1 kuni 8)",
+  "Radio (listening)": "Raadio",
   "Radio drivers were not checked": "Raadiodraivereid ei kontrollitud",
   "Radio extras": "Raadio lisad",
   "Radio for network streams and control": "Raadio võrguvoogude ja juhtimise jaoks",

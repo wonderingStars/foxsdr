@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Radio %d: %s",
   "Radio %d: tuned to %s, %s.": "Radio %d: acordat pe %s, %s.",
   "Radio (1 to 8)": "Radio (1 la 8)",
+  "Radio (listening)": "Radio",
   "Radio drivers were not checked": "Driverele radio nu au fost verificate",
   "Radio extras": "Extra ale radioului",
   "Radio for network streams and control": "Radio pentru fluxuri și control în rețea",

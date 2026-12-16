@@ -333,7 +333,7 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     }
     if (!changed("radio", sig)) { return; }
     g.set_face(0);
-    g.set_title(ss(cascade::i18n::tr("Radio")));
+    g.set_title(ss(everydayRadio()));
     g.set_playing(playing);
     g.set_radio_line(ss(playing ? cascade::i18n::tr("Playing") : cascade::i18n::tr("Stopped")));
     g.set_freq_note(ss(freqNote_));

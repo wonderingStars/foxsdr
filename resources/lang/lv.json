@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Radio %d: %s",
   "Radio %d: tuned to %s, %s.": "Radio %d: noskaņots uz %s, %s.",
   "Radio (1 to 8)": "Radio (no 1 līdz 8)",
+  "Radio (listening)": "Radio",
   "Radio drivers were not checked": "Radio draiveri netika pārbaudīti",
   "Radio extras": "Radio papildi",
   "Radio for network streams and control": "Radio tīkla straumēm un vadībai",

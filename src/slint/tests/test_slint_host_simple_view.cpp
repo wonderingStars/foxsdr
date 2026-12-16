@@ -595,6 +595,34 @@ void soundNotePlace() {
     CHECK(soundNoteWanted(railIdOf("adsb.dll"), {}));                             // not a plugin that holds it
 }
 
+// the word for the radio a person listens to, in every language: never the device's "SDR"
+void everydayWords() {
+    for (const auto& l : cascade::i18n::languages()) {
+        cascade::i18n::setLanguage(l.code);
+        CHECKV(everydayRadio().find("SDR") == std::string::npos, "%s says %s", std::string(l.code).c_str(), everydayRadio().c_str());
+        CHECKV(std::string(cascade::i18n::tr("%s has the sound, so the radio is silent.")).find("SDR") == std::string::npos, "%s: the sound note says SDR", std::string(l.code).c_str());
+    }
+    cascade::i18n::setLanguage("de");
+    CHECK(everydayRadio() == "Radio" && railOf({})[0].label == "Radio");
+    cascade::i18n::setLanguage("en");
+    CHECK(everydayRadio() == "Radio" && railOf({})[0].label == "Radio");
+}
+
+// a tool that runs by itself is under More, not among the things a person listens to or watches (on the real program: Effect chain and Fox hunt on the short list)
+void toolsUnderMore() {
+    std::vector<PluginRow> rows = fullSet(8);
+    PluginRow fx = row("Effect chain", "effect-chain-0.3.1.dll", "effect-chain", CASCADE_CAP_PANEL | CASCADE_CAP_AUDIO_PROCESSOR);
+    fx.runMode = 1;
+    fx.stopped = false;
+    fx.asleep = false;
+    rows.push_back(fx);
+    CHECK(byRunId(shortRailOf(railOf(rows), kRadioId, {"effect-chain"}), "effect-chain") == nullptr);
+    CHECK(byRunId(shortRailOf(railOf(rows), railIdOf(fx.file), {}), "effect-chain") != nullptr);       // chosen, it keeps its key
+    const std::vector<PluginRow> few = {rows[0], fx};                                                 // ...and with a few plugins it is still under More
+    const std::vector<RailItem> s = shortRailOf(railOf(few), kRadioId, {});
+    CHECK(byRunId(s, "effect-chain") == nullptr && byRunId(s, "adsb-decoder") != nullptr && s.back().id == kMoreId);
+}
+
 void switching() {
     std::vector<PluginRow> rows = fullSet(8);   // [0] ADS-B, [1] AIS, [2] ACARS, all AUTO and asleep
     const std::string adsb = rows[0].file, acars = rows[2].file;
@@ -881,6 +909,8 @@ int main() {
     chosenAgainWhileAwake();
     chosenRadioTrouble();
     soundNotePlace();
+    everydayWords();
+    toolsUnderMore();
     lookingAround();
     meter();
     meterOnNarrowCaptures();

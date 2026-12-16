@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Radio %d: %s",
   "Radio %d: tuned to %s, %s.": "Radio %d: disetel ke %s, %s.",
   "Radio (1 to 8)": "Radio (1 sampai 8)",
+  "Radio (listening)": "Radio",
   "Radio drivers were not checked": "Driver radio tidak diperiksa",
   "Radio extras": "Tambahan radio",
   "Radio for network streams and control": "Radio untuk aliran jaringan dan kontrol",

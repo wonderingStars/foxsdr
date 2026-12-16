@@ -3666,6 +3666,7 @@
   "Radio %d: %s": "Radio %d : %s",
   "Radio %d: tuned to %s, %s.": "Radio %d : accordée sur %s, %s.",
   "Radio (1 to 8)": "Radio (1 à 8)",
+  "Radio (listening)": "Radio",
   "Radio drivers were not checked": "Les pilotes de radio n'ont pas été vérifiés",
   "Radio extras": "Options de la radio",
   "Radio for network streams and control": "Radio pour les flux réseau et le contrôle",
