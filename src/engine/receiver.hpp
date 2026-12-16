@@ -67,8 +67,32 @@ static_assert(cascade::core::stall::detail::kMaxTagged >= kMaxReceivers + 2, "th
 // WHAT A DEVICE OPEN WORKER HANDS BACK (it was Engine::DeviceOpenResult; Engine keeps the name as an alias). Off-thread SoapySDR discovery and open:
 // SoapySDR::Device::enumerate()/make() do USB bus discovery and, for a B200, an FPGA/firmware load: seconds of blocking work, so they run on a worker
 // and the pass polls the future each frame. The device is only ever touched by the pass once the future resolves.
+// THE GAINS AN OPEN WRITES, AND WHAT CAME OF THEM (0.99.122, lane DX3; the site's alert "new freeze - SoapySource::setGainDb", 16 Dec 2026). A gain write is a driver
+// call with no limit on how long it takes. For a chosen radio writeOpenGains() runs on the open's own worker, before the radio is installed, and the engine's pass only
+// copies the answer (Engine::adoptDeviceMirrors). The start-up restore, which opens on the caller's thread, calls the same function there.
+struct OpenGainRequest {
+    bool restoreRemembered = true;  // false: the reopen after a driver fault or a USB drop, which puts back the recovery* values instead
+    std::map<std::string, std::vector<std::pair<std::string, double>>> manualMemory;  // copies of the engine's two per-radio memories
+    std::map<std::string, bool> autoMemory;
+    std::vector<std::string> recoveryNames;  // the gains the person had before the fault, by stage name
+    std::vector<float> recoveryGainsDb;
+    bool recoveryAgc = false;
+};
+struct OpenGains {
+    std::vector<cascade::source::GainInfo> ranges;  // the radio's stages
+    std::vector<float> gainsDb;                     // and what each holds, in the same order
+    bool agcSupported = false;
+    bool agc = false;
+    bool autoGainRefused = false;  // automatic gain was remembered on and the radio would not: the screen says so
+    bool recoveryAgcOn = false;    // the reopen switched automatic gain back on: remembered again
+};
+// (engine.cpp) Touches only the radio and what it is handed, so it may run on any one thread while that radio is not installed.
+[[nodiscard]] OpenGains writeOpenGains(cascade::source::DeviceSource& dev, const std::string& kind, const std::string& args, const OpenGainRequest& want);
+
 struct DeviceOpenResult {
     std::unique_ptr<cascade::source::DeviceSource> dev;  // null on failure
+    OpenGainRequest gainRequest;     // filled by launchDeviceOpen on the engine's thread
+    std::optional<OpenGains> gains;  // filled by the open worker when the radio opened
     // WHICH DRIVER THE WORKER SHOULD CONSTRUCT, and afterwards which one
     // it did: "soapy", or one of the eight native driver keys - the
     // same spellings
