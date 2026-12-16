@@ -1773,9 +1773,20 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     // the long initialisation sequence starts. A dongle unplugged since
     // enumeration fails HERE, with a clear message, instead of half way
     // through the FIR table.
+    //
+    // AND IT IS TRIED TWICE (0.99.122). The maker's driver does not end an open
+    // on this write: it resets the device and goes on. On Windows that reset is
+    // of the bulk pipe, so the pipe is reset here and the write made once more,
+    // as a new operation (a transfer that timed out would otherwise latch the
+    // chip object and the second try would never reach USB).
     if (!rtl.writeReg(RtlBlock::Usb, kRegUsbSysCtl, 0x09, 1)) {
-        setError("the radio did not answer its first register write");
-        return false;
+        link.transport->resetPipe(kBulkEndpoint);
+        rtl.clearError();
+        rtl.beginOperation();
+        if (!rtl.writeReg(RtlBlock::Usb, kRegUsbSysCtl, 0x09, 1)) {
+            setError("the radio did not answer its first register write");
+            return false;
+        }
     }
     const long long writeMs = lap();
     if (!rtl.initBaseband()) {
