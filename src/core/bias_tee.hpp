@@ -113,6 +113,7 @@ bool withBiasTee(cascade::source::DeviceSource* dev, Fn&& fn) {
 struct BiasTeePanel {
     bool present = false;
     bool shown = false;
+    bool serialShared = false;   // the radio's last open: another may carry its serial (biasTeeAfterOpen)
     std::map<std::string, bool> remembered;
 };
 
@@ -262,12 +263,17 @@ inline RtlBiasTeeAtOpen rtlBiasTeeAtOpen(const std::string& rememberedArgs, bool
 // it, so nothing on screen can claim power that is not there - and a user who
 // switched it on for the HackRF on their bench and then spent an evening on a
 // file or a Soapy radio should not find it off when they go back.
+//
+// `serialShared` (core::biasTeeSerialShared): another radio may carry the serial in `args`, so a remembered "on" may be that one's and is not applied; the
+// memory is left as it is, and the box shows what the radio does.
 inline void biasTeeAfterOpen(BiasTeePanel& p, cascade::source::DeviceSource& dev,
-                             const std::string& args) {
+                             const std::string& args, bool serialShared = false) {
     p.shown = false;
+    p.serialShared = serialShared;
     p.present = withBiasTee(&dev, [](auto&) { return true; });
     if (!p.present) { return; }
-    const int recalled = biasTeeRecalled(p, dev.driverKey(), args);
+    int recalled = biasTeeRecalled(p, dev.driverKey(), args);
+    if (serialShared && recalled == 1) { recalled = -1; }   // as with nothing remembered; an "off" is still applied
     if (auto* rtl = dynamic_cast<cascade::source::RtlSdrSource*>(&dev)) {
         switch (dev.lastCallDidNotAnswer() ? RtlBiasTeeAtOpen::LeaveAsOpened   // a radio that has just not answered is not written to again
                                            : rtlBiasTeeAtOpen(recalled < 0 ? std::string() : args, recalled == 1, args, rtl->eepromValid())) {
@@ -319,7 +325,7 @@ inline void biasTeeFollowRadio(BiasTeePanel& p, cascade::source::DeviceSource* d
 // dongle without one.
 inline bool biasTeeWillRestoreOn(const BiasTeePanel& p, cascade::source::DeviceSource& dev,
                                  const std::string& args) {
-    if (!biasTeeRadioIdentified(dev, args)) { return false; }
+    if (p.serialShared || !biasTeeRadioIdentified(dev, args)) { return false; }
     const std::string key = cascade::core::biasTeeRadioKey(dev.driverKey(), args);
     if (p.remembered.count(key) == 0 && p.remembered.size() >= cascade::core::kBiasTeeMemoryCap) {
         return false;

@@ -4458,7 +4458,13 @@ void Engine::adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::s
     // then shows the READBACK. A radio without one leaves every remembered
     // setting alone. The whole rule, and why, is biasTeeAfterOpen in
     // core/bias_tee.hpp.
-    biasTeeAfterOpen(biasTeePanel_, dev, args);
+    // ...and not where another radio may carry the same serial (core::biasTeeSerialShared). The list is current here: a saved radio's restore looks just
+    // before it opens, a plug-in looks again, and so does opening the source list.
+    std::vector<std::string> listedArgs;
+    for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
+        if (d.driver == kind) { listedArgs.push_back(d.args); }
+    }
+    biasTeeAfterOpen(biasTeePanel_, dev, args, cascade::core::biasTeeSerialShared(kind, args, listedArgs));
 
     // THE PER-RADIO SWITCHES, READ AND NOT WRITTEN. Unlike the bias tee these
     // carry no saved value to push (see app_window.hpp for why none of them

@@ -25,6 +25,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "source/device_source.hpp"
 
@@ -43,6 +44,30 @@ namespace cascade::core {
 inline bool biasTeeArgsNameARadio(const std::string& args) {
     const std::string serial = cascade::source::argValue(args, "serial");
     return serial.find_first_not_of('0') != std::string::npos;
+}
+
+// IS THE SERIAL IN `args` SOMEBODY ELSE'S TOO? Many sticks leave the factory with one serial (00000001), so two share one memory entry, and a remembered
+// "on" may be the other one's - for another aerial. `listed` is the arguments of every radio of the driver `kind` in the program's list; empty: not known.
+//
+//   * Two rows with these args: shared, whatever the radio.
+//   * The cheap sticks (RTL-SDR, and the Mirics dongles) are doubted further, because Windows names only one of two twins by its serial and lists the other
+//     with none (usb_device.hpp): a radio of the same driver listed with no serial may be the twin, and a list that does not hold this radio cannot say
+//     that it is alone. The others carry a serial made unique at the factory.
+//
+// Not seen by this: the twin alone, the first one unplugged.
+inline bool biasTeeSerialShared(const std::string& kind, const std::string& args, const std::vector<std::string>& listed) {
+    if (!biasTeeArgsNameARadio(args)) { return false; }
+    int same = 0;
+    bool unnamed = false;
+    for (const std::string& a : listed) {
+        if (a == args) {
+            ++same;
+        } else if (a.rfind("serial=", 0) != 0) {
+            unnamed = true;
+        }
+    }
+    if (same > 1) { return true; }
+    return (kind == "rtlsdr" || kind == "mirisdr") && (same == 0 || unnamed);
 }
 
 // The memory key for the radio `kind` (the driver key, "rtlsdr", "hackrf"...)
