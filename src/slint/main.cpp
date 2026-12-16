@@ -107,6 +107,7 @@
 #include "scope_publish.hpp"
 #include "view3d_publish.hpp"
 #include "simple_around.hpp"
+#include "simple_squelch.hpp"
 #include "simple_view_choice.hpp"
 #include "simple_view_publish.hpp"
 #include "simple_waterfall_publish.hpp"
@@ -1143,6 +1144,28 @@ int main(int argc, char** argv) {
     // THE SIMPLE VIEW (simple_view_publish.hpp, 0.99.121, lane SV1): another face on this same engine and these same plugins. Its keys send what the Standard view's keys send (the acts below), the saved choice
     // is a raw entry of the view3d text, and the FM look it offers again is the first run's own (core/first_sound_host.hpp), started with the same four functions.
     std::unique_ptr<foxsdr::simpleview::SimpleViewPublisher> simpleBank;   // (made below; the hooks that reach it run only after it exists)
+    // SIMPLE'S SQUELCH IS OPEN (0.99.122; simple_squelch.hpp): Simple has no squelch control, so while it plays a station of its Radio page the radio's squelch is opened,
+    // and leaving Simple gives back what was there unless somebody has set it since.
+    foxsdr::simplesquelch::Keeper simpleSquelch;
+    bool simpleStationPicked = false;
+    const auto simpleSquelchSend = [&](const std::vector<foxsdr::simplesquelch::Send>& list) {
+        using W = foxsdr::simplesquelch::What;
+        for (const auto& s : list) {
+            FoxCommand c = op(s.what == W::Threshold ? FOXAPI_OP_SET_SQUELCH : FOXAPP_OP_SET_SQUELCH_AUTO);
+            if (s.what == W::Threshold) { c.num[0] = s.db; } else { c.ival[0] = s.what == W::AutoOn ? 1 : 0; }
+            submit(c, static_cast<std::uint32_t>(s.radio));
+        }
+    };
+    const auto simpleSquelchAutoOn = [&] { std::string v; return world.fact("fact.squelch.auto", v) && v == "1"; };
+    const auto simpleSquelchGiveBack = [&] {
+        if (!simpleSquelch.holds()) { return; }
+        simpleSquelchSend(simpleSquelch.leave([&](int r) -> std::optional<foxsdr::simplesquelch::Now> {
+            if (r == radios.selected + 1) { return foxsdr::simplesquelch::Now{state.squelchDb, simpleSquelchAutoOn()}; }
+            FoxReceiverState st{}; st.structSize = sizeof(st);
+            if (!FOXAPI_HAS(api, read_radio_state) || api->read_radio_state(session, static_cast<std::uint32_t>(r), &st) < 0) { return std::nullopt; }
+            return foxsdr::simplesquelch::Now{st.squelchDb, false};
+        }));
+    };
     foxsdr::simpleview::Hooks simpleHooks;
     simpleHooks.band = cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry());
     simpleHooks.radioTrouble = [&] { return simpleTrouble; };
@@ -1151,6 +1174,7 @@ int main(int argc, char** argv) {
     simpleHooks.act = [&](const std::vector<foxsdr::simpleview::Act>& acts) {
         using K = foxsdr::simpleview::ActKind;
         for (const foxsdr::simpleview::Act& a : acts) {
+            if (a.kind != K::Volume && a.kind != K::SetBandwidth && !(a.kind == K::Run && a.value == 0.0)) { simpleStationPicked = true; }   // a station, a band or Play
             switch (a.kind) {
                 case K::Run: { FoxCommand c = op(FOXAPI_OP_RUN); c.ival[0] = a.value != 0.0 ? 1 : 0; submit(c); break; }
                 case K::SetMode: setMode(static_cast<std::uint32_t>(a.value)); break;
@@ -1888,7 +1912,7 @@ int main(int argc, char** argv) {
         };
         return p;
     };
-    foxsdr::modeswitch::ModeSwitchPublisher modeSwitch(*ui, {[&] { return simpleBank->simple(); }, [&](cascade::core::windowmode::Face face) { cascade::core::windowmode::setMode(face, modePorts()); }, [&] { handoverHost.choose(); },
+    foxsdr::modeswitch::ModeSwitchPublisher modeSwitch(*ui, {[&] { return simpleBank->simple(); }, [&](cascade::core::windowmode::Face face) { if (face != cascade::core::windowmode::Face::Simple) { simpleSquelchGiveBack(); } cascade::core::windowmode::setMode(face, modePorts()); }, [&] { handoverHost.choose(); },
         [&](cascade::core::windowmode::Face face) { if (simpleVisit && face == cascade::core::windowmode::Face::Standard) { cascade::core::windowmode::setMode(face, modePorts()); } }});   // Standard chosen during a visit stays, and is saved
     modeSwitch.wire();
     // A window started by a hand-over from Legacy that went well records its face in the three stores (the face the person chose, else the saved one); one started again after a failure records nothing.
@@ -4732,6 +4756,21 @@ int main(int argc, char** argv) {
         // THE MAP'S LOOK, from the interface half each tick (SYSTEM > Display saves it there): the aircraft icon size, the trail width and the trail style, bounded
         // as the classic window bounds them (map_compositor.hpp mapLookOf). The kit republishes the maps only when the look changed.
         simpleBank->tick(state);   // THE SIMPLE VIEW: before the kit publishes, so a page its face asks for is built this tick
+        {   // SIMPLE'S SQUELCH (above): on starting to play, on another radio, and when a station is picked - never merely because the threshold moved (a knob is the person's hand).
+            // What a plugin or the Airband monitor plays is not touched.
+            const auto& air = toolsBank.models().airband;
+            const int radio = radios.selected + 1;
+            const bool playing = simpleBank->simple() && ui->global<::SimpleView>().get_face() == 0 && (state.flags & FOXAPI_RX_RUNNING) != 0u
+                && state.audioMutedBy[0] == '\0' && cascade::gui::programmeNote(state).empty() && !(air.listening && air.here);
+            const bool edge = simpleSquelch.newlyPlaying(playing, radio);
+            if (!simpleBank->simple()) { simpleSquelchGiveBack(); }
+            if (playing) {
+                const foxsdr::simplesquelch::Now now{state.squelchDb, simpleSquelchAutoOn()};
+                simpleSquelch.saw(radio, now);
+                if (edge || simpleStationPicked) { simpleSquelchSend(simpleSquelch.open(radio, now)); }
+            }
+            simpleStationPicked = false;
+        }
         swfPage.tick(state);       // ...and its waterfall, after it has said which face is in front
         modeSwitch.tick();         // THE MODE CONTROL: the face in front, republished only when it or the words changed
         if (savedNoteUntil != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= savedNoteUntil) { savedNoteUntil = {}; ui->set_saved_note(ss("")); }
