@@ -130,6 +130,9 @@ bool waitInside(int atLeast, int ms) {
 }  // namespace
 
 int main() {
+    // These checks need a decoder called inline, on the thread that holds the runner's lock: since 0.99.122 audio decoders have threads of their
+    // own, so those are switched off here. A plug-in that transmits, or is also in the audio chain, is still called this way.
+    cascade::core::PluginRunner::setIqWorkersEnabledForTest(false);
     const LoadedPlugin p = plugin();
     const std::string key = cascade::core::pluginKey(p);
 

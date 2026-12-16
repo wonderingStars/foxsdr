@@ -373,6 +373,8 @@ void testLoop(const fs::path& root, const std::string& probe) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // These checks read a decoder's doing as soon as a block is fed: the audio decoders have their own thread since 0.99.122, so wait for it.
+    cascade::core::PluginRunner::setIqSettleForTest(true);
     if (argc >= 5 && std::strcmp(argv[1], "--child") == 0) { return childMain(argv[2], argv[3], argv[4]); }
     if (argc < 2) {
         std::printf("usage: test_plugin_crashloop <fault probe module>\n");

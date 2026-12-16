@@ -200,7 +200,7 @@ void testDeaths(const fs::path& self, const fs::path& root, const std::string& f
         CHECK(report.find("blamed-plugin-how: stack") != std::string::npos);
         CHECK(report.find("blamed-plugin: site-") != std::string::npos);        // named by its hash: nothing records where this file came from
         CHECK(report.find("blamed-plugin: victim") == std::string::npos);
-        CHECK(report.find("blamed-plugin-entry: none") != std::string::npos);   // the hot path is not a guarded entry: no call was in flight
+        CHECK(report.find("blamed-plugin-entry: process") != std::string::npos);   // on its own thread since 0.99.122, where the call in flight is marked
         const cascade::core::StartPlan plan = cascade::core::planStart({}, prev, 1);
         CHECK(plan.skip == std::vector<std::string>{"victim"} && plan.notices.size() == 1);
     }
@@ -391,6 +391,8 @@ void testLoop(const fs::path& root, const std::string& fixture) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // These checks read a decoder's doing as soon as a block is fed: the audio decoders have their own thread since 0.99.122, so wait for it.
+    cascade::core::PluginRunner::setIqSettleForTest(true);
     if (argc >= 4 && std::strcmp(argv[1], "--child") == 0) { return childMain(argv[2], argv[3]); }
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 2) {

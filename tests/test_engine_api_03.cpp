@@ -9149,6 +9149,7 @@ std::vector<std::string> feed(cascade::engine::Engine& e, float first, std::size
     std::vector<float> block(frames, 0.0f);
     block[0] = first;
     Access::runner(e).processAudio(block.data(), frames);
+    (void)Access::runner(e).settleIqWorkersForTest(5000);   // (an audio decoder reads on its plug-in's own thread since 0.99.122)
     std::vector<std::string> out;
     for (const cascade::core::DecodedLine& l : Access::runner(e).drainText()) { out.push_back(l.text); }
     return out;

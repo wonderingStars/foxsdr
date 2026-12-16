@@ -278,6 +278,10 @@ public:
 
     // DSP thread. `mono` is post-demod, post-AGC, post-squelch audio at the
     // rate passed to rebuild().
+    //
+    // EACH PLUGIN'S DECODERS OF THIS AUDIO RUN ON ITS OWN THREAD (0.99.122, lane SF2), as its I/Q decoders do (processIq below): what this call
+    // does for them is convert the rate and copy the block into their queues. A queue that is full costs that plugin the block. The call never
+    // waits for a plugin, except one that stays inline (it transmits, or it is also in the audio chain).
     void processAudio(const float* mono, std::size_t frames);
 
     // DSP thread. `interleaved` is 2*frames floats, I,Q,I,Q..., raw device
@@ -668,6 +672,12 @@ private:
         // rebuild()/clear() so destroy() still runs exactly once, after the
         // last call of anything else on that handle, as the ABI requires.
         bool failed = false;
+        // The plugin's own thread and this handle's queue on it, as IqInstance::lane (0.99.122); both null for a decoder called inline.
+        std::shared_ptr<DecodeLane> lane;
+        std::shared_ptr<DecodeWorker> worker;
+        // Audio frames a full queue did not take, and what the log digest has already said.
+        std::uint64_t shedFrames = 0;
+        std::uint64_t shedReported = 0;
     };
 
     // Same two trailing fields as Instance above, for the same reasons.
@@ -880,6 +890,9 @@ private:
     // instances out (the rest stay, with their status rows re-indexed), drops
     // the lock, destroys them, retakes it.
     void removePluginLocked(const std::string& key, std::unique_lock<stall::TaggedMutex>& lock);
+    void processAudioNow(const float* mono, std::size_t frames);
+    template <class Inst>
+    bool feedAudioLocked(Inst& i, const float* mono, std::size_t frames);
     void pollLocked();
     void pollIqLocked();
     // processIq's body (the whole of it, but for the tests' wait).
@@ -890,7 +903,8 @@ private:
     void collectWorkersLocked();
     // NO LOCK HELD. Ends the threads of instances that are about to be destroyed, waiting kIqStopWait (and kIqStopStarvedExtra while the PC starves them) for all of them together.
     // Returns the ones that did not end: their handles must not be destroyed.
-    static std::vector<const DecodeWorker*> stopWorkers(const std::vector<IqInstance>& iq, const std::vector<ImageInstance>& image);
+    static std::vector<const DecodeWorker*> stopWorkers(const std::vector<Instance>& audio, const std::vector<IqInstance>& iq,
+                                                        const std::vector<ImageInstance>& image);
     // One image instance's poll_image(), the guarded copy and release_image(), into `out`; `width`/`height` follow a picture taken.
     // false: the decoder has failed for good. The caller keeps the handle's other calls out (the lock, or the worker held).
     static bool takePicture(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, HostImage& out, std::uint32_t& width,

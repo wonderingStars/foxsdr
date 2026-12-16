@@ -8,7 +8,7 @@
 //   audio      a decoder's own sound reaches the speakers' path without a break
 //   unload     clear() returns with a full queue; with a process() that never returns it returns within the bound, does not destroy
 //              that handle, keeps the module and switches the plugin off, and the call in flight names the plugin
-//   inline     a plugin the audio or transmit path also calls stays on the caller's thread
+//   inline     a plugin the transmit path also calls stays on the caller's thread
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 
@@ -541,7 +541,9 @@ void testThrowingProcess() {
     r.clear();
 }
 
-// ---- what stays on the caller's thread ------------------------------------------------------------------------------------------------------
+// Only a plugin the transmit path also calls stays on the caller's thread. Until 0.99.122 one that also decodes the tuned audio stayed with it
+// (its audio calls were on the DSP thread); those are on the plugin's thread now (lane SF2: a slow call there was a gap in the sound), so both
+// of its decoders are on one thread that is not the caller's.
 void testStaysInline() {
     const std::thread::id me = std::this_thread::get_id();
     for (int which = 0; which < 2; ++which) {
@@ -551,8 +553,15 @@ void testStaysInline() {
         PluginRunner r;
         rebuildWith(r, p);
         feed(r, 1, 5);
-        CHECK(g.blocks.load() == 5u);   // handed over before processIq returned
-        CHECK(g.threads.size() == 1u && g.threads[0] == me);
+        if (which == 0) {
+            CHECK(r.settleIqWorkersForTest(5000));
+            CHECK(g.blocks.load() == 5u);
+            CHECK(g.threads.size() == 1u && g.threads[0] != me);
+        } else {
+            CHECK(g.blocks.load() == 5u);   // handed over before processIq returned
+            CHECK(g.threads.size() == 1u && g.threads[0] == me);
+        }
+        CHECK(g.overlaps.load() == 0);
         r.clear();
     }
 }

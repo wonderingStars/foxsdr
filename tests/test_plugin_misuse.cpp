@@ -380,6 +380,8 @@ void testNotices(const LoadedPlugin& lp) {
 }  // namespace
 
 int main(int argc, char** argv) {
+    // These checks read a decoder's doing as soon as a block is fed: the audio decoders have their own thread since 0.99.122, so wait for it.
+    cascade::core::PluginRunner::setIqSettleForTest(true);
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc < 2) {
         std::printf("usage: test_plugin_misuse <hostile fixture module>\n");

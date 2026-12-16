@@ -423,6 +423,9 @@ int main() {
     }
 
     // -----------------------------------------------------------------------
+    // (this needs a decoder called inline, on the thread that holds the lock: since 0.99.122 audio decoders have threads of their own, so those
+    // are switched off for this part. A plug-in that transmits, or is also in the audio chain, is still called this way.)
+    cascade::core::PluginRunner::setIqWorkersEnabledForTest(false);
     // D: the DSP thread is inside a decoder, holding the runner's lock.
     {
         fit(e, dir, 28, 35);

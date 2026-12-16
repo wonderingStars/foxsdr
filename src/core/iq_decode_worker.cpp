@@ -96,6 +96,12 @@ DecodeLane::DecodeLane(fault::Slot* slot, const CascadeImageDecoderApi* api, voi
     image_ = api;
 }
 
+DecodeLane::DecodeLane(fault::Slot* slot, const CascadeDecoderApi* api, void* handle, double rateHz)
+    : DecodeLane(slot, handle, rateHz, 0.0) {
+    decoder_ = api;
+    inputFloats_ = 1;
+}
+
 void DecodeLane::setAudio(const CascadeAudioOutApi* api) {
     if (api == nullptr || api->sampleRateHz == 0) { return; }
     audioApi_ = api;
@@ -106,8 +112,8 @@ void DecodeLane::setAudio(const CascadeAudioOutApi* api) {
 
 bool DecodeLane::push(const float* interleaved, std::size_t frames) {
     if (frames == 0) { return true; }
-    const std::size_t floats = frames * 2;
-    const std::size_t limit = 2 * std::max({depthFrames_, kMinDepthFrames, 2 * frames});   // in floats
+    const std::size_t floats = frames * inputFloats_;
+    const std::size_t limit = inputFloats_ * std::max({depthFrames_, kMinDepthFrames, 2 * frames});   // in floats
     if (data_.size() + floats > limit || data_.freeSpace() < floats || heads_.freeSpace() == 0) { return false; }
     (void)data_.write(interleaved, floats);
     const Head head{frames, gen_.load(std::memory_order_relaxed), centreHz_.load(std::memory_order_relaxed)};
@@ -324,7 +330,7 @@ void DecodeWorker::run() {
 void DecodeWorker::discardQueued(DecodeLane& lane, std::vector<float>& scratch) {
     DecodeLane::Head head{};
     while (lane.heads_.read(&head, 1) == 1) {
-        const std::size_t floats = head.frames * 2;
+        const std::size_t floats = head.frames * lane.inputFloats_;
         if (scratch.size() < floats) { scratch.resize(floats); }
         (void)lane.data_.read(scratch.data(), floats);
     }
@@ -338,7 +344,7 @@ bool DecodeWorker::service(DecodeLane& lane) {
         return false;
     }
     const auto retune = [this, &lane](double centreHz) {
-        void (*const fn)(void*, double) = lane.iq_ != nullptr ? lane.iq_->retune : lane.image_->retune;
+        void (*const fn)(void*, double) = lane.iq_ != nullptr ? lane.iq_->retune : lane.image_ != nullptr ? lane.image_->retune : nullptr;
         if (fn == nullptr) { return true; }
         return contained(lane, [&] { fn(lane.handle_, centreHz); });
     };
@@ -349,7 +355,7 @@ bool DecodeWorker::service(DecodeLane& lane) {
     bool have = false;
     bool took = false;
     while (!have && lane.heads_.read(&head, 1) == 1) {
-        const std::size_t floats = head.frames * 2;
+        const std::size_t floats = head.frames * lane.inputFloats_;
         if (block_.size() < floats) { block_.resize(floats); }
         (void)lane.data_.read(block_.data(), floats);
         took = true;
@@ -366,6 +372,8 @@ bool DecodeWorker::service(DecodeLane& lane) {
         const bool ran = contained(lane, [&] {
             if (lane.iq_ != nullptr) {
                 lane.iq_->process(lane.handle_, block_.data(), head.frames);
+            } else if (lane.decoder_ != nullptr) {
+                lane.decoder_->process(lane.handle_, block_.data(), head.frames);
             } else {
                 lane.image_->process(lane.handle_, block_.data(), head.frames);
             }
@@ -396,8 +404,9 @@ bool DecodeWorker::contained(DecodeLane& lane, Fn&& fn) {
 
 void DecodeWorker::pollText(DecodeLane& lane) {
     for (int k = 0; k < kMaxPollsPerBlock; ++k) {
-        const std::int32_t n = lane.iq_ != nullptr
-                                   ? calls::pollText(lane.slot_, lane.iq_, lane.handle_, textBuf_.data(), textBuf_.size())
+        const std::int32_t n = lane.iq_ != nullptr ? calls::pollText(lane.slot_, lane.iq_, lane.handle_, textBuf_.data(), textBuf_.size())
+                               : lane.decoder_ != nullptr
+                                   ? calls::pollText(lane.slot_, lane.decoder_, lane.handle_, textBuf_.data(), textBuf_.size())
                                    : calls::pollText(lane.slot_, lane.image_, lane.handle_, textBuf_.data(), textBuf_.size());
         if (n < 0) {
             lane.markFailed();
