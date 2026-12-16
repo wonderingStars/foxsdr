@@ -1176,6 +1176,7 @@ int main(int argc, char** argv) {
         firstSound->lookAgain();   // with the radio that is open (0.99.121 ended at once when one was, so no sweep ever ran)
     };
     simpleHooks.looking = [&] { return firstSound && !firstSound->finished(); };
+    simpleHooks.lookNote = [&] { return firstSound ? firstSound->refusal() : std::string(); };
     // "Tell FoxSDR where you are": the setup's own country-and-town entry, on its own (setup_win_run.hpp openPlaceEntry; non-modal, held here while it is up). Only when no window could be made does
     // it fall back to the Standard view's Radar fold (TOOLS), where the receiver's position is entered by hand, so the key never does nothing.
     simpleHooks.placeOpen = [&] {

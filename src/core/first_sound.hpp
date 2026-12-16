@@ -136,7 +136,7 @@ class Controller {
 public:
     explicit Controller(Band band = Band{}) : band_(band) {}
     // "LOOK FOR STATIONS AGAIN" (0.99.122; the Simple view's key, pressed with a radio already open): this controller looks across the band with that radio at the rate it has, opens
-    // and changes nothing else, and goes back to the station the person was on when it is done. Call before the first tick. A radio that is not open is found and opened as ever.
+    // and changes nothing else, and goes back to the station the person was on when it is done. Call before the first tick. With no radio open nothing is searched for or opened: refusal() says why.
     void lookAgain() { again_ = true; }
     std::vector<Action> tick(const View& v);
     bool finished() const { return result_ != Result::Pending; }
@@ -164,6 +164,8 @@ public:
     void setTrace(std::function<void(const FrameTrace&)> f) { trace_ = std::move(f); }
     // The line to show, already translated; "" while there is none (before the end, and after a quiet end: no radio, a failed open, the person took over).
     std::string line() const;
+    // why a look asked for again did not happen, as one sentence for the page that asked; "" for a look that ran and for the first run's own.
+    std::string refusal() const;
     double elapsedS() const { return elapsed_; }   // from the first tick to the end
 
     // how long each wait may be (seconds)

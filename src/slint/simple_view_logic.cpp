@@ -357,9 +357,69 @@ FrequencyText frequencyText(double hz) {
     return out;
 }
 
+std::optional<double> channelSnrDb(const float* binsDb, std::size_t n, double centreHz, double spanHz, double tunedHz, double widthHz) {
+    if (binsDb == nullptr || n < 64 || !(spanHz > 0.0) || !(widthHz > 0.0)) { return std::nullopt; }
+    const double binHz = spanHz / static_cast<double>(n);
+    const double firstHz = centreHz - spanHz / 2.0 + binHz / 2.0;
+    const double half = std::max(widthHz / 2.0, 3000.0);
+    if (!(std::fabs(tunedHz - centreHz) <= spanHz / 2.0 - half)) { return std::nullopt; }
+    // the mean power of the bins from lo to hi, the radio's own centre spike left out
+    const auto meanOf = [&](double lo, double hi) -> std::optional<double> {
+        const double a = std::max(0.0, std::ceil((lo - firstHz) / binHz));
+        const double b = std::min(static_cast<double>(n) - 1.0, std::floor((hi - firstHz) / binHz));
+        double sum = 0.0;
+        std::size_t count = 0;
+        for (double x = a; x <= b; x += 1.0) {
+            const std::size_t i = static_cast<std::size_t>(x);
+            if (std::fabs(firstHz + x * binHz - centreHz) <= 6000.0 || !std::isfinite(binsDb[i])) { continue; }
+            sum += std::pow(10.0, binsDb[i] / 10.0);
+            ++count;
+        }
+        if (count < 2 || !(sum > 0.0)) { return std::nullopt; }
+        return sum / static_cast<double>(count);
+    };
+    const double usable = 0.4 * spanHz;                  // of the capture either side of its centre: the filters roll off beyond it
+    // there must be room for the channel three times over, or what is left to compare with may be all station (240 kS/s and FM)
+    if (6.0 * half > 2.0 * usable) { return std::nullopt; }
+    const std::optional<double> channel = meanOf(tunedHz - half, tunedHz + half);
+    // narrow windows, so the gaps between neighbouring stations count; wide enough that noise alone does not read low
+    const double side = std::max(8.0 * binHz, spanHz / 200.0);
+    std::vector<double> windows;
+    for (double lo = centreHz - usable; lo + 2.0 * side <= centreHz + usable + 1.0; lo += side) {
+        if (const std::optional<double> m = meanOf(lo, lo + 2.0 * side)) { windows.push_back(*m); }
+    }
+    if (!channel || windows.size() < 4) { return std::nullopt; }
+    const std::size_t k = windows.size() / 5;
+    std::nth_element(windows.begin(), windows.begin() + static_cast<std::ptrdiff_t>(k), windows.end());
+    return 10.0 * std::log10(*channel / windows[k]);
+}
+
 int signalBars(double sMeter01, bool playing) {
     if (!playing || !std::isfinite(sMeter01)) { return 0; }
     return static_cast<int>(std::lround(std::clamp(sMeter01, 0.0, 1.0) * kSignalBars));
+}
+
+int meterBars(const std::optional<double>& snrDb, double sMeter01, bool playing) {
+    if (!playing) { return 0; }
+    return snrDb ? signalBarsAbove(*snrDb, true) : std::max(1, signalBars(sMeter01, true));
+}
+
+bool frameFaceView(bool haveHome, double latDeg, double lonDeg, const std::vector<cascade::core::HostTrack>& heard, double aspect, double& centreLat, double& centreLon,
+                   double& spanDeg) {
+    if (haveHome) {
+        centreLat = latDeg;
+        centreLon = lonDeg;
+        spanDeg = kFaceSpanHomeDeg;
+        return true;
+    }
+    if (!foxsdr::slintkit::fitView(heard, centreLat, centreLon, spanDeg, aspect)) { return false; }
+    spanDeg = std::max(spanDeg, kFaceSpanHeardDeg);
+    return true;
+}
+
+int signalBarsAbove(double snrDb, bool playing) {
+    if (!playing || !std::isfinite(snrDb)) { return 0; }
+    return static_cast<int>(std::lround(std::clamp((snrDb - 2.0) / 3.5, 0.0, static_cast<double>(kSignalBars))));
 }
 
 int volumeStepsOf(double volume01) {
@@ -373,7 +433,7 @@ double volumeAfter(double volume01, int stepDelta) {
     return static_cast<double>(next) / kVolumeSteps;
 }
 
-void StationList::addFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz) {
+void StationList::addFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz, bool sweeping) {
     if (binsDb == nullptr || n < 16 || !(spanHz > 0.0)) { return; }
     const double lo = std::max(band_.loHz, centreHz - spanHz / 2.0);
     const double hi = std::min(band_.hiHz, centreHz + spanHz / 2.0);
@@ -383,6 +443,11 @@ void StationList::addFrame(const float* binsDb, std::size_t n, double centreHz, 
         cc::firstsound::Band single;
         single.loHz = f - 1000.0;
         single.hiHz = f + 1000.0;
+        // the radio's own centre spike and the noise round it are wide enough to pass the judge: the channel the capture is centred on is not believed from that capture
+        // (a look's centres sit half way between channels, so a station there is still found)
+        if (std::fabs(f - centreHz) < kGridHz / 4.0) { continue; }
+        // ...and, while only listening, neither is one at the very edge of the usable middle of the capture (0.4 of the span), where half its channel is already outside
+        if (!sweeping && std::fabs(f - centreHz) > 0.4 * spanHz - 37500.0) { continue; }
         cc::firstsound::scoreFrame(binsDb, n, centreHz, spanHz, single, one);
         if (!one.found) { continue; }
         Station& s = seen_[static_cast<std::int64_t>(std::llround(f))];
@@ -424,6 +489,11 @@ std::size_t StationList::count() const {
 }
 
 std::string stationLabel(double hz) { return frequencyText(hz).value; }
+
+double returnAfterSoundStop(const cc::firstsound::Band& band, double tunedHz, double lastHz) {
+    const auto inBand = [&](double hz) { return hz >= band.loHz - kGridHz / 2.0 && hz <= band.hiHz + kGridHz / 2.0; };
+    return tunedHz > 0.0 && !inBand(tunedHz) && inBand(lastHz) ? lastHz : 0.0;
+}
 
 double neighbourStation(const std::vector<Station>& listed, const cc::firstsound::Band& band, double hz, int dir) {
     if (dir == 0) { return hz; }
@@ -556,6 +626,40 @@ std::vector<Act> actsForVolume(const RadioIn& radio, int stepDelta) {
     const double next = volumeAfter(radio.volume, stepDelta);
     if (volumeStepsOf(next) == volumeStepsOf(radio.volume)) { return {}; }
     return {Act{ActKind::Volume, next}};
+}
+
+std::string kiloText(double hz) {
+    if (!(hz > 0.0) || !std::isfinite(hz)) { return {}; }
+    char text[32];
+    const double k = std::round(hz / 100.0) / 10.0;
+    std::snprintf(text, sizeof(text), std::fabs(k - std::round(k)) < 0.05 ? "%.0f" : "%.1f", k);
+    return text;
+}
+
+int bandStationOn(const std::vector<BandStation>& list, double tunedHz) {
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        if (std::fabs(list[i].hz - tunedHz) <= 2000.0) { return static_cast<int>(i); }   // AM channels are 9 or 10 kHz apart
+    }
+    return -1;
+}
+
+double bandNeighbour(const std::vector<BandStation>& list, double tunedHz, int dir) {
+    if (dir == 0) { return tunedHz; }
+    double next = 0.0, end = 0.0;   // the nearest beyond the tuned one, and where the other end is
+    for (const BandStation& s : list) {
+        const bool beyond = dir > 0 ? s.hz > tunedHz + 2000.0 : s.hz < tunedHz - 2000.0;
+        if (beyond && (next == 0.0 || (dir > 0 ? s.hz < next : s.hz > next))) { next = s.hz; }
+        if (end == 0.0 || (dir > 0 ? s.hz < end : s.hz > end)) { end = s.hz; }
+    }
+    return next > 0.0 ? next : (end > 0.0 ? end : tunedHz);
+}
+
+std::vector<Act> actsForBandStation(const RadioIn& radio, double hz) {
+    std::vector<Act> out;
+    if (!(hz > 0.0) || !std::isfinite(hz)) { return out; }
+    if (!(radio.spanHz > 0.0 && std::fabs(hz - radio.centreHz) <= 0.4 * radio.spanHz)) { out.push_back({ActKind::SetCentre, hz}); }
+    out.push_back({ActKind::Tune, hz});
+    return out;
 }
 
 }  // namespace foxsdr::simpleview

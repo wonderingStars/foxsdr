@@ -8,6 +8,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "kit_publish.hpp"
+#include "simple_view_logic.hpp"
 
 #include <algorithm>
 #include <string>
@@ -20,8 +21,6 @@ namespace foxsdr::slintkit {
 
 namespace {
 constexpr int kSortDistanceIndex = 5;   // gui/track_metrics.hpp trackSortKeyForMenuIndex: the menu's sixth key is Distance
-constexpr double kFaceSpanHomeDeg = 6.0;    // the width of the Aircraft map around a saved position: about as far as an aircraft is heard from a rooftop
-constexpr double kFaceSpanHeardDeg = 3.0;   // ...and the closest it opens around what is heard when no position is saved
 }  // namespace
 
 int KitPublisher::faceIndex(const std::string& file, Section s) {
@@ -76,17 +75,11 @@ void KitPublisher::faceFrameMap(const std::string& file, bool haveHome, double l
     if (r == nullptr || faceFramed_ == r->name) { return; }
     MapPage* pg = findMapPage(kit_.mapPages(), r->name);
     if (pg == nullptr) { return; }   // the plugin has no map page yet: asked again on the next tick
-    if (haveHome) {
-        pg->centreLat = latDeg;
-        pg->centreLon = lonDeg;
-        pg->spanDeg = kFaceSpanHomeDeg;
-    } else {
-        std::vector<cascade::core::HostTrack> mine;
-        for (const cascade::core::HostTrack& t : kit_.tracks()) { if (t.plugin == r->name) { mine.push_back(t); } }
-        const MapSurface& ms = surfaceFor(r->name);
-        if (!fitView(mine, pg->centreLat, pg->centreLon, pg->spanDeg, ms.h > 0 ? static_cast<double>(ms.w) / ms.h : 1.6)) { return; }   // nothing heard with a position yet
-        pg->spanDeg = std::max(pg->spanDeg, kFaceSpanHeardDeg);
-    }
+    std::vector<cascade::core::HostTrack> mine;
+    for (const cascade::core::HostTrack& t : kit_.tracks()) { if (t.plugin == r->name) { mine.push_back(t); } }
+    const MapSurface& ms = surfaceFor(r->name);
+    const double aspect = ms.h > 0 ? static_cast<double>(ms.w) / ms.h : 1.6;
+    if (!foxsdr::simpleview::frameFaceView(haveHome, latDeg, lonDeg, mine, aspect, pg->centreLat, pg->centreLon, pg->spanDeg)) { return; }   // nothing to open round yet
     pg->viewFitted = true;
     pg->followedId.clear();
     faceFramed_ = r->name;

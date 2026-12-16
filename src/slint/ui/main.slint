@@ -618,6 +618,7 @@ export component MainWindow inherits Window {
 
         // ===================== RECEIVER STRIP (104) =====================
         Rectangle {
+            visible: !SimpleView.active;   // under the Simple view nothing of this window answers or takes the keyboard
             height: Theme.strip-h + sb.row2-h; background: Theme.strip;
             Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
             // THE ROW HOLDS ITS WIDTH (6.38.3): a layout's minimum width travels up through every parent that has no width of its own,
@@ -767,6 +768,7 @@ export component MainWindow inherits Window {
 
         // ===================== BODY =====================
         HorizontalLayout {
+            visible: !SimpleView.active;   // under the Simple view nothing of this window answers or takes the keyboard
             spacing: 0px;
 
             Rectangle { // ICON RAIL (64)

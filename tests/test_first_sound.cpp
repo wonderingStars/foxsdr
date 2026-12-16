@@ -460,6 +460,40 @@ void testAStoppedReceiverIsStartedAndSlowStepsStayInBudget() {
 
 // A SOURCE THE PERSON CHOOSES ENDS IT, whatever they chose (0.99.119): the signal generator picked again and a file leave no radio open, so the open flags never showed it
 // and the radio was opened over the choice a moment later.
+// "LOOK FOR STATIONS AGAIN" NEVER CHOOSES A SOURCE (0.99.122): with the test radio, a file or a sound card chosen no radio is open, and a radio that is listed is left alone.
+// It was opened, and saved as the person's choice. The same words are said on the page when the open radio cannot receive the band.
+void testLookAgainNeverChoosesASource() {
+    Radio r;                                   // nothing open, an RTL-SDR and a USRP listed
+    r.picks = 2;
+    r.soapyId = "soapy:driver=uhd";
+    r.soapyScanned = true;
+    fsn::Controller c;
+    c.lookAgain();
+    drive(c, r);
+    CHECK(c.result() == fsn::Result::NoRadio);
+    CHECK(!logged(r, "open") && !logged(r, "scan") && !logged(r, "centre") && !logged(r, "tune") && !logged(r, "rate"));
+    CHECK(!c.refusal().empty());
+    CHECK(c.line().empty());
+
+    Radio shortWave;                           // an open radio that stops below the band
+    shortWave.open = true;
+    shortWave.rangeKnown = true;
+    shortWave.rangeLo = 500e3;
+    shortWave.rangeHi = 30e6;
+    fsn::Controller c2;
+    c2.lookAgain();
+    drive(c2, shortWave);
+    CHECK(c2.result() == fsn::Result::NotFmRadio);
+    CHECK(!logged(shortWave, "open") && !logged(shortWave, "centre") && !logged(shortWave, "tune"));
+    CHECK(!c2.refusal().empty() && c2.refusal() != c.refusal());
+
+    Radio bare;                                // the first run's own look says nothing this way
+    bare.nativeListed = false;
+    fsn::Controller first;
+    drive(first, bare);
+    CHECK(first.refusal().empty());
+}
+
 void testAChoiceOfSourceEndsIt() {
     // chosen before any radio is listed; the radio appears afterwards and is left alone
     Radio r;
@@ -1021,6 +1055,16 @@ void testTheHostPicksRadios() {
         for (int i = 0; i < 80; ++i) { h.tick(idleState(), 1000.0 + i * 0.1); }
         CHECK(opened(d) == "soapy:driver=uhd,serial=31AB");
     }
+    // asked again with no radio open (the test radio, a file, a sound card): nothing is selected or scanned
+    {
+        FakeDesk d;
+        d.rows = {{"rtlsdr:serial=1", "rtlsdr:serial=1"}};
+        fsn::FirstSoundHost h(d.io(), fsn::Band{});
+        h.lookAgain();
+        for (int i = 0; i < 80; ++i) { h.tick(idleState(), 1000.0 + i * 0.1); }
+        CHECK(d.sent.empty());
+        CHECK(!h.refusal().empty());
+    }
     // the test seam: only the radios of the named drivers
     {
         FakeDesk d;
@@ -1047,6 +1091,7 @@ int main(int argc, char** argv) {
     testASlowOpenIsWaitedFor();
     testThePersonWins();
     testLookAgainSweepsTheBandWithTheOpenRadio();
+    testLookAgainNeverChoosesASource();
     testAChoiceOfSourceEndsIt();
     testWhereItRuns();
     testAStoppedReceiverIsStartedAndSlowStepsStayInBudget();

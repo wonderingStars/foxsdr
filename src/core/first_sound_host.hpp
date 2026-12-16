@@ -44,6 +44,7 @@ public:
     const Controller& controller() const { return controller_; }
     // The one line to show now ("" none): from the end until the person tunes somewhere else, or kLineS seconds.
     const std::string& line() const { return line_; }
+    std::string refusal() const { return controller_.refusal(); }
     ~FirstSoundHost();
     FirstSoundHost(const FirstSoundHost&) = delete;
     FirstSoundHost& operator=(const FirstSoundHost&) = delete;
