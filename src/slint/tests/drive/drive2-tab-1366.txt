@@ -1,5 +1,6 @@
 #! frames=500 size=1366x768
-# drive2-tab-1366 (drive fixes 2, item 9): at 1366 wide Tab reaches the search box, the frequency figures, the mode picker and the squelch AUTO key, in reading order (title bar, then the strip left to right; since 0.99.119 the Channels key of lane CH1 is one stop between STOP and the lock, so the figures are the tenth stop); Enter or Space press them. state focus.place names the strip's and title bar's keyboard scopes that took the focus last (ui/theme.slint FocusProbe).
+# CHANGED 2026-12-16: the notifications bell is shown only when there is something to show (98c7ca25b), so on a new profile it is not a stop: search plus EIGHT presses reach the figures (the ninth stop), not nine.
+# drive2-tab-1366 (drive fixes 2, item 9): at 1366 wide Tab reaches the search box, the frequency figures, the mode picker and the squelch AUTO key, in reading order (title bar, then the strip left to right; since 0.99.119 the Channels key of lane CH1 is one stop between STOP and the lock, so the figures are the ninth stop while the bell is empty); Enter or Space press them. state focus.place names the strip's and title bar's keyboard scopes that took the focus last (ui/theme.slint FocusProbe).
 # BY DESIGN not reached: a DISABLED control is not in the Tab ring (ui/keys.slint KeyScope enabled: root.enabled, and sliders.slint auto-focus enabled): on the signal generator the GAIN slider and its AUTO key (no gain stage) and BIAS TEE (no bias tee on this radio) are disabled.
 10 state running == 1
 # CHANGED 2026-12-14 (main session's ruling): the mode key (lane MS1: Simple / Standard / Legacy, top left of every window) sits first on screen, so it is the FIRST stop of the Tab ring and
@@ -22,7 +23,6 @@ state focus.place == "key:Standard"
 +8 state mode.state contains "open=0"
 +2 key tab
 state focus.place == search
-+2 key tab
 +2 key tab
 +2 key tab
 +2 key tab
