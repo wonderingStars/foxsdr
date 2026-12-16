@@ -18,6 +18,8 @@
 
 #include "main.h"
 
+#include "core/i18n.hpp"
+
 #ifndef SLINT_FEATURE_EXPERIMENTAL
 #define SLINT_FEATURE_EXPERIMENTAL 1
 #endif
@@ -164,6 +166,142 @@ std::string retunedSentence(const std::string& what) { return "Retuned for " + w
 // lane MU2: a data decoder has no sound to play - its own sentence (@tr("Sound is off while {} is decoding; it has no sound to play."))
 std::string dataOnlySentence(const std::string& who) { return "Sound is off while " + who + " is decoding; it has no sound to play."; }
 
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// LANE SV2 (0.99.122, the release drive's fault B): THE NOTICES ARE READ WHOLE. With AIS running, German cut "Retuned for AIS" to "Neu ..." and the sound-off sentence in the middle, and the first
+// notice lay on the status lamp. When the width is short the bar gives way in this order: the three keys on the right fold behind one "More" key, then the sentences are set smaller (never under
+// 8 px), then on two lines, and only then are they cut, with the whole sentence in the tip. "Stop plugin" and "Go back" are always whole, the lamp is never covered, and with no notice up
+// nothing is different. English, German, French and Russian at 1024 and 1280. Each notice says how it was set with a mark that draws nothing: StatusNote::fit-mark, as wide as the type size in
+// px and as high as the number of lines (3 = cut).
+struct Fit { float font; int lines; };
+std::vector<Fit> noticeFits(const slint::ComponentHandle<MainWindow>& ui) {
+    std::vector<Fit> out;
+    for (const auto& e : Eh::find_by_element_id(ui, "StatusNote::fit-mark")) { out.push_back({e.size().width, static_cast<int>(e.size().height + 0.5f)}); }
+    return out;
+}
+std::string withName(const char* english, const std::string& name) {
+    std::string t = cascade::i18n::tr(english);
+    const auto at = t.find("{}");
+    if (at != std::string::npos) { t.replace(at, 2, name); }
+    return t;
+}
+
+void checkNoticesReadWhole(const slint::ComponentHandle<MainWindow>& ui) {
+    auto& wm = ui->global<WorkspaceModel>();
+    int adds = 0, asks = 0, reports = 0, stops = 0, backs = 0;
+    wm.on_add_open_requested([&] { ++adds; });
+    ui->on_feature_request_clicked([&] { ++asks; });
+    ui->on_bug_report_clicked([&] { ++reports; });
+    ui->on_stop_muting_plugin([&] { ++stops; });
+    ui->on_retune_go_back([&] { ++backs; });
+    ui->set_pages(modelOf(std::vector<PageTab>{}));
+    ui->set_bank_index(0);
+    ui->set_view_index(0);
+    const char* picDir = std::getenv("FOXSDR_D1_PICTURES");
+    const auto set = [&](const std::string& muted, const std::string& retuned) {
+        ui->set_muted_by(ss(muted)); ui->set_muted_own(ss("")); ui->set_muted_data_only(ss(muted)); ui->set_playing_note(ss("")); ui->set_starved_note(ss(""));
+        ui->set_hold_attention(false); ui->set_retuned_for(ss(retuned)); ui->set_updates_note(ss("")); ui->set_updates_note_tip(ss(""));
+    };
+    for (const std::string lang : {"en", "de", "fr", "ru"}) {   // English first: a bundled language cannot be switched back off
+        if (lang != "en") {
+            cascade::i18n::setLanguage(lang);
+            CHECKV(slint::select_bundled_translation(lang), "the %s words are not bundled in this program", lang.c_str());
+        }
+        const std::string stopW = cascade::i18n::tr("Stop plugin"), backW = cascade::i18n::tr("Go back"), moreW = cascade::i18n::tr("More");
+        const std::string addW = cascade::i18n::tr("Add a radio"), askW = cascade::i18n::tr("Request a feature"), bugW = cascade::i18n::tr("Report a bug / dislike");
+        const std::string sound = withName("Sound is off while {} is decoding; it has no sound to play.", "AIS"), retune = withName("Retuned for {}", "AIS");
+        wm.set_can_add(true);
+        wm.set_add_key(ss(addW));
+        const char* L = lang.c_str();
+        const auto renderAt = [&](std::uint32_t w) { ui->set_win_w(static_cast<float>(w)); ui->set_win_h(700.f); render(ui, w, 700); return render(ui, w, 700); };
+        // what each notice and its key take when there is room for everything
+        set("AIS", "AIS");
+        renderAt(1920);
+        const auto soundN = textBox(ui, sound), retuneN = textBox(ui, retune);
+        const auto stopN = keyBox(ui, stopW), backN = keyBox(ui, backW);
+        CHECKV(soundN && retuneN && stopN && backN, "%s: the notices are not found at 1920", L);
+        if (!(soundN && retuneN && stopN && backN)) { continue; }
+        for (const std::uint32_t w : {1024u, 1280u}) {
+            const float W = static_cast<float>(w);
+            for (const int state : {0, 1, 2, 3}) {   // none, the sound notice, the retune notice, both
+                const bool hasSound = state == 1 || state == 3, hasRetune = state >= 2;
+                set(hasSound ? "AIS" : "", hasRetune ? "AIS" : "");
+                const Frame f = renderAt(w);
+                if (picDir) { f.savePng(std::string(picDir) + "/notices-" + lang + "-" + std::to_string(w) + "-" + std::to_string(state) + ".png"); }
+                const auto more = keyBox(ui, moreW);
+                const auto fits = noticeFits(ui);
+                const std::size_t wanted = (hasSound ? 1u : 0u) + (hasRetune ? 1u : 0u);
+                CHECKV(fits.size() == wanted, "%s %u state %d: %d notices say how they are set, wanted %d", L, w, state, static_cast<int>(fits.size()), static_cast<int>(wanted));
+                for (const Fit& ft : fits) { CHECKV(ft.lines == 1 && ft.font == 11.f, "%s %u state %d: a notice is set at %.0f px on %d lines (3 = cut); folding the keys leaves room for it whole", L, w, state, ft.font, ft.lines); }
+                if (state == 0) {
+                    CHECKV(!more.has_value() && keyBox(ui, askW) && keyBox(ui, bugW) && keyBox(ui, addW), "%s %u with no notice: the three keys are not as they were", L, w);
+                    continue;
+                }
+                const auto chips = Eh::find_by_element_id(ui, "MainWindow::chips-area");
+                CHECKV(chips.size() == 1 && chips[0].size().width >= 19.f, "%s %u state %d: the status lamp is covered (the chips have %.0f px)", L, w, state, chips.size() == 1 ? chips[0].size().width : -1.f);
+                const float chipsEnd = chips.size() == 1 ? chips[0].absolute_position().x + chips[0].size().width : 0.f;
+                const auto clock = keyBox(ui, cascade::i18n::tr("Clock"));
+                CHECKV(clock && clock->x1 <= W + 0.01f, "%s %u state %d: the clock is not whole", L, w, state);
+                const auto ask = keyBox(ui, askW);
+                const float rightFrom = more ? more->x0 : (ask ? ask->x0 : W);
+                std::vector<Box> notes;
+                const auto check = [&](bool present, const std::string& words, const Box& natural, const std::string& keyWords, const Box& keyNatural, int& calls) {
+                    if (!present) { return; }
+                    const auto note = textBox(ui, words);
+                    const auto key = keyBox(ui, keyWords);
+                    CHECKV(note && key, "%s %u state %d: '%s' or its key is missing", L, w, state, words.c_str());
+                    if (!note || !key) { return; }
+                    CHECKV(note->w() >= natural.w() - 0.6f, "%s %u state %d: '%s' is given %.0f px of the %.0f it needs", L, w, state, words.c_str(), note->w(), natural.w());
+                    CHECKV(note->x0 >= chipsEnd - 0.5f && note->x1 <= rightFrom + 0.5f, "%s %u state %d: '%s' (x %.0f..%.0f) lies on the chips (to %.0f) or on the keys (from %.0f)", L, w, state, words.c_str(), note->x0, note->x1, chipsEnd, rightFrom);
+                    CHECKV(key->w() >= keyNatural.w() - 0.5f && key->x1 <= note->x1 + 0.5f, "%s %u state %d: the '%s' key is not whole (%.0f of %.0f px)", L, w, state, keyWords.c_str(), key->w(), keyNatural.w());
+                    for (const Box& o : notes) { CHECKV(!o.hits(*note), "%s %u state %d: the two notices lie on each other", L, w, state); }
+                    notes.push_back(*note);
+                    calls = 0;
+                    click(ui->window(), key->cx(), key->cy());
+                    CHECKV(calls == 1, "%s %u state %d: a click on '%s' gave %d calls", L, w, state, keyWords.c_str(), calls);
+                };
+                check(hasSound, sound, *soundN, stopW, *stopN, stops);
+                check(hasRetune, retune, *retuneN, backW, *backN, backs);
+                // a folded key is still one press away: each of the three is in the menu under "More" and does what its key did
+                if (more) {
+                    struct Entry { std::string words; int* calls; };
+                    for (const Entry& en : {Entry{addW, &adds}, Entry{askW, &asks}, Entry{bugW, &reports}}) {
+                        click(ui->window(), more->cx(), more->cy());
+                        renderAt(w);
+                        const auto item = keyBox(ui, en.words);
+                        CHECKV(item.has_value(), "%s %u state %d: '%s' is not in the menu under More", L, w, state, en.words.c_str());
+                        if (!item) { continue; }
+                        CHECKV(item->x0 >= 0.f && item->x1 <= W && item->y0 >= 0.f && item->y1 <= 700.f, "%s %u: the menu runs off the window", L, w);
+                        *en.calls = 0;
+                        click(ui->window(), item->cx(), item->cy());
+                        CHECKV(*en.calls == 1, "%s %u state %d: a click on '%s' in the menu gave %d calls", L, w, state, en.words.c_str(), *en.calls);
+                        renderAt(w);
+                    }
+                }
+            }
+        }
+        // the order of giving way, past what folding can do: a long list of plugins is set smaller or on two lines, not cut; an impossible one is cut, the keys stay whole, the sentence stays whole in the tree
+        for (const int times : {1, 6}) {
+            std::string names = kLongMuted;
+            for (int i = 1; i < times; ++i) { names += std::string(", ") + kLongMuted; }
+            set(names, "AIS");
+            renderAt(1024);
+            const auto fits = noticeFits(ui);
+            CHECKV(fits.size() == 2, "%s long x%d: %d notices", L, times, static_cast<int>(fits.size()));
+            if (fits.size() == 2) {
+                const Fit& ft = fits[0];
+                CHECKV(ft.font >= 8.f, "%s long x%d: set at %.0f px, under 8", L, times, ft.font);
+                if (times == 1) { CHECKV(ft.lines <= 2 && (ft.lines == 2 || ft.font < 11.f), "%s: the long sentence at 1024 is at %.0f px on %d lines; it must be set smaller or on two lines, not cut", L, ft.font, ft.lines); }
+                else { CHECKV(ft.lines == 3, "%s: the impossible sentence says %d lines; it cannot fit and must be cut", L, ft.lines); }
+            }
+            CHECKV(textBox(ui, withName("Sound is off while {} is decoding; it has no sound to play.", names)).has_value(), "%s long x%d: the whole sentence is not in the tree", L, times);
+            const auto stop = keyBox(ui, stopW), back = keyBox(ui, backW);
+            CHECKV(stop && back && stop->w() >= stopN->w() - 0.5f && back->w() >= backN->w() - 0.5f && !stop->hits(*back), "%s long x%d: the two keys are not whole", L, times);
+        }
+        set("", "");
+    }
+}
+
 }  // namespace
 
 // ============================================================================================================================================================================
@@ -283,8 +421,14 @@ int runStatusNoteChecks() {
             const auto req = keyBox(ui, "Request a feature");
             const auto rep = keyBox(ui, "Report a bug / dislike");
             const auto clk = keyBox(ui, "Clock");
-            CHECKV(req && rep && clk, "%ux%u '%s': the bar's own keys went missing", sz.w, sz.h, st.name);
-            if (req && rep && clk && reqBase && repBase && clockBase) {
+            // 0.99.122 (fault B): when the notices need their room the bar's own keys fold behind one "More" key, and only then. The old expectation "they never move" holds while they are unfolded.
+            const auto more = keyBox(ui, "More");
+            CHECKV(clk && (more ? (!req && !rep) : (req && rep)), "%ux%u '%s': the bar's own keys went missing", sz.w, sz.h, st.name);
+            if (more && clk && clockBase) {
+                CHECKV(std::fabs(clk->x0 - clockBase->x0) < 0.5f && more->x1 <= clk->x0 + 0.5f, "%ux%u '%s': the clock moved, or the More key lies on it", sz.w, sz.h, st.name);
+                for (const auto* n : {&stop, &back, &openKey}) { if (*n) { CHECKV(!(*n)->hits(*more) && !(*n)->hits(*clk), "%ux%u '%s': a note key lies on More or the clock", sz.w, sz.h, st.name); } }
+                if (stop && back) { CHECKV(!stop->hits(*back), "%ux%u '%s': the two note keys lie on each other", sz.w, sz.h, st.name); }
+            } else if (req && rep && clk && reqBase && repBase && clockBase) {
                 CHECKV(std::fabs(rep->x0 - repBase->x0) < 0.5f && std::fabs(rep->x1 - repBase->x1) < 0.5f && std::fabs(clk->x0 - clockBase->x0) < 0.5f && std::fabs(req->x0 - reqBase->x0) < 0.5f,
                        "%ux%u '%s': the bar's own keys moved (Report x %.0f was %.0f, clock x %.0f was %.0f)", sz.w, sz.h, st.name, rep->x0, repBase->x0, clk->x0, clockBase->x0);
                 CHECKV(rep->x1 <= static_cast<float>(W) + 0.01f && clk->x1 <= static_cast<float>(W) + 0.01f, "%ux%u '%s': the Report key or the clock runs off the window (%.0f, %.0f)", sz.w, sz.h, st.name, rep->x1, clk->x1);
@@ -381,6 +525,7 @@ int runStatusNoteChecks() {
     ui->set_notifications(2);
     settle(std::chrono::milliseconds(30));
     CHECKV(keyBox(ui, "Notifications").has_value(), "the bell is missing with 2 notifications");
+    checkNoticesReadWhole(ui);
     return testSummary("test_slint_main_notes");
 }
 
