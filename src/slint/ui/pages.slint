@@ -720,7 +720,7 @@ export component PageBody inherits Rectangle {
                 Key { label: @tr("Show all"); small: true; min-w: 0px; tooltip: @tr("Show every plugin's lines again"); clicked => { KitEvents.page-output-show-all(root.index); } }
                 Rectangle { horizontal-stretch: 1; }
             }
-            LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening..."); clear-shown: !root.page.simple && !root.bare;
+            LogView { vertical-stretch: 1; lines: root.page.lines; follow: root.page.follow; count-text: root.page.count-text; empty-text: @tr("Listening..."); clear-shown: !root.page.simple && !root.bare; follow-shown: !root.bare;
                 clear-clicked => { root.log-clear(root.index); } copy-clicked => { root.log-copy(root.index); } follow-toggled(v) => { root.log-follow(root.index, v); } }
         }
         // 2 picture

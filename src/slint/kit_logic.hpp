@@ -52,6 +52,21 @@ struct Preset {
     std::string label;
 };
 
+// THE DECODER OUTPUT'S FILTER, BORROWED by Simple's text page and given back as it was found (lane SV2): a person who had that page open in Standard finds it as they left it
+struct FilterLoan {
+    bool held = false;
+    std::string found;
+    std::string take(const std::string& current, const std::string& mine) {      // asked again while held: what was found stays
+        if (!held) { found = current; held = true; }
+        return mine;
+    }
+    std::string giveBack(const std::string& current) {                           // nothing held: nothing touched
+        if (!held) { return current; }
+        held = false;
+        return found;
+    }
+};
+
 struct PluginRow {
     std::string name;      // the display name (PLUGINS name)
     std::string file;      // the module file, the key every op takes (PLUGINS detail)

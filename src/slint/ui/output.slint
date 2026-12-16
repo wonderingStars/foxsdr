@@ -57,6 +57,7 @@ export component LogView inherits Rectangle {
     in property <string> follow-text: @tr("Follow");
     in property <string> clear-text: @tr("Clear");
     in property <bool> clear-shown: true;                // SIMPLE PLUGIN MENUS: one plugin's lines have no Clear (it would clear every plugin's)
+    in property <bool> follow-shown: true;               // the Simple view's list keeps the newest on top: there is nothing to follow
     in property <string> copy-text: @tr("Copy");           // screen lane C, W16c: the decoder text to the clipboard
     // ---- how it behaves ----
     in property <bool> enabled: true;                    // the bar's two controls; the log itself always scrolls
@@ -190,14 +191,15 @@ export component LogView inherits Rectangle {
     follow-box := Checkbox {
         x: root.pad-h;
         y: (root.bar-h - Theme.hairline - self.height) / 2;
-        width: 22px + follow-word.preferred-width + 4px;
+        width: root.follow-shown ? 22px + follow-word.preferred-width + 4px : 0px;
+        visible: root.follow-shown;
         label: root.follow-text;
         checked <=> root.follow;
         enabled: root.enabled;
         toggled(on) => { root.follow-toggled(on); }
     }
     clear-key := Key {
-        x: follow-box.x + follow-box.width + 8px;
+        x: follow-box.x + follow-box.width + (root.follow-shown ? 8px : 0px);
         y: 5px;
         width: root.clear-shown ? self.preferred-width : 0px;
         visible: root.clear-shown;

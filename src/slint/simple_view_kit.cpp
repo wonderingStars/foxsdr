@@ -56,7 +56,7 @@ int KitPublisher::faceOpen(const std::string& file, Section s, bool nearestFirst
         }
     } else if (s == Section::Output) {
         // its decoded lines and nobody else's (Standard opens this page only for some plugins, and unfiltered when it was open already)
-        outputFilter_ = r->name;
+        outputFilter_ = outputLoan_.take(outputFilter_, r->name);
         if (findPage("output") == nullptr) {
             openPage("output", 1, "", "", cascade::i18n::tr("Decoder output"));
             faceOpened_.insert("output");
@@ -96,6 +96,7 @@ void KitPublisher::faceFrameMap(const std::string& file, bool haveHome, double l
 void KitPublisher::faceRelease(bool leaving) {
     facePage_.clear();
     faceNewestFirst_.clear();
+    outputFilter_ = outputLoan_.giveBack(outputFilter_);   // Standard's decoder output page shows what it showed
     if (leaving) { faceFramed_.clear(); }
     if (faceSort_.held) {
         MapSurface& ms = surfaceFor(faceSort_.plugin);

@@ -345,6 +345,18 @@ int main() {
         }
         CHECKV(find("NOAA 15").empty(), "a preset key shows in the generic face");
     }
+    // a plugin's decoded lines (the text page, newest on top): no "Follow" box, which could not be ticked there
+    {
+        PageTab text = tablePage();
+        text.kind = 1;
+        ui->set_pages(modelOf(std::vector<PageTab>{mapPage(), tablePage(), text}));
+        G.set_page_index(2);
+        show().savePng(shotDir() + "simple-text-list.png");
+        CHECKV(!find("Copy").empty(), "the text page is not drawn");
+        CHECKV(find("Follow").empty(), "a Follow box stands on a list that keeps the newest on top");
+        G.set_page_index(1);
+        ui->set_pages(modelOf(std::vector<PageTab>{mapPage(), tablePage()}));
+    }
     // nothing yet: one line, never an empty frame
     G.set_page_index(-1);
     G.set_face(4);
