@@ -209,9 +209,13 @@ component StatusNote inherits Rectangle {
     fit-mark := Rectangle { x: 0px; y: 0px; width: root.size; height: root.one-line ? 1px : root.shortened ? 3px : 2px; }
     HorizontalLayout {
         padding-left: 8px; padding-right: 2px; spacing: 6px;
-        words := Text {
-            text: root.text; color: Theme.fg; font-family: Theme.font-ui; font-size: root.size;
-            width: root.words-w; wrap: root.one-line ? no-wrap : word-wrap; vertical-alignment: center; overflow: elide; accessible-role: none;
+        // a cut sentence starts at the top: centred, the whole wrapped text was centred and the strip showed its second line without its beginning
+        VerticalLayout {
+            padding-top: root.shortened ? 3px : 0px;
+            words := Text {
+                text: root.text; color: Theme.fg; font-family: Theme.font-ui; font-size: root.size;
+                width: root.words-w; wrap: root.one-line ? no-wrap : word-wrap; vertical-alignment: root.shortened ? top : center; overflow: elide; accessible-role: none;
+            }
         }
         VerticalLayout { alignment: center;
             note-key := Key { label: root.key-label; small: true; min-w: 0px; tooltip: root.key-tooltip; clicked => { root.key-clicked(); } }
