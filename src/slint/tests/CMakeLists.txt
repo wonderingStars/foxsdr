@@ -917,3 +917,25 @@ endif()
 if(TARGET test_slint_spectrum)
     target_link_libraries(test_slint_spectrum PRIVATE slint_i18n)
 endif()
+
+# The TRANSMIT page's captions are read in German, French and Russian (fault F, 0.99.122): those three catalogues, bundled under the test's own name as test_slint_main_notes does.
+find_package(Python3 QUIET COMPONENTS Interpreter)
+if(TARGET test_slint_transmit AND Python3_Interpreter_FOUND)
+    set(_tx_lang_dir "${CMAKE_CURRENT_BINARY_DIR}/tx-lang")
+    set(_tx_po_dir "${CMAKE_CURRENT_BINARY_DIR}/tx-translations")
+    set(_tx_po_stamp "${_tx_po_dir}/translations.stamp")
+    set(_tx_catalogues "${FOXSDR_REPO_ROOT}/resources/lang/de.json" "${FOXSDR_REPO_ROOT}/resources/lang/fr.json" "${FOXSDR_REPO_ROOT}/resources/lang/ru.json")
+    file(COPY ${_tx_catalogues} DESTINATION "${_tx_lang_dir}")
+    file(GLOB_RECURSE _tx_ui_files CONFIGURE_DEPENDS "${FOXSDR_SLINT_UI_DIR}/*.slint")
+    add_custom_command(
+        OUTPUT "${_tx_po_stamp}"
+        COMMAND "${Python3_EXECUTABLE}" "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${FOXSDR_SLINT_UI_DIR}" "${_tx_lang_dir}" "${_tx_po_dir}" --domain test_slint_transmit --stamp "${_tx_po_stamp}" --quiet
+        DEPENDS "${FOXSDR_REPO_ROOT}/tools/slint-po.py" ${_tx_catalogues} ${_tx_ui_files}
+        COMMENT "test_slint_transmit: German, French and Russian words"
+        VERBATIM)
+    add_custom_target(test_slint_transmit-translations DEPENDS "${_tx_po_stamp}")
+    add_dependencies(test_slint_transmit test_slint_transmit-translations)
+    set_property(TARGET test_slint_transmit PROPERTY SLINT_BUNDLE_TRANSLATIONS "${_tx_po_dir}")
+    set_property(TARGET test_slint_transmit PROPERTY SLINT_NO_DEFAULT_TRANSLATION_CONTEXT ON)
+    add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/transmit_specimen.h" APPEND DEPENDS "${_tx_po_stamp}")
+endif()

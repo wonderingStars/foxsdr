@@ -392,8 +392,9 @@ export component TransmitPage inherits Rectangle {
 
             // --- the radio ---------------------------------------------------------
             HorizontalLayout { spacing: 8px; height: Theme.key-h; alignment: start;
-                Caption { label: @tr("RADIO"); width: 48px; }
-                addr := LineInput { value: root.model.address; enabled: root.model.address-enabled; name: @tr("RADIO"); mono: true; width: 260px; tooltip: root.model.open-tip;
+                // a caption is as wide as its words, never under the figure it had; what stands beside it gives the room, so the row ends where it did
+                radiocap := Caption { label: @tr("RADIO"); width: max(48px, self.preferred-width + 1px); }
+                addr := LineInput { value: root.model.address; enabled: root.model.address-enabled; name: @tr("RADIO"); mono: true; width: 260px - (radiocap.width - 48px); tooltip: root.model.open-tip;
                     edited(t) => { root.address-edited(t); } committed(t) => { root.address-edited(t); } }
                 if !root.model.have : Key { label: @tr("Open"); enabled: root.model.open-enabled; tooltip: root.model.open-tip; clicked => { root.open-clicked(); } }
                 if root.model.have : Key { label: @tr("Close"); enabled: root.model.close-enabled; clicked => { root.close-clicked(); } }
@@ -423,15 +424,15 @@ export component TransmitPage inherits Rectangle {
 
             // --- the power ---------------------------------------------------------
             HorizontalLayout { spacing: 8px; height: 22px; alignment: start;
-                Caption { label: @tr("TX POWER"); width: 80px; }
-                Rectangle { width: 240px; Slider { y: (parent.height - self.height) / 2; width: parent.width; value: root.model.power; enabled: root.model.power-enabled; changed(v) => { root.power-changed(v); } } }
+                txcap := Caption { label: @tr("TX POWER"); width: max(80px, self.preferred-width + 1px); }
+                powerslot := Rectangle { width: 240px - (txcap.width - 80px); Slider { y: (parent.height - self.height) / 2; width: parent.width; value: root.model.power; enabled: root.model.power-enabled; changed(v) => { root.power-changed(v); } } }
                 Text { text: root.model.power-text; font-family: Theme.font-mono; font-size: Theme.font-small; color: Theme.fg; vertical-alignment: center; }
                 if root.model.power-note != "" : Text { text: root.model.power-note; font-size: Theme.font-small; color: Theme.chip-err-fg; vertical-alignment: center; }
             }
 
             // --- the input ---------------------------------------------------------
             HorizontalLayout { spacing: 8px; height: Theme.key-h; alignment: start;
-                Caption { label: @tr("INPUT"); width: 48px; }
+                inputcap := Caption { label: @tr("INPUT"); width: max(48px, self.preferred-width + 1px); }
                 SegGroup {
                     for c[i] in root.model.inputs : SegKey { label: c.label; tooltip: c.tip; on: root.model.input == i; enabled: root.model.inputs-enabled; min-w: 62px; clicked => { root.input-clicked(i); } }
                 }
@@ -441,8 +442,8 @@ export component TransmitPage inherits Rectangle {
 
             // --- the audio meter ---------------------------------------------------
             HorizontalLayout { spacing: 8px; height: 14px; alignment: start;
-                Caption { label: @tr("AUDIO"); width: 48px; }
-                Rectangle { width: 240px; LevelBar { y: (parent.height - self.height) / 2; width: parent.width; value: root.model.meter; } }
+                audiocap := Caption { label: @tr("AUDIO"); width: max(48px, self.preferred-width + 1px); }
+                meterslot := Rectangle { width: 240px - (audiocap.width - 48px); LevelBar { y: (parent.height - self.height) / 2; width: parent.width; value: root.model.meter; } }
             }
             Rectangle { height: Theme.hairline; background: Theme.line; }
 
