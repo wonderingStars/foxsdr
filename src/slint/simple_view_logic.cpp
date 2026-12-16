@@ -109,8 +109,8 @@ std::vector<RailItem> railOf(const std::vector<PluginRow>& rows) {
         it.label = !friendly.empty() ? friendly : shortPluginName(it.full);
         it.kind = faceKindOf(r);
         it.file = r.file;
-        // "running" is a plugin with something to run that is being fed: a tool that is merely loaded is not in use
-        it.running = slintkit::simpleKey(r) == slintkit::SimpleKey::Stop && cascade::core::pluginCapsHaveLifecycle(r.caps);
+        // "running" is a plugin the person STARTED (Start pins it, run mode 1). One merely awake on Auto is not in use: a manual tune wakes the audio decoders for 30 s
+        it.running = r.runMode == 1 && slintkit::simpleKey(r) == slintkit::SimpleKey::Stop && cascade::core::pluginCapsHaveLifecycle(r.caps);
         plugins.push_back(std::move(it));
     }
     // two keys never read the same: plugins whose short names collide keep their whole names
@@ -229,7 +229,7 @@ std::string memoryText(const Memory& m) {
     if (!list.empty()) { part("recent=" + list); }
     list.clear();
     for (const Started& s : m.started) {
-        if (goodRunId(s.runId)) { list += (list.empty() ? "" : ",") + s.runId + ":" + std::to_string(s.modeBefore) + ":" + (s.wasRunning ? "1" : "0"); }
+        if (goodRunId(s.runId)) { list += (list.empty() ? "" : ",") + s.runId + ":" + std::to_string(s.modeBefore) + ":" + (s.hadSound ? "2" : (s.wasRunning ? "1" : "0")); }
     }
     if (!list.empty()) { part("started=" + list); }
     if (m.haveRadio) {
@@ -250,7 +250,7 @@ Memory memoryOf(const std::string& text) {
             for (const std::string& one : splitOn(body, ',')) {
                 const std::vector<std::string> f = splitOn(one, ':');
                 if (f.size() != 3 || !goodRunId(f[0]) || (f[1] != "0" && f[1] != "2") || m.started.size() >= kStartedKept) { continue; }
-                m.started.push_back({f[0], f[1] == "2" ? 2 : 0, f[2] == "1"});
+                m.started.push_back({f[0], f[1] == "2" ? 2 : 0, f[2] == "1" || f[2] == "2", f[2] == "2"});
             }
         } else if (name == "radio") {
             const std::vector<std::string> f = splitOn(body, ',');
@@ -293,8 +293,8 @@ SwitchPlan planSwitch(Memory& m, const std::vector<PluginRow>& rows, const std::
         if (!toRun.empty() && s.runId == toRun) { kept.push_back(s); continue; }
         const PluginRow* r = rowOf(s.runId);
         if (r == nullptr || !r->loaded) { continue; }
-        if (!s.wasRunning) {
-            const bool muting = std::find(muteFiles.begin(), muteFiles.end(), r->file) != muteFiles.end();
+        const bool muting = std::find(muteFiles.begin(), muteFiles.end(), r->file) != muteFiles.end();
+        if (!s.wasRunning || (muting && !s.hadSound)) {
             plan.ops.push_back({PluginOpKind::Stop, r->file, 0, muting});
         }
         // AUTO is handed back; a plugin the person had STOPPED is left stopped by the stop above (or, if it was somehow running, stopped again)
@@ -306,7 +306,8 @@ SwitchPlan planSwitch(Memory& m, const std::vector<PluginRow>& rows, const std::
     if (to != nullptr && to->loaded && !to->switchedOff && cascade::core::pluginCapsHaveLifecycle(to->caps)) {
         const bool known = std::any_of(m.started.begin(), m.started.end(), [&](const Started& s) { return s.runId == toRun; });
         const bool runningNow = !to->stopped && !to->asleep;
-        if (!known && to->runMode != 1 && m.started.size() < kStartedKept) { m.started.push_back({toRun, to->runMode == 2 ? 2 : 0, runningNow}); }
+        const bool soundNow = runningNow && std::find(muteFiles.begin(), muteFiles.end(), to->file) != muteFiles.end();
+        if (!known && to->runMode != 1 && m.started.size() < kStartedKept) { m.started.push_back({toRun, to->runMode == 2 ? 2 : 0, runningNow, soundNow}); }
         if (!m.haveRadio && !to->presets.empty() && radio.tunedHz > 0.0) {
             m.haveRadio = true;
             m.tunedHz = radio.tunedHz;
