@@ -63,6 +63,21 @@ int main() {
     { Moment m = ok; m.tourMayStillCome = true; CHECK(!openByItself(m)); }
     { Moment m = ok; m.tourSeen = true; CHECK(!openByItself(m)); }
     { Moment m = ok; m.done = true; CHECK(!openByItself(m)); }
+    // AFTER THE FIRST-TIME SETUP, "no radio at all" is not news (0.99.122; the Classic window's rule): a person who said they have no radio yet was shown the page again.
+    // A radio that IS there and cannot be used still opens it, and a profile that never saw the setup behaves as before.
+    for (unsigned launch = 1; launch <= kAutoLaunches; ++launch) {
+        Moment m = ok;
+        m.memory.launches = launch;
+        m.programLaunches = launch;
+        m.noRadioOnUsb = true;
+        m.setupShown = true;
+        CHECK(!openByItself(m));
+        m.noRadioOnUsb = false;   // a radio is there
+        CHECK(openByItself(m));
+        m.noRadioOnUsb = true;
+        m.setupShown = false;     // the setup was never seen here
+        CHECK(openByItself(m));
+    }
     std::printf("test_slint_setup_auto: %d checks, %d failed\n", g_checks, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

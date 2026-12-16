@@ -331,7 +331,7 @@ void SignalPublisher::pollSetup() {
     setupRtlWrongDriver_ = false;
     for (const rs::Finding& x : f.items) { if (x.kind == rs::Kind::WrongDriver && x.family == rs::kFamilyRtl) { setupRtlWrongDriver_ = true; } }
     if (s.fake.empty()) { rs::noteFindings(f); }   // the setup.* count and the radio_found event for a radio present with no usable driver (once a session each; a synthetic machine says nothing)
-    if (s.autoRun) { autoNoRadio_ = f.showPage; }   // asked once, of the start-up check's answer (setup_auto.hpp)
+    if (s.autoRun) { autoNoRadio_ = f.showPage; autoNoRadioOnUsb_ = rs::noRadioOnUsb(f); }   // asked once, of the start-up check's answer (setup_auto.hpp)
     s.autoRun = false;
     if (fixReady || s.fix.on) {
         // The interface the one-click install may bind: assess() gives a target only to an RTL-SDR interface 0 that driver_policy.hpp allows (InstallWinUsb), on the wrong driver.
