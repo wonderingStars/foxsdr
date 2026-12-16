@@ -1019,6 +1019,23 @@ void PluginRunner::signalWorkersStop() {
     for (const std::shared_ptr<DecodeWorker>& w : workers) { w->requestStop(); }
 }
 
+namespace {
+// WHAT A STOPPED AUDIO DECODER'S THREAD HAD SAID AND NOBODY HAD COLLECTED (0.99.122): taken once the thread has ended, with the runner's lock
+// down, and put in the list once it is held again. Without this the last lines before a stop, a new rate or an unload were lost.
+struct LastWords {
+    std::string name;
+    std::string partial;
+    std::string text;
+};
+template <class Instances>
+void takeLastWords(Instances& dead, std::vector<LastWords>& out) {
+    for (auto& i : dead) {
+        std::string text;
+        if (i.lane && i.lane->monoInput() && i.lane->takeText(text)) { out.push_back({i.name, std::move(i.partial), std::move(text)}); }
+    }
+}
+}  // namespace
+
 std::vector<const DecodeWorker*> PluginRunner::stopWorkers(const std::vector<Instance>& audio, const std::vector<IqInstance>& iq,
                                                           const std::vector<ImageInstance>& image) {
     std::vector<DecodeWorker*> workers;
@@ -1527,6 +1544,9 @@ void PluginRunner::destroyInstances(std::unique_lock<stall::TaggedMutex>& lock) 
         if (!stillInside(i.worker)) { destroyOne(i.slot, i.key, i.api, i.handle); }
     }
     for (ProcessorInstance& p : deadProc) { destroyOne(p.slot, p.key, p.api, p.handle); }
+    std::vector<LastWords> last;
+    takeLastWords(deadAudio, last);
+    takeLastWords(deadImage, last);
     // The moved-out vectors are released here, with the lock still down: a
     // resampler's buffers are a free() and belong outside it too.
     deadAudio.clear();
@@ -1534,6 +1554,7 @@ void PluginRunner::destroyInstances(std::unique_lock<stall::TaggedMutex>& lock) 
     deadImage.clear();
     deadProc.clear();
     lock.lock();
+    for (LastWords& w : last) { absorbLocked(w.name, w.partial, w.text.data(), w.text.size()); }
 }
 
 namespace {
@@ -1659,11 +1680,15 @@ void PluginRunner::removePluginLocked(const std::string& key,
         if (!stillInside(i.worker)) { destroyOne(i.slot, i.key, i.api, i.handle); }
     }
     for (ProcessorInstance& p : deadProc) { destroyOne(p.slot, p.key, p.api, p.handle); }
+    std::vector<LastWords> last;
+    takeLastWords(deadAudio, last);
+    takeLastWords(deadImage, last);
     deadAudio.clear();
     deadIq.clear();
     deadImage.clear();
     deadProc.clear();
     lock.lock();
+    for (LastWords& w : last) { absorbLocked(w.name, w.partial, w.text.data(), w.text.size()); }
 }
 
 void PluginRunner::processAudio(const float* mono, std::size_t frames) {

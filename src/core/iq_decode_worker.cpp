@@ -320,6 +320,20 @@ void DecodeWorker::run() {
                              [this] { return nudged_ || stop_.load(std::memory_order_acquire); });
         nudged_ = false;
     }
+    // WHAT WAS QUEUED FOR AN AUDIO DECODER IS STILL DECODED (0.99.122). Handed over inline it would have been before the stop could happen, and
+    // the end of a message is in those blocks. Bounded, well inside the wait the stopper gives this thread: a decoder that is hopelessly
+    // behind loses what is left, as it was already losing blocks.
+    {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+        for (const std::shared_ptr<DecodeLane>& lane : lanes_) {
+            if (!lane->monoInput()) { continue; }
+            while (std::chrono::steady_clock::now() < until) {
+                const std::lock_guard<std::timed_mutex> call(callMutex_);
+                beat.beat("decode");
+                if (!service(*lane)) { break; }
+            }
+        }
+    }
     {
         std::lock_guard<std::mutex> lock(waitMutex_);
         done_ = true;

@@ -43,6 +43,7 @@ struct Handle {
     std::uint64_t firstBlock = 0;
     std::uint64_t lastBlock = 0;
     std::uint64_t blocks = 0;
+    std::string said;
 };
 
 std::atomic<int> g_createMs{0};
@@ -58,6 +59,7 @@ std::atomic<int> g_inside{0};
 std::atomic<std::uint64_t> g_calls{0};
 std::atomic<std::uint64_t> g_blocksSeen{0};
 std::atomic<bool> g_speak{false};
+std::atomic<bool> g_talk{false};   // one line of text per block, taken by poll_text
 std::atomic<std::uint64_t> g_spokenFrames{0};   // frames the speaking decoder handed over
 std::vector<Handle*> g_handles;
 std::mutex g_handlesMutex;
@@ -90,6 +92,10 @@ void process(void* p, const float* samples, size_t count) {
     h->lastBlock = n;
     ++h->blocks;
     ++g_blocksSeen;
+    if (g_talk.load()) {
+        h->said += "b" + std::to_string(n) + "\n";
+        for (const auto t0 = Clock::now(); Clock::now() - t0 < std::chrono::microseconds(500);) {}   // (long enough for a queue to build)
+    }
     const std::uint64_t call = ++g_calls;
     if (g_slowEvery.load() > 0 && call % static_cast<std::uint64_t>(g_slowEvery.load()) == 0) {
         std::this_thread::sleep_for(std::chrono::milliseconds(g_slowMs.load()));
@@ -97,10 +103,14 @@ void process(void* p, const float* samples, size_t count) {
     if (g_throwNext.exchange(false)) { throw 1; }
 }
 
-int32_t pollText(void* p, char*, size_t) {
+int32_t pollText(void* p, char* out, size_t cap) {
     const Inside in;
-    if (static_cast<Handle*>(p)->destroyed.load()) { ++g_afterDestroy; }
-    return 0;
+    auto* h = static_cast<Handle*>(p);
+    if (h->destroyed.load()) { ++g_afterDestroy; }
+    const std::size_t n = std::min(cap, h->said.size());
+    std::copy_n(h->said.begin(), n, out);
+    h->said.erase(0, n);
+    return static_cast<int32_t>(n);
 }
 
 void destroy(void* p) {
@@ -302,6 +312,41 @@ void testRounds() {
     g_speak = false;
 }
 
+// ---- nothing decoded is lost at a stop --------------------------------------------------------------------------------------------------
+// The blocks still queued when a plug-in is stopped, rebuilt (a new rate) or unloaded are decoded, and every line it said reaches the list, in
+// order: what a decoder called inline did.
+void testLastLinesSurviveAStop() {
+    g_talk = true;
+    g_slowEvery = 0;
+    for (int way = 0; way < 3; ++way) {
+        PluginRunner r;
+        const LoadedPlugin p = plugin("talker");
+        r.rebuild({p}, kAudioRate, 2400000.0, 100000000.0);
+        std::vector<float> mono(kBlock);
+        for (int n = 1; n <= 100; ++n) {
+            std::fill(mono.begin(), mono.end(), static_cast<float>(n));
+            r.processAudio(mono.data(), kBlock);
+        }
+        if (way == 0) {
+            r.stopPlugin(cascade::core::pluginKey(p));
+        } else if (way == 1) {
+            r.rebuild({p}, 44100.0, 2400000.0, 100000000.0);
+        } else {
+            r.clear();
+        }
+        const auto lines = r.drainText();
+        int inOrder = 0;
+        for (const auto& l : lines) {
+            if (l.text == "b" + std::to_string(inOrder + 1)) { ++inOrder; }
+        }
+        std::printf("plugin audio thread: %s: %zu lines of 100, %d in order\n", way == 0 ? "stop" : way == 1 ? "new rate" : "unload", lines.size(), inOrder);
+        CHECK(lines.size() == 100u);
+        CHECK(inOrder == 100);
+        r.clear();
+    }
+    g_talk = false;
+}
+
 // ---- the speakers ---------------------------------------------------------------------------------------------------------------------
 void testSpeakers() {
     PluginRunner r;
@@ -336,6 +381,7 @@ int main() {
     testSlowPluginDoesNotHoldTheSoundThread();
     testEveryBlockInOrder();
     testSpeakers();
+    testLastLinesSurviveAStop();
     testRounds();
     return testSummary("test_plugin_audio_thread");
 }
