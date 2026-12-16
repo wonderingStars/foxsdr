@@ -58,6 +58,15 @@ float columnMax(const float* bins, std::size_t n, std::uint32_t x, std::uint32_t
     return v;
 }
 
+// WHAT THE RECEIVER IS ON, in the window's language. The engine names two things in FoxSDR's own English words (Engine::radioLabel): they are said as the Source list says them.
+// A radio's own name is left as it is, whatever it spells.
+std::string radioName(const char* deviceName) {
+    for (const char* own : {FOX_TR_NOOP("Signal generator"), FOX_TR_NOOP("I/Q file")}) {
+        if (std::strcmp(deviceName, own) == 0) { return cascade::i18n::tr(own); }
+    }
+    return deviceName;
+}
+
 }  // namespace
 
 // ---- digits ----
@@ -631,11 +640,11 @@ std::vector<StatusCardModel> statusCards(const FoxReceiverState& s, const HostEx
         const std::string ant = x.antenna.empty() ? std::string() : cascade::core::formatText(cascade::i18n::tr("ANT %s"), x.antenna.c_str());
         const std::string gain = x.gainText.empty() ? std::string() : cascade::core::formatText(cascade::i18n::tr("GAIN %s"), x.gainText.c_str());
         const std::string ppm = x.havePpm ? "PPM " + locNum(x.ppm, 1, "%.1f") : std::string();
-        c.detail = joinDot({s.deviceName, ant, gain, ppm, fmtRate(s.sampleRateHz)});
+        c.detail = joinDot({radioName(s.deviceName), ant, gain, ppm, fmtRate(s.sampleRateHz)});
         if (!faulted && running && !x.standInSentence.empty()) { c.detail = x.standInSentence; }   // the one line beside the chip says why (which radio did not open, and that the generator runs)
         else if (!faulted && running && !x.dropSentence.empty()) { c.detail = x.dropSentence; }    // ...or that samples are being dropped, in the person's words
         if (faulted && !x.faultSentence.empty()) { c.detail = x.faultSentence; }
-        c.lines = {s.deviceName};
+        c.lines = {radioName(s.deviceName)};
         if (!x.antenna.empty()) { c.lines.push_back(cascade::core::formatText(cascade::i18n::tr("ANTENNA %s"), x.antenna.c_str())); }
         // x.gainText is compared with the English "AUTO" (and main.cpp compares gainText() with "N/A"): those two words stay English upstream
         if (!x.gainText.empty()) { c.lines.push_back(x.gainText == "AUTO" ? std::string(cascade::i18n::tr("GAIN AUTO")) : cascade::core::formatText(cascade::i18n::tr("GAIN %s"), x.gainText.c_str())); }
@@ -766,7 +775,7 @@ void OutputRate::reset() { samples_.clear(); }
 std::string rateLine(const FoxReceiverState& s) {
     return joinDot({fmtRate(s.sampleRateHz), cascade::core::formatText(cascade::i18n::tr("ch %s"), fmtKHz(s.channelRateHz).c_str()), cascade::core::formatText(cascade::i18n::tr("underruns %llu"), static_cast<unsigned long long>(s.audioUnderruns))});
 }
-std::string sourceLine(const FoxReceiverState& s, const std::string& band) { return joinDot({s.deviceName, band}); }
+std::string sourceLine(const FoxReceiverState& s, const std::string& band) { return joinDot({radioName(s.deviceName), band}); }
 std::string modeHint(const FoxReceiverState& s) {
     return joinDot({cascade::core::formatText(cascade::i18n::tr("Passband %s"), fmtKHz(s.bandwidthHz).c_str()), cascade::core::formatText(cascade::i18n::tr("step %s"), fmtKHz(modeStepHz(s.demodMode)).c_str()), cascade::i18n::tr("more in Signal \xE2\x80\xBA Radio")});
 }
