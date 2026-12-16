@@ -148,7 +148,7 @@ int main() {
     };
 
     // the callbacks the host answers
-    int shownAll = 0, played = 0, prevs = 0, nexts = 0, quieter = 0, louder = 0, looked = 0, toggled = 0, placed = 0, zoomed = 0, picked = 0, stationPick = -1;
+    int shownAll = 0, played = 0, prevs = 0, nexts = 0, quieter = 0, louder = 0, looked = 0, toggled = 0, placed = 0, picked = 0, stationPick = -1;
     std::string pickedId;
     G.on_show_all([&] { ++shownAll; });
     G.on_play_toggled([&] { ++played; });
@@ -159,7 +159,6 @@ int main() {
     G.on_look_again([&] { ++looked; });
     G.on_face_toggled([&] { ++toggled; });
     G.on_place_open([&] { ++placed; });
-    G.on_zoom([&](int d) { zoomed += d; });
     G.on_pick([&](slint::SharedString id) { ++picked; pickedId = std::string(id); });
     G.on_station_picked([&](int i) { stationPick = i; });
 
@@ -309,17 +308,14 @@ int main() {
     Frame aircraft = show();
     aircraft.savePng(shotDir() + "simple-aircraft.png");
     {
-        const auto zin = box("Zoom the map in");
-        const auto zout = box("Zoom the map out");
+        // ONE set of zoom keys, the map's own: a second "+" and "-" stood beside Stop
+        CHECKV(find("Zoom the map in").empty() && find("Zoom the map out").empty(), "the head has zoom keys of its own beside the map's");
+        CHECKV(find("Zoom in").size() == 1 && find("Zoom out").size() == 1, "the map's own zoom keys: %zu in, %zu out", find("Zoom in").size(), find("Zoom out").size());
         const auto stop = box("Stop");
-        CHECKV(zin && zout && stop, "aircraft keys: zoom in %d out %d stop %d", zin ? 1 : 0, zout ? 1 : 0, stop ? 1 : 0);
-        if (zin && zout && stop) {
-            CHECKV(zin->h() >= 40.f && zout->h() >= 40.f && stop->h() >= 40.f, "aircraft keys %.0f %.0f %.0f high", zin->h(), zout->h(), stop->h());
-            clickOn(*zin);
-            clickOn(*zin);
-            clickOn(*zout);
+        CHECKV(stop && stop->h() >= 40.f, "no Stop key on the aircraft face");
+        if (stop) {
             clickOn(*stop);
-            CHECKV(zoomed == 1 && toggled == 1, "zoom sum %d (want 1), toggled %d (want 1)", zoomed, toggled);
+            CHECKV(toggled == 1, "toggled %d (want 1)", toggled);
         }
         // the plugin's own map and list are there, at a useful size
         const auto map = box("Map", Role::Image);
@@ -584,7 +580,6 @@ int main() {
                 Frame f = show(w, h);
                 f.savePng(shotDir() + "simple-face" + std::to_string(face) + "-" + std::to_string(static_cast<int>(w)) + ".png");
                 std::vector<std::string> keys = {"Stop", "Stop ACARS decoder and resume sound", "Show all controls"};
-                if (face == 1) { keys.push_back("Zoom the map in"); keys.push_back("Zoom the map out"); }
                 for (const std::string& label : keys) {
                     const auto k = box(label);
                     CHECKV(k && k->x0 >= 0.f && k->x1 <= w + 0.5f && k->y1 <= h + 0.5f && k->h() >= 40.f, "face %d at %.0f x %.0f: the key '%s' is %s (%.0f..%.0f, %.0f high)", face, w, h, label.c_str(), k ? "off the window" : "missing",

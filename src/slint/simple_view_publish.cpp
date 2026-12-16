@@ -156,10 +156,6 @@ void SimpleViewPublisher::wire() {
         if (std::find(muting.begin(), muting.end(), shownFile_) != muting.end()) { plugins_.stopList({shownFile_}, true); }
         else { plugins_.startStop(shownFile_, true); }   // the same call the Standard view's Stop key makes
     });
-    g.on_zoom([this](int d) {
-        const int index = ui_.global<::SimpleView>().get_page_index();
-        if (index >= 0) { ui_.global<::KitEvents>().invoke_page_map_zoom_key(index, d); }   // the map page's own zoom keys' handler
-    });
     g.on_place_open([this] { if (hooks_.placeOpen) { hooks_.placeOpen(); } });
 }
 

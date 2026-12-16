@@ -75,7 +75,6 @@ export global SimpleView {
     callback tune-typed(string);
     callback sound-stop();
     callback face-toggled();
-    callback zoom(int);
     callback place-open();
 }
 
@@ -514,8 +513,6 @@ component SimpleAircraftFace inherits Rectangle {
             spacing: 12px;
             VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.count-text; color: Theme.accent; font-size: 22px; font-weight: Theme.weight-semibold; overflow: elide; } }
             VerticalLayout { alignment: center; Text { text: SimpleView.farthest-text; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
-            Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Zoom the map in"); tooltip: @tr("Zoom the map in"); clicked => { SimpleView.zoom(1); } }
-            Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Zoom the map out"); tooltip: @tr("Zoom the map out"); clicked => { SimpleView.zoom(-1); } }
             SimpleStartKey { }
         }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
