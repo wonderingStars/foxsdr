@@ -528,6 +528,11 @@ export component MainWindow inherits Window {
     callback title-drag(length, length);
     callback title-double-clicked;
     callback system-menu-requested(length, length);
+    // 0.99.122: the Standard view shown for something chosen while the Simple view was up (simple_around.hpp): a key in the title bar goes back
+    in property <bool> simple-visit;
+    in property <string> simple-visit-label;
+    in property <string> simple-visit-tip;
+    callback simple-visit-ended();
     callback minimise-clicked;
     callback maximise-clicked;
     callback close-clicked;
@@ -579,6 +584,7 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 padding-left: 12px; padding-right: 8px; spacing: 12px;
                 VerticalLayout { alignment: center; ModeSwitchKey { roomy: root.width >= 900px; } }   // 0.99.121 (lane MS1): the first thing in the bar, left of everything that was there
+                if root.simple-visit : VerticalLayout { alignment: center; Key { label: root.simple-visit-label; tooltip: root.simple-visit-tip; small: true; min-w: 0px; clicked => { root.simple-visit-ended(); } } }
                 Rectangle { // brand: the app menu opens from it (About FoxSDR carries the Slint attribution the licence requires)
                     min-width: 220px;
                     brand-box := Rectangle { }

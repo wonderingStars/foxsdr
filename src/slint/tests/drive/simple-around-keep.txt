@@ -1,0 +1,10 @@
+#! frames=300 size=1280x800 FOXSDR_SLINT_MENU=80:602 restart=simple-around-keep-2.txt
+# simple-around-keep (0.99.122, lane PI1): during a visit, choosing Standard in the view list is a real choice and is saved.
+20 press "View: Standard. Press to change it."
++8 press "Simple. Big buttons, the things most people do"
++15 state simple.state contains "view=simple"
+95 state simple.state contains "view=standard"
++1 press "View: Standard. Press to change it."
++8 press "Standard. Every control Showing now."
++15 state simple.state contains "view=standard"
++1 shot "simple-around-keep.png"

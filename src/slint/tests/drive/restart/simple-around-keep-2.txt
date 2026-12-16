@@ -1,0 +1,2 @@
+#! frames=60
+20 state simple.state contains "view=standard"
