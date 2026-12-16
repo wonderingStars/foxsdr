@@ -3456,6 +3456,7 @@ private:
     // nothing changed, when the text is not a patch. app_window_patch_presets.cpp.
     cascade::core::PatchPresetStore patchPresets_;
     std::vector<cascade::core::PatchPreset> patchTemplates_;   // My templates (the Slint window's Quick Start); carried through
+    std::string simpleMemory_;                                 // what the Slint window's Simple view remembers; carried through
     cascade::core::PatchPresetStatus savePatchPreset(const std::string& name, bool overwrite);
     bool loadPatchPreset(std::string text);
     std::string serialisePatchNow() const;
