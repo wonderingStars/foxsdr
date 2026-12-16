@@ -461,8 +461,13 @@ int main() {
         const auto stop = box("Stop ACARS and resume sound");
         CHECKV(stop.has_value(), "the muted radio face has no key to bring the sound back");
         if (stop) { clickOn(*stop); CHECKV(stopped == 1, "sound-stop %d", stopped); CHECKV(stop->x1 <= 1024.f && stop->h() >= 40.f, "the stop key is %.0f..%.0f, %.0f high", stop->x0, stop->x1, stop->h()); }
+        // while a plugin has the sound the page is that sentence and that key (21eebfcb): nothing under them that reads as if the radio were playing
+        CHECKV(!box("Look for stations again").has_value() && find("Type a frequency").empty(), "station keys under the sound note");
+        G.set_radio_note(ss(""));
+        G.set_sound_stop_label(ss(""));
+        (void)show(1024.f, 700.f);
         const auto look = box("Look for stations again");
-        CHECKV(look && look->y1 <= 700.f, "with the note up, the last key of the radio face runs off the window");
+        CHECKV(look && look->y1 <= 700.f, "the last key of the radio face runs off the window");
         const auto field = find("Type a frequency");
         CHECKV(field.size() == 1, "no box to type a frequency (%zu)", field.size());
         if (field.size() == 1) {
@@ -507,8 +512,6 @@ int main() {
     {
         G.set_face(0);
         G.set_rail(rail(true, false, false));
-        G.set_radio_note(ss("ACARS decoder for aircraft messages has the sound, so the radio is silent."));
-        G.set_sound_stop_label(ss("Stop ACARS decoder and resume sound"));
         G.set_freq_note(ss("A comma followed by three digits could be a decimal point or a thousands mark. Type a dot for a decimal point, and leave thousands marks out."));
         std::vector<SimpleChip> chips;
         for (int i = 0; i < 12; ++i) {
@@ -518,9 +521,11 @@ int main() {
             chips.push_back(c);
         }
         G.set_stations(modelOf(chips));
-        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 1000.f}, {1920.f, 1080.f}}) {
+        for (const bool held : {false, true}) for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 1000.f}, {1920.f, 1080.f}}) {
+            G.set_radio_note(ss(held ? "ACARS decoder for aircraft messages has the sound, so the radio is silent." : ""));
+            G.set_sound_stop_label(ss(held ? "Stop ACARS decoder and resume sound" : ""));
             Frame worst = show(w, h);
-            worst.savePng(shotDir() + "simple-radio-worst-" + std::to_string(static_cast<int>(w)) + ".png");
+            worst.savePng(shotDir() + "simple-radio-worst-" + std::to_string(static_cast<int>(w)) + (held ? "-held" : "") + ".png");
             int seen = 0, out = 0;
             std::string first;
             slint::testing::ElementHandle::visit_elements(ui, [&](const slint::testing::ElementHandle& e) -> std::optional<int> {
@@ -536,7 +541,7 @@ int main() {
                 }
                 return std::nullopt;
             });
-            CHECKV(seen >= 20 && out == 0, "%d of %d texts and keys run off the %.0f x %.0f window (first: %s)", out, seen, w, h, first.c_str());
+            CHECKV(seen >= (held ? 4 : 20) && out == 0, "%d of %d texts and keys run off the %.0f x %.0f window (first: %s)", out, seen, w, h, first.c_str());
         }
     }
 
