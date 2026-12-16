@@ -137,8 +137,13 @@ constexpr float kCleanQ = -0.5f;
 
 bool poisonedIndex(std::size_t i) { return (i % 7) == 0; }
 
+// SF3: the stand-in's samples per transfer and rate (0 = the defaults), and the wait the last read was given.
+std::size_t g_standInMtu = 0;
+double g_standInRate = 0.0;
+std::atomic<long> g_lastReadTimeoutUs{0};
 class NonFiniteDevice : public SoapySDR::Device {
 public:
+    size_t getStreamMTU(SoapySDR::Stream*) const override { return g_standInMtu != 0 ? g_standInMtu : 1024; }
     std::string getDriverKey() const override { return "fakenonfinite"; }
     std::string getHardwareKey() const override { return "fake non-finite source"; }
     size_t getNumChannels(const int) const override { return 1; }
@@ -157,7 +162,7 @@ public:
     int deactivateStream(SoapySDR::Stream*, const int, const long long) override {
         return 0;
     }
-    double getSampleRate(const int, const size_t) const override { return 2.4e6; }
+    double getSampleRate(const int, const size_t) const override { return g_standInRate != 0.0 ? g_standInRate : 2.4e6; }
     // Tunable, so the serialisation block below can hammer retunes against
     // concurrent reads. Starts where the old fixed readback sat, so every
     // earlier block sees exactly the behaviour it always did. Deliberately a
@@ -171,7 +176,8 @@ public:
     double getFrequency(const int, const size_t) const override { return freq_; }
 
     int readStream(SoapySDR::Stream*, void* const* buffs, const size_t numElems,
-                   int&, long long&, const long) override {
+                   int&, long long&, const long timeoutUs) override {
+        g_lastReadTimeoutUs.store(timeoutUs);
         float* p = static_cast<float*>(buffs[0]);
         const bool poison = (block_++ % 2) == 0;
         const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -1210,6 +1216,25 @@ int main() {
         const std::string sfErr = openErrorOf(savedB200 + ",sf3probe=" + std::to_string(++openNo));   // a row of its own (see findStandInUhd)
         CHECK(sfErr.find("firmware did not load") != std::string::npos);
         g_standInUhdThrows.clear();
+        // --- THE READ'S WAIT FOLLOWS THE TRANSFER (SF3): on a USB B200 at a low rate one transfer takes longer than 20 ms
+        const auto waitOfOneRead = [&](const std::string& argsIn) {
+            SoapySource src;
+            CHECK(src.open(argsIn + ",sf3probe=" + std::to_string(++openNo)));
+            CHECK(src.start());
+            std::complex<float> got[64];
+            g_lastReadTimeoutUs.store(0);
+            (void)src.read(got, 64);
+            src.stop();
+            return g_lastReadTimeoutUs.load();
+        };
+        g_standInMtu = 4086;
+        g_standInRate = 62500.0;
+        CHECK(waitOfOneRead(savedB200) == 98064);
+        CHECK(waitOfOneRead("driver=uhd,type=x300,addr=192.0.2.10,serial=STANDIN2") == 20000);   // another radio keeps the wait it had
+        g_standInRate = 2400000.0;
+        CHECK(waitOfOneRead(savedB200) == 20000);
+        g_standInMtu = 0;
+        g_standInRate = 0.0;
         g_standInUhdGivesDevice = false;
         SoapySource::setUsbSerialListerForTest(nullptr);
 

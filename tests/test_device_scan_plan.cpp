@@ -593,6 +593,17 @@ void testAUsbB200IsGivenDeeperReceiveBuffers() {
     }
 }
 
+void testTheReadWaitOfAUsbB200FollowsItsTransfer() {
+    using cascade::gui::usbB200ReadWaitUs;
+    // one 4086-sample transfer every 65 ms at 62.5 kS/s: half as long again
+    CHECK(usbB200ReadWaitUs(4086, 62500.0, 20000) == 98064);
+    CHECK(usbB200ReadWaitUs(4086, 200000.0, 20000) == 30645);
+    CHECK(usbB200ReadWaitUs(4086, 10000000.0, 20000) == 20000);   // the floor
+    CHECK(usbB200ReadWaitUs(4086, 1000.0, 20000) == 100000);      // never past 100 ms: a stop waits behind one read
+    CHECK(usbB200ReadWaitUs(0, 62500.0, 20000) == 20000);         // not such a radio
+    CHECK(usbB200ReadWaitUs(4086, 0.0, 20000) == 20000);          // a rate not yet known
+}
+
 int main() {
     {
         std::ifstream in(std::string(CASCADE_SOURCE_DIR) + "/src/engine/engine.cpp", std::ios::binary);
@@ -617,5 +628,6 @@ int main() {
     testTheUhdImagesMissingHint();
     testFriendlyDriverNames();
     testAUsbB200IsGivenDeeperReceiveBuffers();
+    testTheReadWaitOfAUsbB200FollowsItsTransfer();
     return testSummary("test_device_scan_plan");
 }

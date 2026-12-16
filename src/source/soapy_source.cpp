@@ -1398,6 +1398,8 @@ bool SoapySource::open(const std::string& args) {
         // SF3: makeArgs plus the larger USB receive transfers where the row is a USB B200 (core/device_scan_plan.hpp, withUsbB200Buffers), else empty. Make is
         // tried with these first and, if the driver refuses, once more with makeArgs alone - the open as it was before.
         std::string bufferedArgs;
+        bool usbB200 = false;          // positively a USB B200: its transfer size sets how long a read waits (usbB200ReadWaitUs)
+        std::size_t frameSamples = 0;  // the stream's samples per transfer, 0 for every other radio
         enum class Result { Ok, NullDevice, NoRxChannel, NullStream, Threw } result = Result::Ok;
         std::string threw;
         // Readbacks land here, not in the members: the mirrors are atomics
@@ -1427,6 +1429,7 @@ bool SoapySource::open(const std::string& args) {
         bool freqCorrectionSupported = false;
     } o{this, &args, makeArgsWithUsbType(reducedMakeArgs(args))};
     {
+        o.usbB200 = cascade::gui::detail::isUsbB200Args(o.makeArgs);
         std::string buffered = cascade::gui::withUsbB200Buffers(o.makeArgs);
         if (buffered != o.makeArgs) { o.bufferedArgs = std::move(buffered); }
     }
@@ -1465,6 +1468,7 @@ bool SoapySource::open(const std::string& args) {
                 o.result = Open::Result::NullStream;
                 return;
             }
+            if (o.usbB200) { o.frameSamples = s->link_->dev->getStreamMTU(s->link_->stream); }
             // Cache the device's ACTUAL state, not assumptions: a fresh device
             // boots at whatever rate/frequency its driver defaults to, and the
             // display must agree with the hardware from the first frame.
@@ -1573,6 +1577,7 @@ bool SoapySource::open(const std::string& args) {
             // Commit the readbacks the guarded body parked in `o` — here,
             // where taking errorMutex_ for name_ is safe.
             sampleRateHz_.store(o.rateHz, std::memory_order_relaxed);
+            usbFrameSamples_.store(o.frameSamples, std::memory_order_relaxed);
             centerFrequencyHz_.store(o.freqHz, std::memory_order_relaxed);
             rangeLoHz_.store(o.rangeLoHz, std::memory_order_relaxed);
             rangeHiHz_.store(o.rangeHiHz, std::memory_order_relaxed);
@@ -2675,7 +2680,7 @@ std::size_t SoapySource::read(std::complex<float>* dst, std::size_t n) {
     long long timeNs = 0;
     try {
         const int ret = link_->dev->readStream(link_->stream, buffs, n, flags, timeNs,
-                                               kReadTimeoutUs);
+                                               cascade::gui::usbB200ReadWaitUs(usbFrameSamples_.load(std::memory_order_relaxed), sampleRateHz_.load(std::memory_order_relaxed), kReadTimeoutUs));
         // THE COUNT IS THE MODULE'S WORD, AND IT IS BOUNDED BY OURS. The buffer
         // holds n samples and SoapySDR's contract is that the answer is at most
         // n. A module that answers more has already written past the end of
