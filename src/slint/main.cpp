@@ -2401,7 +2401,7 @@ int main(int argc, char** argv) {
     ui->on_squelch_auto_clicked([&] {
         std::string lit;
         const bool on = world.fact("fact.squelch.auto", lit) && lit == "1";
-        submit(cmd::makeInt(FOXAPP_OP_SET_SQUELCH_AUTO, on ? 0 : 1));
+        FoxCommand c = op(FOXAPP_OP_SET_SQUELCH_AUTO); c.ival[0] = on ? 0 : 1; submit(c);
     });
     ui->on_volume_changed([&](float v) { setVolume(v); });
     ui->on_gain_changed([&](float v) {
