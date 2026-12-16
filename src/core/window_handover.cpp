@@ -302,6 +302,7 @@ Marker takeMarker() {
     if (bar != std::string::npos) {
         const std::string tail = whole.substr(bar + 1);
         view = tail == "view=simple" ? View::Simple : tail == "view=standard" ? View::Standard : View::Keep;
+        m.forSetup = tail == "setup";
     }
     const std::size_t a = s.find(':');
     if (a == std::string::npos || a == 0) { return m; }   // a process id of at least one digit
@@ -408,6 +409,7 @@ bool startMarked(Window w, Window from, const std::string& note, const Request& 
     }
     std::string marker = std::to_string(currentPid()) + ":" + windowWord(from) + ":" + note;
     if (w == Window::New && view != View::Keep) { marker += std::string("|view=") + viewWord(view); }
+    if (w == Window::New && view == View::Keep && r.forSetup) { marker += "|setup"; }
     return g_starter(exe.string(), childArgs(r), marker, error);
 }
 

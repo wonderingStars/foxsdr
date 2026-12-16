@@ -430,7 +430,7 @@ int main(int argc, char** argv) {
         ri.engine = handle;
         ri.session = session;
         ri.configPath = configPath;
-        ri.handedFromLegacy = boot.handover.present && boot.handover.from == cascade::core::handover::Window::Legacy;
+        foxsdr::setupwin::arrivedFrom(ri, boot.handover);
         ri.createWindow = [&] {
             const foxsdr::slintguard::RendererChoice renderer(gfxMark.present);
             return SetupWindow::create();

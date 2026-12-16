@@ -85,6 +85,7 @@ struct Marker {
     unsigned long parentPid = 0;
     Window from = Window::New;   // the window the person came from
     std::string note;            // "" (all went well) or "missing" / "failed:<windows error>" / "locked": the sentence this window shows
+    bool forSetup = false;       // Classic's own start-up hand-over, only to show the one-time setup ("|setup" on the mark): nobody chose this window
     View view = View::Keep;      // the face the person chose in the mode control ("|view=simple" / "|view=standard" on the mark); the new window opens in it
 };
 // Once, in process boot: reads the mark and clears it, so nothing this process starts inherits it.
@@ -114,6 +115,7 @@ struct Request {
     Window target = Window::Legacy;
     std::string configPath;        // the settings file this run owned ("" for none)
     bool safePlugins = false;      // carried over: --safe-plugins
+    bool forSetup = false;         // target New only: this is the setup's hand-over, not a person's choice (core/setup_handover.cpp)
     View view = View::Keep;        // the face the new window opens in (only meaningful for target New); Keep leaves the saved choice alone
 };
 struct Outcome {

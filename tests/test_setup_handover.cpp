@@ -113,6 +113,7 @@ void testRunSetupHandsOver() {
     if (g_calls.size() == 1) {
         CHECK(g_calls[0].exe == newExe.string());                              // the NEW window's program, never cascade.exe
         CHECK(g_calls[0].marker.find(":legacy:") != std::string::npos);        // marked as coming from the Legacy window
+        CHECK(g_calls[0].marker.find(":legacy:|setup") != std::string::npos);   // ...and as the setup's own hand-over, not a person's choice
     }
     CHECK(sentence.empty());
     h::setStarterForTest(nullptr);

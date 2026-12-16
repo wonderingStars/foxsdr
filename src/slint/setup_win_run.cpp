@@ -414,7 +414,7 @@ RunOutcome runAtStart(RunInputs in) {
     const cs::RunGuard guard = cs::checkRunIdentity(in.identity != nullptr ? *in.identity : cs::systemIdentityPort());
     const cs::SetupNeed need = cs::setupNeed(dir);
     if (need == cs::SetupNeed::Update) {   // the one offer to a person who updated
-        const bool legacy = in.handedFromLegacy || cascade::core::handover::readChoice(in.configPath) == cascade::core::handover::Window::Legacy;
+        const bool legacy = !in.chosenByPerson && (in.handedFromLegacy || cascade::core::handover::readChoice(in.configPath) == cascade::core::handover::Window::Legacy);
         if (guard != cs::RunGuard::Ok) {   // not now: offered at the next ordinary start, and they keep their window
             none.backToLegacy = legacy;
             return none;
