@@ -72,10 +72,10 @@ struct TourPublisher::Impl {
         radioSeam = env.bounded ? envText("FOXSDR_SLINT_TOUR_RADIO") : std::string();
         State existing = readStateFile(env.settingsDir);
         const bool brandNew = env.brandNewProfile || (env.bounded && std::getenv("FOXSDR_SLINT_FIRSTRUN") != nullptr);
-        State s = stateForNewProfile(existing, brandNew);
+        State s = stateForNewProfile(existing, brandNew, env.setupOffered);
         if (env.bounded) {   // a bounded run never reads or writes the person's file unless it is told to; the seam sets the state
             const std::string seam = envText("FOXSDR_SLINT_TOUR_STATE");
-            s = seam == "pending" ? State::Pending : seam == "never" ? State::Never : seam == "absent" ? State::Absent : (saveInBounded ? s : stateForNewProfile(State::Absent, brandNew));
+            s = seam == "pending" ? State::Pending : seam == "never" ? State::Never : seam == "absent" ? State::Absent : (saveInBounded ? s : stateForNewProfile(State::Absent, brandNew, env.setupOffered));
         }
         flow.setState(s);
         if (s != existing) { persist(s); }

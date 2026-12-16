@@ -57,10 +57,11 @@ bool writeStateFile(const std::string& settingsDir, State s) {
     if (ec) { std::error_code ignore; fs::remove(tmp, ignore); return false; }
     return true;
 }
-State stateForNewProfile(State existing, bool brandNewProfile) {
+State stateForNewProfile(State existing, bool brandNewProfile, bool setupOffered) {
     if (existing == State::Never) { return State::Never; }
-    if (existing == State::Pending) { return State::Pending; }
-    return brandNewProfile ? State::Pending : State::Absent;
+    const State owed = existing == State::Pending || brandNewProfile ? State::Pending : State::Absent;
+    // the setup was their welcome: no card over the running receiver (the menu entry stays). Absent stays absent: nothing is written for somebody who was owed nothing.
+    return setupOffered && owed == State::Pending ? State::Never : owed;
 }
 
 // ---------------------------------------------------------------------------------------------------- offer

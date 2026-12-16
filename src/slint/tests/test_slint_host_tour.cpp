@@ -59,6 +59,10 @@ void testState() {
     CHECK(stateForNewProfile(State::Never, true) == State::Never);
     CHECK(stateForNewProfile(State::Never, false) == State::Never);
     CHECK(stateForNewProfile(State::Pending, false) == State::Pending);
+    // WHERE THE FIRST-TIME SETUP WAS OFFERED, THE TOUR'S CARD NEVER PUTS ITSELF OVER THE RUNNING RECEIVER (0.99.122): a new person, and one with a card still owed from before
+    CHECK(stateForNewProfile(State::Absent, true, true) == State::Never);
+    CHECK(stateForNewProfile(State::Pending, false, true) == State::Never);
+    CHECK(stateForNewProfile(State::Absent, false, true) == State::Absent);   // nobody owed a card: no file is written for them ("Skip, keep my settings")
 }
 
 void testOffer() {

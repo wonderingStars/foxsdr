@@ -33,6 +33,7 @@ public:
         MainWindow* ui = nullptr;
         std::string settingsDir;                        // where tour.json lives; "" = nothing is kept
         bool bounded = false;                           // a bounded --frames run
+        bool setupOffered = false;                      // the first-time setup was offered this run: the card never offers itself, now or later
         bool brandNewProfile = false;                   // the wizard's firstRunNeeded
         std::function<bool()> siteOn;                   // the website's switch (HostDuties::featureAllowed("tour")); null = off
         std::function<Saved()> capture;                 // the window as it is now (F7)

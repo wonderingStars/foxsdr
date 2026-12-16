@@ -450,8 +450,10 @@ int main(int argc, char** argv) {
         };
         return ri;
     };
+    bool setupOffered = false;
     if (boot.frames < 0 && !bounded.bounded() && !configPath.empty()) {
         const foxsdr::setupwin::RunOutcome r = foxsdr::setupwin::runAtStart(setupInputs());
+        setupOffered = r.firstTimeSetup;
         if (r.backToLegacy && cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {   // a Legacy person, offered setup once, goes back to their window
             cascade::core::handover::Request back;
             back.from = cascade::core::handover::Window::New;
@@ -2811,7 +2813,7 @@ int main(int argc, char** argv) {
         setupMemory = foxsdr::slintsetup::countLaunch(foxsdr::slintsetup::read(setupDir));
         (void)foxsdr::slintsetup::write(setupDir, setupMemory);
         if (setupMemory.dontShow) { signalBank.setSetupDontShow(true); }
-        setupTourPending = foxsdr::slinttour::stateForNewProfile(foxsdr::slinttour::readStateFile(setupDir), laneKFirstRun) == foxsdr::slinttour::State::Pending;
+        setupTourPending = foxsdr::slinttour::stateForNewProfile(foxsdr::slinttour::readStateFile(setupDir), laneKFirstRun, setupOffered) == foxsdr::slinttour::State::Pending;
     }
     // ---- THE FIRST-LAUNCH TOUR (LANE UI; docs: prep/TOUR-DESIGN-2026-11-24.md): a layer over the window; it changes nothing but, on one key, the source ----
     {
@@ -2820,6 +2822,7 @@ int main(int argc, char** argv) {
         e.settingsDir = duties.about().configPath.empty() ? std::string() : std::filesystem::path(duties.about().configPath).parent_path().string();
         e.bounded = boot.frames >= 0;
         e.brandNewProfile = laneKFirstRun;
+        e.setupOffered = setupOffered;
         e.siteOn = [&] { return duties.featureAllowed("tour"); };   // OFF unless foxsdr.com's answer to this session's update check allows it (host_duties.hpp)
         e.capture = [&]() {
             foxsdr::slinttour::Saved s;
