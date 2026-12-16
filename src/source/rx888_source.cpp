@@ -576,15 +576,19 @@ bool Rx888Source::uploadFirmwareLocked(cascade::usb::UsbDevice& boot) {
 
 bool Rx888Source::awaitStreamer(cascade::usb::UsbDeviceInfo& out, std::string& error) {
     const auto deadline = std::chrono::steady_clock::now() + kFirmwareReenumerateBudget;
-    bool sawBootloader = false;
+    bool bootloaderStillThere = false;
     for (;;) {
+        // WHAT THE LAST LOOK SHOWED, not any look: the first one can come before the
+        // jumped bootloader has left the bus, and one sighting of it then would tell a
+        // person whose second identity is unbound to unplug the radio instead.
+        bootloaderStillThere = false;
         for (const cascade::usb::UsbDeviceInfo& d : listDevices()) {
             if (d.vid != rx888::kUsbVid) { continue; }
             if (d.pid == rx888::kPidStreamer) {
                 out = d;
                 return true;
             }
-            if (d.pid == rx888::kPidBootloader) { sawBootloader = true; }
+            if (d.pid == rx888::kPidBootloader) { bootloaderStillThere = true; }
         }
         if (std::chrono::steady_clock::now() >= deadline) { break; }
         std::this_thread::sleep_for(kFirmwarePollInterval);
@@ -593,7 +597,7 @@ bool Rx888Source::awaitStreamer(cascade::usb::UsbDeviceInfo& out, std::string& e
     // different: still a bootloader means the image did not take, and
     // nothing at all means the device came back under an identity Windows
     // has not been told to give WinUSB.
-    if (sawBootloader) {
+    if (bootloaderStillThere) {
         error =
             "the RX888 is still in its bootloader after the firmware was sent; unplug it, plug it "
             "back in and try again";

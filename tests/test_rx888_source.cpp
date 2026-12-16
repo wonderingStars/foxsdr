@@ -695,6 +695,33 @@ int main() {
     }
 
     // =====================================================================
+    // 8c. WHICH OF THE TWO SENTENCES. A bootloader seen on the first look
+    //     after the jump and gone afterwards did take the image: what is
+    //     missing is the radio's second identity, not a replug.
+    // =====================================================================
+    {
+        FakeRx888Bus bus;
+        bus.addLingeringBootloaderWithNoRadioBehindIt("0000000000000000", 3);
+        Rx888Source src;
+        attach(src, bus);
+        CHECK(!src.open(""));
+        const std::string why = src.lastError();
+        std::printf("     a bootloader that lingered and went says: %s\n", why.c_str());
+        CHECK(why.find("04B4:00F1") != std::string::npos);
+        CHECK(why.find("still in its bootloader") == std::string::npos);
+        src.closeDevice();
+    }
+    {
+        FakeRx888Bus bus;
+        bus.addStuckBootloader("0000000000000000");
+        Rx888Source src;
+        attach(src, bus);
+        CHECK(!src.open(""));
+        CHECK(std::string(src.lastError()).find("still in its bootloader") != std::string::npos);
+        src.closeDevice();
+    }
+
+    // =====================================================================
     // 9. THE GAINS. Every code is the reference's own arithmetic, recomputed
     //    here from its formulas rather than read off the implementation.
     // =====================================================================

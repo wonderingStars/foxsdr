@@ -817,6 +817,19 @@ public:
         entries_.push_back(std::move(boot));
     }
 
+    // A bootloader that is still listed for the first `polls` enumerations
+    // after the jump and then goes, with no radio behind it.
+    void addLingeringBootloaderWithNoRadioBehindIt(const std::string& bootSerial, int polls) {
+        addBootloaderWithNoRadioBehindIt(bootSerial);
+        entries_.back().lingerPolls = polls;
+    }
+
+    // A bootloader that takes the image and the jump and simply stays.
+    void addStuckBootloader(const std::string& bootSerial) {
+        addBootloaderWithNoRadioBehindIt(bootSerial);
+        entries_.back().hiddenAfterOwnJump = false;
+    }
+
     // A device on the bus that is not one of ours, to prove the driver's
     // filter is a filter.
     void addStranger(std::uint16_t vid, std::uint16_t pid) {
@@ -832,7 +845,10 @@ public:
     std::vector<cascade::usb::UsbDeviceInfo> list() const {
         std::vector<cascade::usb::UsbDeviceInfo> out;
         for (const Entry& e : entries_) {
-            if (e.hiddenAfterOwnJump && e.device && e.device->jumped.load()) { continue; }
+            if (e.hiddenAfterOwnJump && e.device && e.device->jumped.load()) {
+                if (e.lingerPolls <= 0) { continue; }
+                --e.lingerPolls;
+            }
             if (e.becomesVisibleOnJumpOf && !e.becomesVisibleOnJumpOf->jumped.load()) { continue; }
             out.push_back(e.info);
         }
@@ -902,6 +918,7 @@ private:
         cascade::usb::UsbDeviceInfo info;
         std::shared_ptr<FakeRx888Usb> device;
         bool hiddenAfterOwnJump = false;
+        mutable int lingerPolls = 0;
         std::shared_ptr<FakeRx888Usb> becomesVisibleOnJumpOf;
     };
 
