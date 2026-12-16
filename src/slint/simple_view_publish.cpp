@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <cmath>
 #include <memory>
+#include <set>
 #include <string>
 #include <utility>
 
@@ -419,17 +420,14 @@ void SimpleViewPublisher::stepStation(int dir) {
     hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, dir)));
 }
 
-void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state) {
-    auto& g = ui_.global<::SimpleView>();
-    const cascade::core::access::UnitSystem units = kit_.faceUnits(row.file);
-    Home home;
-    home.known = (state.flags & FOXAPI_RX_POSITION_SET) != 0u;
-    home.latDeg = state.rxLatDeg;
-    home.lonDeg = state.rxLonDeg;
-    const std::string selected = kit_.faceSelectedId(row.file);
+// EVERY AIRCRAFT THE PLUGIN HAS. The host keeps those with a position and those without in two lists (the map page's table reads both). The page read only the first, so its
+// heading said none was heard beside a list that showed one. One row each, never twice; the chosen one's type comes from typeOf.
+std::vector<AircraftIn> aircraftHeard(const std::vector<cascade::core::HostTrack>& placed, const std::vector<cascade::core::HostTrack>& unplaced, const std::string& plugin,
+                                      const std::function<std::string(const std::string&, std::uint32_t)>& typeOf) {
     std::vector<AircraftIn> in;
-    for (const cascade::core::HostTrack& tr : plugins_.tracks()) {
-        if (tr.plugin != row.name || !cascade::core::trackPresentation(tr.t).visible) { continue; }
+    std::set<std::string> seen;   // an aircraft is one row, whichever list holds it
+    const auto add = [&](const cascade::core::HostTrack& tr) {
+        if (tr.plugin != plugin || !cascade::core::trackPresentation(tr.t).visible || !seen.insert(tr.t.id).second) { return; }
         AircraftIn a;
         a.id = tr.t.id;
         a.label = tr.t.label;
@@ -439,12 +437,29 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
         a.altM = tr.t.altM;
         a.speedMps = tr.t.speedMps;
         a.courseDeg = tr.t.courseDeg;
-        if (a.id == selected && plugins_.trackInfo().active()) {   // the type of the one chosen aircraft, as the Standard view's details card asks for it
-            const cascade::gui::TrackInfoCache::Info* info = plugins_.trackInfo().get(a.id, tr.t.kind);
-            if (info != nullptr && info->known) { a.typeName = !info->typeName.empty() ? info->typeName : info->typeCode; }
-        }
+        a.typeName = typeOf(a.id, tr.t.kind);
         in.push_back(std::move(a));
-    }
+    };
+    for (const cascade::core::HostTrack& tr : placed) { add(tr); }
+    for (const cascade::core::HostTrack& tr : unplaced) { add(tr); }
+    return in;
+}
+
+void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state) {
+    auto& g = ui_.global<::SimpleView>();
+    const cascade::core::access::UnitSystem units = kit_.faceUnits(row.file);
+    Home home;
+    home.known = (state.flags & FOXAPI_RX_POSITION_SET) != 0u;
+    home.latDeg = state.rxLatDeg;
+    home.lonDeg = state.rxLonDeg;
+    const std::string selected = kit_.faceSelectedId(row.file);
+    const auto typeOf = [this, &selected](const std::string& id, std::uint32_t kind) {   // the type of the one chosen aircraft, as the Standard view's details card asks for it
+        if (id != selected || !plugins_.trackInfo().active()) { return std::string(); }
+        const cascade::gui::TrackInfoCache::Info* info = plugins_.trackInfo().get(id, kind);
+        if (info == nullptr || !info->known) { return std::string(); }
+        return std::string(!info->typeName.empty() ? info->typeName : info->typeCode);
+    };
+    const std::vector<AircraftIn> in = aircraftHeard(plugins_.tracks(), plugins_.unplacedTracks(), row.name, typeOf);
     const std::vector<AircraftRow> rows = aircraftListOf(in, home, units);
     const AircraftRow* chosen = nullptr;
     for (const AircraftRow& r : rows) { if (!selected.empty() && r.id == selected) { chosen = &r; } }
