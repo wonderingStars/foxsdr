@@ -44,7 +44,7 @@ function(foxsdr_slint_ui_test name slint_file)
     set_property(TARGET ${name} PROPERTY SLINT_EMBED_RESOURCES embed-files)   # fonts and icons inside the test binary, as in the product
     # The TRANSMIT page's test finds its controls by their accessible labels through the element tree (as the window's scripted input does), which is empty unless the
     # compiler emitted the element debug info (src/slint/CMakeLists.txt says why the variable is handed over).
-    if(name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer" OR name STREQUAL "test_slint_longlist" OR name STREQUAL "test_slint_kpanel" OR name STREQUAL "test_slint_simple_view")
+    if(name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer" OR name STREQUAL "test_slint_longlist" OR name STREQUAL "test_slint_kpanel" OR name STREQUAL "test_slint_simple_view" OR name STREQUAL "test_slint_simple_waterfall")
         set(SLINT_COMPILER_ENV_VARS SLINT_EMIT_DEBUG_INFO=1)
     endif()
     slint_target_sources(${name} "${slint_file}")
@@ -255,6 +255,10 @@ foreach(src ${_foxsdr_slint_test_sources})
                 "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp" "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp"
                 "${FOXSDR_REPO_ROOT}/src/core/signal_judge.cpp")   # first_sound.cpp's any-signal look (lane NS1) is signal_judge.cpp: a merge consequence of NS1 + MS1/SV1 (INT3)
         endif()
+        if(unit STREQUAL "simple_waterfall")
+            # THE SIMPLE VIEW'S WATERFALL (0.99.122, lane WF1): ../simple_waterfall_logic.cpp (found above) over the first-run look's FM band and judge (core/first_sound.cpp).
+            list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp" "${FOXSDR_REPO_ROOT}/src/core/signal_judge.cpp")
+        endif()
         if(unit STREQUAL "simple_view")
             # THE SIMPLE VIEW'S PURE RULES (0.99.121, lane SV1): ../simple_view_logic.cpp (found above) over the kit's rows, the plugin menus' sections and the first-run FM look's judge
             # (core/first_sound.cpp: scoreFrame), which it calls and never changes.
@@ -353,6 +357,13 @@ foreach(src ${_foxsdr_slint_test_sources})
         # THE SHARED 3D SCENE FRAMEWORK (docs 6.64): the CPU renderer, headless. Its colour ramps quote host_logic's heat(), which speaks through i18n.
         foxsdr_slint_logic_test(${name} "${CMAKE_CURRENT_SOURCE_DIR}/../scene3d.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../host_logic.cpp")
         target_link_libraries(${name} PRIVATE slint_i18n)
+    elseif(family STREQUAL "simple_waterfall")
+        # THE SIMPLE VIEW'S WATERFALL on the screen (0.99.122, lane WF1): the component's specimen, the real publisher (simple_waterfall_publish.hpp), its rules and the Standard view's row renderer.
+        foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/specimens/simple_waterfall_specimen.slint")
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../simple_waterfall_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../host_logic.cpp"
+            "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp" "${FOXSDR_REPO_ROOT}/src/core/signal_judge.cpp")
+        target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${FOXSDR_REPO_ROOT}/src" "${FOXSDR_REPO_ROOT}/third_party/foxsdr_api")
+        target_link_libraries(${name} PRIVATE slint_i18n)
     elseif(family STREQUAL "scene3d_well")
         # The 3D well in a window (docs 6.64): the specimen sheet is the Slint half, the renderer and its adapter (scene3d_slint.hpp) the C++ half.
         foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/specimens/scene3d_well_specimen.slint")
@@ -372,7 +383,7 @@ foreach(src ${_foxsdr_slint_test_sources})
         # LANE D1 (0.99.118 fixes): the status bar's two notes ("Sound muted by", "Retuned for") and the receiver strip with several radios, on the real window, in this same program
         # (main.slint can be compiled once here). The strip run reads the German and French words, so the program bundles those two catalogues under its own name
         # (tools/slint-po.py, as src/slint/CMakeLists.txt does for the product) and the element debug info is on (the checks find the blocks by their ids and the keys by their labels).
-        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_slow_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_pressure_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_mode_checks.cpp")   # and the slow-radio strip (--slow, 0.99.119) and the "computer is short" offer (--pressure, lane TB1)
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/main_notes_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_slow_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_pressure_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_mode_checks.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/main_simple_checks.cpp")   # and the slow-radio strip (--slow, 0.99.119) and the "computer is short" offer (--pressure, lane TB1)
         find_package(Python3 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)
             set(_d1_lang_dir "${CMAKE_CURRENT_BINARY_DIR}/d1-lang")
@@ -399,7 +410,19 @@ foreach(src ${_foxsdr_slint_test_sources})
         add_test(NAME test_slint_main_slow COMMAND ${name} --slow)
         add_test(NAME test_slint_main_pressure COMMAND ${name} --pressure)
         add_test(NAME test_slint_main_mode COMMAND ${name} --mode)   # the mode control at the top left (0.99.121, lane MS1)
-        set_tests_properties(test_slint_main_notes test_slint_main_strip test_slint_main_slow test_slint_main_pressure test_slint_main_mode PROPERTIES LABELS "slint" TIMEOUT 600)
+        # the pictures of the Simple view use its own rules (the short list, the names) over a made-up full set of plugins
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../simple_view_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../plugin_menus_logic.cpp"
+            "${CMAKE_CURRENT_SOURCE_DIR}/../land_logic.cpp" "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp" "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp"
+            "${FOXSDR_REPO_ROOT}/src/core/signal_judge.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../view3d_prefs.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../scene3d.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../host_logic.cpp")
+        target_include_directories(${name} PRIVATE "${FOXSDR_REPO_ROOT}/src" "${FOXSDR_REPO_ROOT}/third_party/foxsdr_api" "${FOXSDR_REPO_ROOT}/third_party/imgui")
+        target_include_directories(${name} SYSTEM PRIVATE "${FOXSDR_REPO_ROOT}/third_party/nlohmann_json/include")
+        if(MSVC)
+            target_compile_options(${name} PRIVATE /utf-8)
+            target_compile_definitions(${name} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
+        endif()
+        target_link_libraries(${name} PRIVATE slint_i18n)
+        add_test(NAME test_slint_main_simple COMMAND ${name} --simple)   # the Simple view on the real window (0.99.122, lane SV2)
+        set_tests_properties(test_slint_main_notes test_slint_main_strip test_slint_main_slow test_slint_main_pressure test_slint_main_mode test_slint_main_simple PROPERTIES LABELS "slint" TIMEOUT 600)
         set_tests_properties(test_slint_main_strip PROPERTIES TIMEOUT 1800)   # all 34 languages: 377 s measured on a capped, busy PC (lane VL1, 0.99.120)
     elseif(family STREQUAL "cjk")
         # The CJK glyphs of the window (docs 6.62): the specimen's one line of text rendered per character, once per language (the registered faces accumulate in a process, so each

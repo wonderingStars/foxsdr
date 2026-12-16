@@ -9,6 +9,7 @@
 #include "test_check.hpp"
 
 #include "simple_view_specimen.h"
+#include "simple_view_names.hpp"
 
 #define SLINT_FEATURE_EXPERIMENTAL 1
 #include <slint-testing.h>
@@ -119,9 +120,10 @@ int main() {
     const auto show = [&](float w = 1280.f, float h = 800.f) {
         ui->set_view_w(w);
         ui->set_view_h(h);
-        render(ui, 1280, 800);
+        const auto rw = static_cast<std::uint32_t>(w), rh = static_cast<std::uint32_t>(h);
+        render(ui, rw, rh);
         settle(milliseconds(30));
-        return render(ui, 1280, 800);
+        return render(ui, rw, rh);
     };
     const auto find = [&](const std::string& label, std::optional<Role> role = std::nullopt) {
         std::vector<slint::testing::ElementHandle> out;
@@ -314,20 +316,24 @@ int main() {
     nothing.savePng(shotDir() + "simple-nothing-yet.png");
     G.set_face_note(ss(""));
 
-    // ------------------------------------------------------------ 4. the card that asks where the receiver is
+    // ------------------------------------------------------------ 4. the strip that asks where the receiver is: beside the map, never instead of it (0.99.121 showed a card and no map)
     G.set_rail(rail(false, true, false));
-    G.set_face(3);
-    G.set_place_title(ss("Tell FoxSDR roughly where you are to see this"));
+    G.set_face(1);
+    G.set_page_index(0);
+    G.set_have_selected(false);
     G.set_place_body(ss("It stays on this PC."));
     G.set_place_key(ss("Tell FoxSDR where you are"));
     Frame place = show();
-    place.savePng(shotDir() + "simple-place-card.png");
+    place.savePng(shotDir() + "simple-aircraft-place.png");
     {
         const auto k = box("Tell FoxSDR where you are");
-        CHECKV(k.has_value(), "the place card has no key");
+        CHECKV(k.has_value(), "the place strip has no key");
         if (k) { clickOn(*k); CHECKV(placed == 1, "place-open %d", placed); }
-        CHECKV(find("Map", Role::Image).empty(), "an empty map shows where the card should be");
+        const auto map = box("Map", Role::Image);
+        CHECKV(map && map->h() >= 250.f, "the map is not drawn under the strip (%.0f high)", map ? map->h() : 0.f);
     }
+    G.set_place_body(ss(""));
+    CHECKV(find("Tell FoxSDR where you are").empty(), "the strip stays with no words to show");
 
     // ------------------------------------------------------------ 5. the smallest window the view is meant for
     G.set_rail(rail(true, false, false));
@@ -352,6 +358,168 @@ int main() {
     show();
     CHECKV(find("Fit").empty() && find("Map options").empty() && find("ADS-B 1090 MHz").empty(), "a bare page still shows its controls");
     CHECKV(!find("Map", Role::Image).empty(), "a bare page lost its map: bare hides controls, never results");
+
+    // ------------------------------------------------------------ 7. A FULL SET (lane SV2, 0.99.122; the owner, 15 Dec 2026: the buttons ran far past their column and the names were
+    // cut off or missing). The rail is fed the real catalogue's sixty longest names, as they are: whatever the host sends, a key stays inside its column and keeps its height.
+    ui->set_mode(0);
+    G.set_active(true);
+    {
+        std::vector<SimpleRailRow> rows;
+        SimpleRailRow radioRow{};
+        radioRow.id = ss("radio");
+        radioRow.label = ss("Radio");
+        radioRow.selected = true;
+        rows.push_back(radioRow);
+        for (std::size_t i = 0; i < 60; ++i) {
+            SimpleRailRow r{};
+            r.id = ss(std::string("plugin:") + foxsdr::simpleviewtest::kCatalogue[i].id + ".dll");
+            r.label = ss(foxsdr::simpleviewtest::kCatalogue[i].name);
+            r.full = ss(foxsdr::simpleviewtest::kCatalogue[i].name);
+            rows.push_back(r);
+        }
+        G.set_rail(modelOf(rows));
+        G.set_face(0);
+        G.set_face_note(ss(""));
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1280.f, 800.f}}) {
+            Frame full = show(w, h);
+            full.savePng(shotDir() + "simple-full-rail-" + std::to_string(static_cast<int>(w)) + ".png");
+            // every key in view (the column scrolls: the rest are below) is inside the column, 44 px or more high
+            const auto radioKey = box("Radio");
+            CHECKV(radioKey.has_value(), "no Radio key at %.0f", w);
+            if (!radioKey) { continue; }
+            const float column = radioKey->x1 + 12.f;   // the column's own padding is 12 px on each side of its keys
+            CHECKV(column <= 260.f, "the column is %.0f px wide at %.0f x %.0f: the longest name has stretched it", column, w, h);
+            int wide = 0, seen = 0;
+            float worst = 0.f;
+            for (std::size_t i = 0; i < 60; ++i) {
+                for (const auto& e : find(foxsdr::simpleviewtest::kCatalogue[i].name)) {
+                    ++seen;
+                    const float x1 = e.absolute_position().x + e.size().width;
+                    worst = std::max(worst, x1);
+                    if (x1 > 260.f) { ++wide; }
+                }
+            }
+            CHECKV(seen > 0 && wide == 0, "%d of %d rail keys run past the column at %.0f x %.0f (the widest ends at x = %.0f)", wide, seen, w, h, worst);
+        }
+    }
+
+    // ------------------------------------------------------------ 8. the sound note with its key, the typed frequency, and "More"
+    {
+        int stopped = 0, tunes = 0;
+        std::string typed;
+        G.on_sound_stop([&] { ++stopped; });
+        G.on_tune_typed([&](slint::SharedString s) { ++tunes; typed = std::string(s); });
+        G.set_rail(rail(true, false, false));
+        G.set_face(0);
+        G.set_radio_note(ss("ACARS has the sound, so the radio is silent."));
+        G.set_sound_stop_label(ss("Stop ACARS and resume sound"));
+        Frame muted = show(1024.f, 700.f);
+        muted.savePng(shotDir() + "simple-radio-muted-1024x700.png");
+        const auto stop = box("Stop ACARS and resume sound");
+        CHECKV(stop.has_value(), "the muted radio face has no key to bring the sound back");
+        if (stop) { clickOn(*stop); CHECKV(stopped == 1, "sound-stop %d", stopped); CHECKV(stop->x1 <= 1024.f && stop->h() >= 40.f, "the stop key is %.0f..%.0f, %.0f high", stop->x0, stop->x1, stop->h()); }
+        const auto look = box("Look for stations again");
+        CHECKV(look && look->y1 <= 700.f, "with the note up, the last key of the radio face runs off the window");
+        const auto field = find("Type a frequency");
+        CHECKV(field.size() == 1, "no box to type a frequency (%zu)", field.size());
+        if (field.size() == 1) {
+            field[0].set_accessible_value("101.1");
+            settle(milliseconds(30));
+            const auto tune = box("Tune");
+            CHECKV(tune.has_value(), "no Tune key");
+            if (tune) { clickOn(*tune); }
+            CHECKV(tunes == 1 && typed == "101.1", "tune-typed %d '%s'", tunes, typed.c_str());
+        }
+        G.set_radio_note(ss(""));
+        G.set_sound_stop_label(ss(""));
+
+        std::vector<SimpleRailRow> every;
+        for (const auto& p : foxsdr::simpleviewtest::kCatalogue) {
+            SimpleRailRow r{};
+            r.id = ss(std::string("plugin:") + p.id + ".dll");
+            r.label = ss(p.name);
+            r.full = ss(p.name);
+            every.push_back(r);
+        }
+        G.set_everything(modelOf(every));
+        G.set_face(5);
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 1000.f}, {1920.f, 1080.f}}) {
+            Frame more = show(w, h);
+            more.savePng(shotDir() + "simple-more-" + std::to_string(static_cast<int>(w)) + ".png");
+            int seen = 0, outside = 0;
+            for (std::size_t i = 0; i < std::size(foxsdr::simpleviewtest::kCatalogue); ++i) {
+                for (const auto& e : find(foxsdr::simpleviewtest::kCatalogue[i].name)) {
+                    const auto p = e.absolute_position();
+                    const auto s = e.size();
+                    if (p.x < 248.f) { continue; }   // the column's own key of the same name
+                    ++seen;
+                    if (p.x + s.width > w + 0.5f || s.width < 150.f || s.height < 44.f) { ++outside; }
+                }
+            }
+            CHECKV(seen >= 20 && outside == 0, "%d activity keys on the More face at %.0f, %d off the window or too small", seen, w, outside);
+        }
+    }
+
+    // ------------------------------------------------------------ 9. NOTHING RUNS OFF THE WINDOW: every text and key of the Radio face, at the three sizes, with the longest words it can be given
+    {
+        G.set_face(0);
+        G.set_rail(rail(true, false, false));
+        G.set_radio_note(ss("ACARS decoder for aircraft messages has the sound, so the radio is silent."));
+        G.set_sound_stop_label(ss("Stop ACARS decoder and resume sound"));
+        G.set_freq_note(ss("A comma followed by three digits could be a decimal point or a thousands mark. Type a dot for a decimal point, and leave thousands marks out."));
+        std::vector<SimpleChip> chips;
+        for (int i = 0; i < 12; ++i) {
+            SimpleChip c{};
+            c.label = ss("10" + std::to_string(i % 8) + "." + std::to_string(i % 10) + "  WWWWWWWW");
+            c.accessible = c.label;
+            chips.push_back(c);
+        }
+        G.set_stations(modelOf(chips));
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 1000.f}, {1920.f, 1080.f}}) {
+            Frame worst = show(w, h);
+            worst.savePng(shotDir() + "simple-radio-worst-" + std::to_string(static_cast<int>(w)) + ".png");
+            int seen = 0, out = 0;
+            std::string first;
+            slint::testing::ElementHandle::visit_elements(ui, [&](const slint::testing::ElementHandle& e) -> std::optional<int> {
+                const auto type = e.type_name();
+                if (!type || (std::string(*type) != "Text" && std::string(*type) != "Key")) { return std::nullopt; }
+                const auto p = e.absolute_position();
+                const auto s = e.size();
+                if (s.width <= 0.f || s.height <= 0.f || p.x < 248.f) { return std::nullopt; }
+                ++seen;
+                if (p.x + s.width > w + 0.5f || p.y + s.height > h + 0.5f) {
+                    ++out;
+                    if (first.empty()) { first = std::string(*type) + " at " + std::to_string(static_cast<int>(p.x)) + "," + std::to_string(static_cast<int>(p.y)) + " size " + std::to_string(static_cast<int>(s.width)) + "x" + std::to_string(static_cast<int>(s.height)); }
+                }
+                return std::nullopt;
+            });
+            CHECKV(seen >= 20 && out == 0, "%d of %d texts and keys run off the %.0f x %.0f window (first: %s)", out, seen, w, h, first.c_str());
+        }
+    }
+
+    // ------------------------------------------------------------ 10. the aircraft and plugin faces at the three sizes, with a long title and the sound note: the keys of their heads stay on the window
+    {
+        G.set_freq_note(ss(""));
+        G.set_title(ss("TETRA trunking - companion for the digital voice decoder of public safety networks"));
+        G.set_count_text(ss("128 aircraft near you"));
+        G.set_farthest_text(ss("Farthest heard: 412 km"));
+        G.set_face_running(true);
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 1000.f}, {1920.f, 1080.f}}) {
+            for (const int face : {1, 2}) {
+                G.set_face(face);
+                G.set_page_index(face == 1 ? 0 : 1);
+                Frame f = show(w, h);
+                f.savePng(shotDir() + "simple-face" + std::to_string(face) + "-" + std::to_string(static_cast<int>(w)) + ".png");
+                std::vector<std::string> keys = {"Stop", "Stop ACARS decoder and resume sound", "Show all controls"};
+                if (face == 1) { keys.push_back("Zoom the map in"); keys.push_back("Zoom the map out"); }
+                for (const std::string& label : keys) {
+                    const auto k = box(label);
+                    CHECKV(k && k->x0 >= 0.f && k->x1 <= w + 0.5f && k->y1 <= h + 0.5f && k->h() >= 40.f, "face %d at %.0f x %.0f: the key '%s' is %s (%.0f..%.0f, %.0f high)", face, w, h, label.c_str(), k ? "off the window" : "missing",
+                           k ? k->x0 : 0.f, k ? k->x1 : 0.f, k ? k->h() : 0.f);
+                }
+            }
+        }
+    }
 
     return testSummary("test_slint_simple_view");
 }

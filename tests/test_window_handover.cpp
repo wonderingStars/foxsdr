@@ -154,14 +154,14 @@ void testSentences() {
     CHECK(h::noteSentence(m, h::Window::New).empty());   // no note
     m.note = "missing";
     const std::string a = h::noteSentence(m, h::Window::New);     // the person is in the new window, the Legacy one did not open
-    CHECK(a.find("Legacy window could not be opened") != std::string::npos && a.find(h::programName(h::Window::Legacy)) != std::string::npos && a.find("still in the new window") != std::string::npos);
+    CHECK(a.find("Classic window could not be opened") != std::string::npos && a.find(h::programName(h::Window::Legacy)) != std::string::npos && a.find("still in the new window") != std::string::npos);
     const std::string b = h::noteSentence(m, h::Window::Legacy);
-    CHECK(b.find("new window could not be opened") != std::string::npos && b.find(h::programName(h::Window::New)) != std::string::npos && b.find("still in the Legacy window") != std::string::npos);
+    CHECK(b.find("new window could not be opened") != std::string::npos && b.find(h::programName(h::Window::New)) != std::string::npos && b.find("still in the Classic window") != std::string::npos);
     m.note = "failed:193";
     const std::string c = h::noteSentence(m, h::Window::New);
-    CHECK(c.find("Legacy window could not be started (Windows error 193)") != std::string::npos && c.find("back in the new window") != std::string::npos);
+    CHECK(c.find("Classic window could not be started (Windows error 193)") != std::string::npos && c.find("back in the new window") != std::string::npos);
     const std::string d = h::noteSentence(m, h::Window::Legacy);
-    CHECK(d.find("new window could not be started (Windows error 193)") != std::string::npos && d.find("back in the Legacy window") != std::string::npos);
+    CHECK(d.find("new window could not be started (Windows error 193)") != std::string::npos && d.find("back in the Classic window") != std::string::npos);
     m.note = "locked";
     CHECK(h::noteSentence(m, h::Window::New).find("settings file was still in use") != std::string::npos);
     CHECK(h::noteSentence(m, h::Window::Legacy).find("new window was not started") != std::string::npos);
@@ -183,8 +183,8 @@ void testBusy() {
     pat.patch = true;
     h::Busy both;
     both.recording = both.patch = true;
-    CHECK(h::busyQuestion(rec, h::Window::Legacy) == "A recording is running. Switching to the Legacy window finishes and saves it first.");
-    CHECK(h::busyQuestion(pat, h::Window::Legacy) == "A patch is running. Switching to the Legacy window stops it first.");
+    CHECK(h::busyQuestion(rec, h::Window::Legacy) == "A recording is running. Switching to the Classic window finishes and saves it first.");
+    CHECK(h::busyQuestion(pat, h::Window::Legacy) == "A patch is running. Switching to the Classic window stops it first.");
     CHECK(h::busyQuestion(both, h::Window::Legacy).find("recording and a patch") != std::string::npos);
     CHECK(h::busyQuestion(rec, h::Window::New).find("the new window") != std::string::npos);
     CHECK(h::busyQuestion(pat, h::Window::New).find("the new window") != std::string::npos);
@@ -445,7 +445,7 @@ void testHost() {
         foxsdr::slinthost::HandoverHost host = make(ex);
         host.choose();
         CHECK(!host.chosen() && seen.quits == 0 && seen.shows == 1 && !ex.pending());
-        CHECK(seen.last.text == "A recording is running. Switching to the Legacy window finishes and saves it first.");
+        CHECK(seen.last.text == "A recording is running. Switching to the Classic window finishes and saves it first.");
         CHECK(seen.last.goLabel == "Switch" && seen.last.stayLabel == "Stay here");
         host.cancel();
         CHECK(!host.chosen() && seen.hides == 1 && seen.quits == 0);
@@ -486,7 +486,7 @@ void testHost() {
         foxsdr::slinthost::HandoverHost host = make(ex);
         host.showNote("");
         CHECK(seen.shows == 0);
-        host.showNote("The Legacy window could not be started (Windows error 5). You are back in the new window.");
+        host.showNote("The Classic window could not be started (Windows error 5). You are back in the new window.");
         CHECK(seen.shows == 1 && seen.last.goLabel.empty());
     }
     // (f) A NOTICE WITH ITS OWN HEADING (0.99.118, the window started again by the start-up guard): the same sheet, one key, nothing to decide, nothing handed over

@@ -214,6 +214,7 @@ const char* resultName(Result r) {
 }
 
 std::string Controller::line() const {
+    if (again_) { return {}; }   // asked for by a key: the list of stations is the answer, and the person is back where they were
     if (result_ == Result::Playing) { return cascade::i18n::tr(kPlayingEnglish); }
     if (result_ == Result::WeakSignal) { return cascade::i18n::tr(kWeakSignalEnglish); }
     if (result_ == Result::NoStation) { return cascade::i18n::tr(kNoStationEnglish); }
@@ -295,6 +296,8 @@ void Controller::finishLook(std::vector<Action>& out, const View& v) {
         hz = std::floor((band_.loHz + band_.hiHz) / 2.0 / kGridHz) * kGridHz;
         if (unjudged && framesJudged_ > 0) { r = Result::Undecided; }
     }
+    // a look asked for again leaves the person where they were listening, when that was in the band
+    if (again_ && returnHz_ >= band_.loHz - kGridHz / 2.0 && returnHz_ <= band_.hiHz + kGridHz / 2.0) { hz = returnHz_; }
     tunedHz_ = hz;
     out.push_back({Op::Tune, hz, {}});
     end(r, v);
@@ -307,6 +310,7 @@ std::vector<Action> Controller::tick(const View& v) {
         started_ = true;
         startS_ = v.nowS;
         phaseS_ = v.nowS;
+        if (again_) { picksBase_ = v.sourcePicks; }
     }
     const auto enter = [&](Phase p) {
         phase_ = p;
@@ -314,13 +318,24 @@ std::vector<Action> Controller::tick(const View& v) {
     };
     // A CHOICE OF A SOURCE IS THE PERSON'S HAND (0.99.119): the signal generator picked again, a file or a sound card leaves no radio open, so the flags below never
     // showed it. The one choice that is ours is our own open.
-    if (v.sourcePicks > (openAsked_ ? 1u : 0u)) {
+    if (v.sourcePicks > picksBase_ + (openAsked_ ? 1u : 0u)) {
         end(Result::UserTookOver, v);
         return out;
     }
     switch (phase_) {
         case Phase::Find:
-            if (v.deviceOpen || v.opening) {   // a radio we did not ask for: the person's, or the program's own
+            if (again_ && !openAsked_ && v.deviceOpen && !v.opening) {
+                // ASKED FOR AGAIN with a radio open: that radio looks, at the rate it has. Nothing is opened or changed but where it listens, and that is put back.
+                if (v.rangeKnown && (v.rangeLoHz > band_.loHz || v.rangeHiHz < band_.hiHz)) {
+                    end(Result::NotFmRadio, v);
+                    break;
+                }
+                returnHz_ = v.tunedHz;
+                enter(Phase::StartScan);
+            } else if (again_ && v.opening && !openAsked_) {
+                // their radio is still opening: wait for it (bounded by the open wait below)
+                if (v.nowS - startS_ >= kOpenWaitS) { end(Result::OpenFailed, v); }
+            } else if (v.deviceOpen || v.opening) {   // a radio we did not ask for: the person's, or the program's own
                 end(Result::UserTookOver, v);
             } else if (!v.radioId.empty()) {
                 out.push_back({Op::OpenRadio, 0.0, v.radioId});

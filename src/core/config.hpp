@@ -815,6 +815,10 @@ struct AppConfig {
     // keeps what it finds.
     std::string pluginMenus;
 
+    // WHAT THE SIMPLE VIEW REMEMBERS ON THIS PC (0.99.122, slint simple_view_logic.hpp): the activities used lately, the plugins it started itself and where the radio was before it retuned
+    // it, as one text the window reads leniently. Nothing of it is sent anywhere. The ImGui window keeps what it finds.
+    std::string simpleMemory;
+
     // THE LOOK the person chose in the first-run setup (0.99.121, core/setup_flow.hpp): "" never chosen, "simple", "standard", "classic". The program that opens reads it
     // (setup::launchTargetFor): Classic is cascade.exe, the other two are foxsdr-slint.exe, where the Simple view switch also reads it. The ImGui window keeps what it finds.
     std::string uiLook;

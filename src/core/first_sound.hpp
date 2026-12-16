@@ -107,6 +107,7 @@ struct View {
     bool wfm = false;                // the mode is WFM
     double sampleRateHz = 0.0;
     double centreHz = 0.0;
+    double tunedHz = 0.0;            // where the person is listening (a look asked for again goes back there)
     std::vector<double> rates;       // what the open radio offers
     std::uint64_t sourcePicks = 0;   // sources chosen since the engine started (fact.source.picks); our own open is one of them once sent
     // the newest spectrum frame (null bins: none newer than the last one seen)
@@ -134,6 +135,9 @@ const char* resultName(Result r);
 class Controller {
 public:
     explicit Controller(Band band = Band{}) : band_(band) {}
+    // "LOOK FOR STATIONS AGAIN" (0.99.122; the Simple view's key, pressed with a radio already open): this controller looks across the band with that radio at the rate it has, opens
+    // and changes nothing else, and goes back to the station the person was on when it is done. Call before the first tick. A radio that is not open is found and opened as ever.
+    void lookAgain() { again_ = true; }
     std::vector<Action> tick(const View& v);
     bool finished() const { return result_ != Result::Pending; }
     Result result() const { return result_; }
@@ -213,6 +217,9 @@ private:
     double spanHz_ = 0.0;
     double scanStartS_ = 0.0;
     // 0.99.121
+    bool again_ = false;             // a look asked for again (lookAgain)
+    double returnHz_ = 0.0;          // ...the frequency the person was on when they asked
+    std::uint64_t picksBase_ = 0;    // ...and the sources they had chosen by then
     bool soapy_ = false;             // the radio being opened is a SoapySDR one
     bool askedSoapy_ = false;
     double soapyAskedS_ = 0.0;

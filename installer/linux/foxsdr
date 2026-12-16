@@ -20,10 +20,10 @@ legacy() {
     reason="$1"
     shift
     if [ ! -x "$HERE/cascade" ]; then
-        echo "foxsdr: $reason, and Legacy (cascade) is not in $HERE either" >&2
+        echo "foxsdr: $reason, and Classic (cascade) is not in $HERE either" >&2
         exit 1
     fi
-    echo "foxsdr: starting Legacy: $reason" >&2
+    echo "foxsdr: starting Classic: $reason" >&2
     exec "$HERE/cascade" "$@"
 }
 

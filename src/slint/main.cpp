@@ -109,6 +109,7 @@
 #include "simple_around.hpp"
 #include "simple_view_choice.hpp"
 #include "simple_view_publish.hpp"
+#include "simple_waterfall_publish.hpp"
 #include "mode_switch_publish.hpp"
 #include "core/window_mode.hpp"
 #include "core/window_mode_store.hpp"
@@ -1146,6 +1147,7 @@ int main(int argc, char** argv) {
                 case K::SetCentre: { FoxCommand c = op(FOXAPI_OP_SET_CENTRE); c.num[0] = a.value; submit(c); break; }
                 case K::Tune: setFrequency(a.value); break;
                 case K::Volume: setVolume(a.value); break;
+                case K::SetBandwidth: { FoxCommand c = op(FOXAPI_OP_SET_BANDWIDTH); c.num[0] = a.value; submit(c); break; }
             }
         }
     };
@@ -1154,6 +1156,13 @@ int main(int argc, char** argv) {
         cascade::core::AppConfig half = duties.interfaceHalf();
         if (half.view3d == text) { return; }
         half.view3d = text;
+        (void)duties.saveInterfaceHalf(half);
+    };
+    simpleHooks.loadMemory = [&duties] { return duties.interfaceHalf().simpleMemory; };
+    simpleHooks.saveMemory = [&duties](const std::string& text) {
+        cascade::core::AppConfig half = duties.interfaceHalf();
+        if (half.simpleMemory == text) { return; }
+        half.simpleMemory = text;
         (void)duties.saveInterfaceHalf(half);
     };
     simpleHooks.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
@@ -1165,6 +1174,7 @@ int main(int argc, char** argv) {
         io.submit = [&](const FoxCommand& c) { submit(c); };
         io.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
         firstSound = std::make_unique<cascade::core::firstsound::FirstSoundHost>(std::move(io), cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry()));
+        firstSound->lookAgain();   // with the radio that is open (0.99.121 ended at once when one was, so no sweep ever ran)
     };
     simpleHooks.looking = [&] { return firstSound && !firstSound->finished(); };
     // "Tell FoxSDR where you are": the setup's own country-and-town entry, on its own (setup_win_run.hpp openPlaceEntry; non-modal, held here while it is up). Only when no window could be made does
@@ -1194,6 +1204,54 @@ int main(int argc, char** argv) {
     };
     const auto endVisit = [&] { simpleVisit = false; ui->set_simple_visit(false); };
     ui->on_simple_visit_ended([&] { simpleBank->setSimple(true); endVisit(); });
+
+    // THE SIMPLE VIEW'S WATERFALL (0.99.122, lane WF1; simple_waterfall_publish.hpp): the picture under the station keys. It reads and draws only while the Simple view's Radio face is up, and
+    // every key of it is one of the engine's own commands. Its stations are found by the Simple view's own rule, from the same frames.
+    foxsdr::simpleview::StationList swfStations(cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry()));
+    foxsdr::swf::Hooks swfHooks;
+    swfHooks.region = foxsdr::swf::regionFor(cascade::core::firstsound::systemCountry());
+    swfHooks.shown = [&] { const auto& g = ui->global<::SimpleView>(); return g.get_active() && g.get_face() == 0; };
+    swfHooks.act = [&](const std::vector<foxsdr::swf::Act>& acts) {
+        using K = foxsdr::swf::ActKind;
+        for (const foxsdr::swf::Act& a : acts) {
+            switch (a.kind) {
+                case K::SetMode: setMode(static_cast<std::uint32_t>(a.value)); break;
+                // the band's own filter, not one the user set by hand: the mode's remembered width is left alone
+                case K::SetBandwidth: { FoxCommand c = op(FOXAPI_OP_SET_BANDWIDTH); c.num[0] = a.value; c.ival[0] = FOXAPP_BANDWIDTH_RECALLED; submit(c); break; }
+                case K::SetCentre: { FoxCommand c = op(FOXAPI_OP_SET_CENTRE); c.num[0] = a.value; submit(c); break; }
+                case K::SetOffset: { FoxCommand c = op(FOXAPI_OP_SET_VFO_OFFSET); c.num[0] = a.value; submit(c); break; }
+            }
+        }
+    };
+    swfHooks.fact = [&](const std::string& key, std::string& value) { return engineReads.fact(key.c_str(), value) >= 0; };
+    swfHooks.spectrum = [&](std::uint64_t since, FoxSpectrumInfo& info, float* bins, std::uint32_t cap) { return api->read_spectrum(session, since, &info, bins, cap); };
+    swfHooks.radio = [&] { return static_cast<int>(radios.selected) + 1; };
+    swfHooks.now = monoSeconds;
+    swfHooks.bookmarks = [&] {
+        std::vector<foxsdr::swf::Known> out;
+        out.reserve(lists.bookmarks.size());
+        for (const auto& b : lists.bookmarks) { out.push_back({b.hz, 0.0, b.name, true}); }
+        return out;
+    };
+    swfHooks.feedStations = [&](const float* bins, std::size_t n, double centreHz, double spanHz) { swfStations.addFrame(bins, n, centreHz, spanHz); };
+    swfHooks.stations = [&] {
+        std::vector<foxsdr::swf::Known> out;
+        for (const auto& s : swfStations.listed()) { out.push_back({s.hz, s.snrDb, std::string(), false}); }
+        return out;
+    };
+    swfHooks.clearStations = [&] { swfStations.clear(); };
+    swfHooks.loadMemory = [&duties] { return foxsdr::slintview3d::ViewPrefs::parse(duties.interfaceHalf().view3d).raw(foxsdr::slintview3d::kRawSimpleWaterfall); };
+    swfHooks.saveMemory = [&duties](const std::string& text) {
+        cascade::core::AppConfig half = duties.interfaceHalf();
+        foxsdr::slintview3d::ViewPrefs prefs = foxsdr::slintview3d::ViewPrefs::parse(half.view3d);
+        prefs.setRaw(foxsdr::slintview3d::kRawSimpleWaterfall, text);
+        const std::string next = prefs.serialize();
+        if (next == half.view3d) { return; }
+        half.view3d = next;
+        (void)duties.saveInterfaceHalf(half);
+    };
+    foxsdr::swf::Publisher<::SimpleWaterfallModel, ::SwfMark, ::SwfTick> swfPage(ui->global<::SimpleWaterfallModel>(), std::move(swfHooks));
+    swfPage.wire();
     if (const char* sv = std::getenv("FOXSDR_SLINT_SIMPLE"); sv != nullptr && bounded.bounded()) { simpleBank->setSimple(std::string(sv) != "0"); }   // a bounded run's self-capture (scratch profile only; never set in a release)
 
     // ---- the view window and its fractions ----
@@ -1458,7 +1516,7 @@ int main(int argc, char** argv) {
                 e.push_back(entry(MenuItemKind::Item, 1990, std::string(cascade::i18n::tr("Save the current layout...")).c_str()));
                 e.push_back(entry(MenuItemKind::Item, 1991, std::string(cascade::i18n::tr("Manage layouts...")).c_str()));
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
-                e.push_back(entry(MenuItemKind::Item, 1993, "Legacy", std::string(cascade::i18n::tr("The previous FoxSDR layout")).c_str()));   // engine fixes 7: closes this window, opens the Legacy one
+                e.push_back(entry(MenuItemKind::Item, 1993, cascade::i18n::tr("Classic"), std::string(cascade::i18n::tr("The previous FoxSDR layout")).c_str()));   // engine fixes 7: closes this window, opens the Legacy one
                 break;
             }
             case MenuKind::MarkTab: {   // lane S1: the names a "+N" tab stands for; a pick tunes to that mark
@@ -4624,6 +4682,7 @@ int main(int argc, char** argv) {
         // THE MAP'S LOOK, from the interface half each tick (SYSTEM > Display saves it there): the aircraft icon size, the trail width and the trail style, bounded
         // as the classic window bounds them (map_compositor.hpp mapLookOf). The kit republishes the maps only when the look changed.
         simpleBank->tick(state);   // THE SIMPLE VIEW: before the kit publishes, so a page its face asks for is built this tick
+        swfPage.tick(state);       // ...and its waterfall, after it has said which face is in front
         modeSwitch.tick();         // THE MODE CONTROL: the face in front, republished only when it or the words changed
         if (savedNoteUntil != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= savedNoteUntil) { savedNoteUntil = {}; ui->set_saved_note(ss("")); }
         if (simpleVisit && simpleBank->simple()) { endVisit(); }   // back in the Simple view by any way (the view key, the search box)

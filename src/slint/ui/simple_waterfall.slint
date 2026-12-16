@@ -1,0 +1,288 @@
+// FoxSDR Slint front end - THE SIMPLE VIEW'S WATERFALL (0.99.122, lane WF1; owner, 15 Dec 2026: "the simple radio should show a simple waterfal for tuning fm am radio").
+//
+// Two big keys, FM and AM, and beside them the picture of the band: a click tunes there, a drag moves the tuning with the pointer, the wheel and the left and right keys move one channel, a
+// white line shows what is heard, the stations are named along the top and plain frequency marks run along the bottom. No dB scale, no colours to choose, no history ruler.
+//
+// The host (simple_waterfall_publish.cpp, the rules in simple_waterfall_logic.cpp) fills SimpleWaterfallModel. The picture itself is made by the Standard view's own row renderer
+// (host_logic.cpp scrollWaterfallRow) from the same spectrum. The colours drawn over it (white on dark) do not follow the theme: the picture under them does not either.
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+import { Theme } from "theme.slint";
+
+export struct SwfMark { pos: float, label: string, row: int }      // pos 0..1 across the picture; row 0 or 1 for the name, -1 the tick only
+export struct SwfTick { pos: float, label: string, major: bool }
+
+export global SimpleWaterfallModel {
+    in property <image> picture;
+    in property <[SwfMark]> marks;
+    in property <[SwfTick]> ticks;
+    in property <float> vfo-pos: 0.5;
+    in property <float> vfo-half;                 // half the filter's width, in picture widths
+    in property <bool> vfo-shown;
+    in property <int> lit;                        // 0 neither, 1 FM, 2 AM
+    in property <string> value;                   // "Tuned to 94.8 megahertz, FM"
+    in property <string> note;                    // "" none: why AM cannot be had, or how it is received here
+    in property <bool> stopped;
+    in property <bool> am-ok: true;
+    in-out property <float> view-width: 1000;     // the picture's width in logical pixels, for the host's "near a station"
+    callback band-picked(int);                    // 1 FM, 2 AM
+    callback clicked-at(float);                   // 0..1 across the picture
+    callback dragged-to(float);
+    callback drag-ended();
+    callback stepped(int);                        // channels, + is up
+}
+
+component BandKey inherits Rectangle {
+    in property <string> word;
+    in property <string> name;
+    in property <bool> on;
+    in property <bool> unavailable;
+    callback clicked();
+    width: 104px;
+    min-height: 56px;
+    border-radius: Theme.radius;
+    border-width: fs.has-focus ? 2px : Theme.hairline;
+    border-color: fs.has-focus ? Theme.focus : root.on ? Theme.accent : Theme.key-line;
+    background: root.on ? (area.has-hover ? Theme.accent-hover : Theme.accent) : area.has-hover ? Theme.menu-hot : Theme.key-bg;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    forward-focus: fs;
+    Text {
+        text: root.word;
+        font-size: 30px;
+        font-weight: Theme.weight-semibold;
+        color: root.on ? Theme.accent-ink : root.unavailable ? Theme.muted : Theme.key-fg;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { root.clicked(); return accept; }
+            return reject;
+        }
+        area := TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.clicked(); }
+        }
+    }
+}
+
+// A line of words on the picture: white on a dark patch, so that it reads over any colour of it.
+component Caption inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: 13px;
+    in property <length> most: 100000px;
+    width: min(self.most, label.preferred-width + 12px);
+    height: label.preferred-height + 4px;
+    background: #000000c0;
+    border-radius: 3px;
+    label := Text {
+        x: 6px;
+        width: parent.width - 12px;
+        text: root.text;
+        color: #ffffff;
+        font-size: root.font-size;
+        overflow: elide;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+}
+
+export component SimpleWaterfall inherits Rectangle {
+    min-height: 140px;
+    HorizontalLayout {
+        spacing: 10px;
+        VerticalLayout {
+            spacing: 6px;
+            alignment: start;
+            BandKey {
+                height: 64px;
+                word: "FM";        // not-translated: the band's name
+                name: @tr("FM radio");
+                on: SimpleWaterfallModel.lit == 1;
+                clicked => { SimpleWaterfallModel.band-picked(1); }
+            }
+            BandKey {
+                height: 64px;
+                word: "AM";        // not-translated: the band's name
+                name: @tr("AM radio");
+                on: SimpleWaterfallModel.lit == 2;
+                unavailable: !SimpleWaterfallModel.am-ok;
+                clicked => { SimpleWaterfallModel.band-picked(2); }
+            }
+        }
+        frame := Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.panel;
+            border-radius: Theme.radius-panel;
+            border-width: keys.has-focus ? 2px : Theme.hairline;
+            border-color: keys.has-focus ? Theme.focus : Theme.line;
+            VerticalLayout {
+                padding: 2px;
+                well := Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+                    background: #05070d;
+                    accessible-role: slider;
+                    accessible-label: @tr("Tuning");
+                    accessible-value: SimpleWaterfallModel.value;
+                    accessible-description: @tr("Click or drag to tune. Turn the wheel to move one channel.");
+                    accessible-action-increment => { SimpleWaterfallModel.stepped(1); }
+                    accessible-action-decrement => { SimpleWaterfallModel.stepped(-1); }
+                    changed width => { SimpleWaterfallModel.view-width = self.width / 1px; }
+                    init => { SimpleWaterfallModel.view-width = self.width / 1px; }
+                    Image {
+                        x: 0px; y: 0px;
+                        width: parent.width;
+                        height: parent.height;
+                        source: SimpleWaterfallModel.picture;
+                        image-fit: fill;
+                        accessible-role: none;
+                    }
+                    // the width of the filter, then the line of what is heard: white between two dark edges, so it shows over noise and over a strong station alike
+                    if SimpleWaterfallModel.vfo-shown : Rectangle {
+                        x: SimpleWaterfallModel.vfo-pos * well.width - self.width / 2;
+                        y: 0px;
+                        width: max(10px, 2 * SimpleWaterfallModel.vfo-half * well.width);
+                        height: well.height;
+                        background: #ffffff38;
+                    }
+                    if SimpleWaterfallModel.vfo-shown : Rectangle {
+                        x: SimpleWaterfallModel.vfo-pos * well.width - 3px;
+                        y: 0px;
+                        width: 6px;
+                        height: well.height;
+                        background: #000000d0;
+                        Rectangle { x: 2px; width: 2px; background: #ffffff; }
+                    }
+                    for m in SimpleWaterfallModel.marks : Rectangle {
+                        x: 0px; y: 0px;
+                        width: well.width;
+                        height: well.height;
+                        Rectangle {
+                            x: m.pos * well.width - 1px;
+                            y: 0px;
+                            width: 2px;
+                            height: m.row < 0 ? 8px : 4px + m.row * 22px;
+                            background: #ffffffb0;
+                        }
+                        if m.row >= 0 : Caption {
+                            x: max(0px, min(well.width - self.width, m.pos * well.width - self.width / 2));
+                            y: 3px + m.row * 22px;
+                            most: 170px;
+                            text: m.label;
+                        }
+                    }
+                    area := TouchArea {
+                        property <bool> dragging;
+                        property <length> rolled;
+                        mouse-cursor: pointer;
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.cancel) {
+                                if (self.dragging) { SimpleWaterfallModel.drag-ended(); }
+                                self.dragging = false;
+                            } else if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                                self.dragging = false;
+                                keys.focus();
+                            } else if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) {
+                                if (self.dragging) {
+                                    SimpleWaterfallModel.drag-ended();
+                                } else if (self.mouse-x >= 0px && self.mouse-x <= self.width && self.mouse-y >= 0px && self.mouse-y <= self.height) {
+                                    SimpleWaterfallModel.clicked-at(self.mouse-x / self.width);
+                                }
+                                self.dragging = false;
+                            }
+                        }
+                        moved => {
+                            if (!self.pressed) { return; }
+                            if (!self.dragging && abs((self.mouse-x - self.pressed-x) / 1px) >= 6) { self.dragging = true; }
+                            if (self.dragging) { SimpleWaterfallModel.dragged-to(max(0.0, min(1.0, self.mouse-x / self.width))); }
+                        }
+                        // a wheel notch is one channel; a touchpad's small movements add up to one
+                        scroll-event(e) => {
+                            if (e.delta-y == 0px) { return EventResult.reject; }
+                            self.rolled += e.delta-y;
+                            if (self.rolled >= 30px) {
+                                self.rolled = 0px;
+                                SimpleWaterfallModel.stepped(1);
+                            } else if (self.rolled <= -30px) {
+                                self.rolled = 0px;
+                                SimpleWaterfallModel.stepped(-1);
+                            }
+                            return EventResult.accept;
+                        }
+                    }
+                    if SimpleWaterfallModel.note == "" && !SimpleWaterfallModel.stopped : Caption {
+                        x: 6px;
+                        y: well.height - self.height - 5px;
+                        most: well.width - 12px;
+                        text: @tr("Click or drag to tune. Turn the wheel to move one channel.");
+                    }
+                    if SimpleWaterfallModel.note != "" : Rectangle {
+                        x: 12px;
+                        y: (well.height - self.height) / 2;
+                        width: well.width - 24px;
+                        height: why.preferred-height + 16px;
+                        background: #000000e0;
+                        border-radius: 4px;
+                        why := Text {
+                            x: 10px;
+                            width: parent.width - 20px;
+                            text: SimpleWaterfallModel.note;
+                            color: #ffffff;
+                            font-size: 14px;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if SimpleWaterfallModel.note == "" && SimpleWaterfallModel.stopped : Caption {
+                        x: (well.width - self.width) / 2;
+                        y: (well.height - self.height) / 2;
+                        most: well.width - 12px;
+                        font-size: 15px;
+                        text: @tr("Press Play to see the stations.");
+                    }
+                }
+                // the frequency marks
+                axis := Rectangle {
+                    height: 24px;
+                    clip: true;
+                    for t in SimpleWaterfallModel.ticks : Rectangle {
+                        x: 0px; y: 0px;
+                        width: axis.width;
+                        height: axis.height;
+                        Rectangle {
+                            x: t.pos * axis.width;
+                            y: 0px;
+                            width: 1px;
+                            height: t.major ? 7px : 4px;
+                            background: t.major ? Theme.fg : Theme.muted;
+                        }
+                        if t.label != "" : Text {
+                            x: max(0px, min(axis.width - self.preferred-width, t.pos * axis.width - self.preferred-width / 2));
+                            y: 7px;
+                            width: self.preferred-width;
+                            text: t.label;
+                            color: Theme.fg;
+                            font-size: 12px;
+                            accessible-role: none;
+                        }
+                    }
+                }
+            }
+            keys := FocusScope {
+                width: 0px;
+                key-pressed(e) => {
+                    if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { SimpleWaterfallModel.stepped(-1); return accept; }
+                    if (e.text == Key.RightArrow || e.text == Key.UpArrow) { SimpleWaterfallModel.stepped(1); return accept; }
+                    return reject;
+                }
+            }
+        }
+    }
+}

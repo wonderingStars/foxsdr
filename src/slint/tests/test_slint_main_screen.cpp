@@ -103,6 +103,8 @@ int runSlowStripChecks();     // main_slow_checks.cpp: the slow-radio strip (the
 int runPressureStripChecks(); // main_pressure_checks.cpp: the "computer is short" offer strip (the ctest test_slint_main_pressure)
 int runModeSwitchChecks();    // main_mode_checks.cpp: the mode control at the top left of the title bar (0.99.121, lane MS1; the ctest test_slint_main_mode)
 
+int runSimpleChecks();        // main_simple_checks.cpp: the Simple view on the real window (lane SV2, 0.99.122; the ctest test_slint_main_simple)
+
 int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--tour-anchors") { return runTourAnchorChecks(); }
     if (argc > 1 && std::string(argv[1]) == "--notes") { return runStatusNoteChecks(); }
@@ -110,6 +112,7 @@ int main(int argc, char** argv) {
     if (argc > 1 && std::string(argv[1]) == "--slow") { return runSlowStripChecks(); }
     if (argc > 1 && std::string(argv[1]) == "--pressure") { return runPressureStripChecks(); }
     if (argc > 1 && std::string(argv[1]) == "--mode") { return runModeSwitchChecks(); }
+    if (argc > 1 && std::string(argv[1]) == "--simple") { return runSimpleChecks(); }
     installHeadlessPlatform();
     auto ui = MainWindow::create();
     fillAsTheSheet(ui);

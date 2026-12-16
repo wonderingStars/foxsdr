@@ -101,7 +101,7 @@ void dress(const slint::ComponentHandle<MainWindow>& ui) {
 
 // The three rows as core::windowmode::choices() words them in English, with `front` (0 Simple, 1 Standard, 2 Legacy) in front.
 void publish(const slint::ComponentHandle<MainWindow>& ui, int front, const std::string& name) {
-    const char* names[3] = {"Simple", "Standard", "Legacy"};
+    const char* names[3] = {"Simple", "Standard", "Classic"};
     const char* lines[3] = {"Big buttons, the things most people do", "Every control", "The old window"};
     std::vector<ModeRow> rows;
     for (int i = 0; i < 3; ++i) {
@@ -249,7 +249,7 @@ int runModeSwitchChecks() {
             CHECKV(G.get_open(), "[%s %u] a press on the key opens the list", v.word, w);
             Frame open = frame(w, h);
             open.savePng(shots + "mode-" + v.word + "-open-" + std::to_string(w) + ".png");
-            const char* names[3] = {"Simple", "Standard", "Legacy"};
+            const char* names[3] = {"Simple", "Standard", "Classic"};
             const char* lines[3] = {"Big buttons, the things most people do", "Every control", "The old window"};
             std::optional<Box> rowBox[3];
             for (int i = 0; i < 3; ++i) {
@@ -269,7 +269,7 @@ int runModeSwitchChecks() {
             if (rowBox[2]) {
                 click(win, rowBox[2]->cx(), rowBox[2]->cy());
                 settle(milliseconds(30));
-                CHECKV(chosen == 2 && chosenCount == 1, "[%s %u] a press on Legacy answers chosen(2) once: %d x%d", v.word, w, chosen, chosenCount);
+                CHECKV(chosen == 2 && chosenCount == 1, "[%s %u] a press on Classic answers chosen(2) once: %d x%d", v.word, w, chosen, chosenCount);
                 CHECKV(!G.get_open(), "[%s %u] choosing closes the list", v.word, w);
             }
             // Escape closes it without choosing

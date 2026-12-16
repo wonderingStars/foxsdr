@@ -328,6 +328,8 @@ void longestFile() {
     const char* const views[] = {"waterfall", "radar", "tunnel", "survey", "sonde", "propagation", "ft8", "goes", "solar", "satellites"};
     for (const char* v : views) { p.set(v, view); }
     p.setRaw(foxsdr::slintview3d::kRawPanes, "55555555");
+    p.setRaw(foxsdr::slintview3d::kRawSimpleView, "1");
+    p.setRaw(foxsdr::slintview3d::kRawSimpleWaterfall, "f=108000000,a=1602000");
     foxsdr::slinthost::SavedWorkspace ws;
     ws.layout = 2; ws.page = 7; ws.selected = 8; ws.linkOn = true; ws.excluded = 255; ws.dotStyle = 1; ws.locked = 255; ws.highContrast = true;
     ws.splits.fill(0.9f);
@@ -344,6 +346,7 @@ void longestFile() {
     CHECK(body(book.user()).size() == 1091);
     const std::string full = book.text(p.serialize());
     CHECK(full.size() <= 2048);
+    CHECK(foxsdr::slintview3d::ViewPrefs::parse(full).raw(foxsdr::slintview3d::kRawSimpleWaterfall) == "f=108000000,a=1602000");   // the Simple view's waterfall keeps its entry
     LayoutBook again;
     again.load(full);
     CHECK(again.user().size() == kMaxUserLayouts);
