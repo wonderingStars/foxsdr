@@ -1967,14 +1967,19 @@ typedef struct CascadeMarker {
 #define CASCADE_LOG_ERROR 3u   /* ...likewise, drawn as an alarm */
 #define CASCADE_LOG_TEXT_BYTES 512u /* longer text is cut at a code point */
 
-/* Commands: keys the host draws on the plugin's plate in Fitted modules.
- * (16 from 0.99.77; a host before that refuses the ninth add_command with CASCADE_API_LIMIT, so
- * register the keys you can live without last, or only when CASCADE_STATE_ROW_KEYS is set) */
+/* Commands: keys the host draws on the plugin's plate in Fitted modules, and the keys its panel rows press.
+ * TWO LIMITS. A plugin may have CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN commands that are keys on the plate (16 from 0.99.77; a host before that
+ * refuses the ninth add_command with CASCADE_API_LIMIT, so register the keys you can live without last, or only when
+ * CASCADE_STATE_ROW_KEYS is set) and CASCADE_MAX_COMMANDS_PER_PLUGIN commands in all (64 from 0.99.122, 16 before): the ones past the plate's
+ * are for panel rows, marked CASCADE_COMMAND_FLAG_ROW_ONLY. A command counts as a plate key until it is marked, so add one and mark it
+ * before adding the next, while the plate has a place free. Register until CASCADE_API_LIMIT and use what you got: the limit is the host's,
+ * not the header's. */
 #define CASCADE_COMMAND_LABEL_CHARS 32
-#define CASCADE_MAX_COMMANDS_PER_PLUGIN 16u
+#define CASCADE_MAX_COMMANDS_PER_PLUGIN 64u
+#define CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN 16u
 /* set_command_flags (hosts from 0.99.118). ROW_ONLY: the command exists so a panel row can be pressed (CASCADE_ROW_FLAG_KEY) - the host does
- * NOT also draw it as a key on your plate. Everything else is unchanged: it counts towards the limit above, a row bound to it is a key, and its
- * press arrives through poll_command. */
+ * NOT also draw it as a key on your plate. Everything else is unchanged: it counts towards the total above (not towards the plate's), a row
+ * bound to it is a key, and its press arrives through poll_command. */
 #define CASCADE_COMMAND_FLAG_ROW_ONLY 0x00000001u
 
 typedef struct CascadeHostApi {
@@ -2113,7 +2118,8 @@ typedef struct CascadeHostApi {
     /* ---- Commands: keys on the plugin's plate. Any thread, no grant. ---- */
 
     /* Adds, or relabels, command `id` (non-zero). LIMIT past
-     * CASCADE_MAX_COMMANDS_PER_PLUGIN. */
+     * CASCADE_MAX_COMMANDS_PER_PLUGIN in all, or when CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN
+     * are already keys on the plate (a new command is one until set_command_flags marks it). */
     int32_t (*add_command)(void *ctx, uint32_t id, const char *label);
     /* NOT_FOUND for an id this plugin has not added. */
     int32_t (*remove_command)(void *ctx, uint32_t id);
@@ -2212,7 +2218,8 @@ typedef struct CascadeHostApi {
 
     /* Replaces the flags (CASCADE_COMMAND_FLAG_*) of command `id`, which add_command has added. A command starts with none: it is a key on your
      * plate. add_command again (a relabel) keeps them; remove_command forgets them with the command. CASCADE_API_OK; CASCADE_API_NOT_FOUND for
-     * an id this plugin has not added; CASCADE_API_UNSUPPORTED, and nothing changed, for a bit this host does not know; CASCADE_API_DETACHED.
+     * an id this plugin has not added; CASCADE_API_UNSUPPORTED, and nothing changed, for a bit this host does not know; CASCADE_API_DETACHED; CASCADE_API_LIMIT, and nothing
+     * changed, when taking ROW_ONLY away would put one more key on a full plate (0.99.122).
      * An older host has no such member (CASCADE_HOST_HAS false): every command is a key on the plate there, as it always was - the rows that
      * name the command work the same. */
     int32_t (*set_command_flags)(void *ctx, uint32_t id, uint32_t flags);

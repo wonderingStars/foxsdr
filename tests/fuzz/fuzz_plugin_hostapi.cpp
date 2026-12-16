@@ -169,6 +169,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
                 }
                 FUZZ_REQUIRE(core.commands(keyA).size() <= CASCADE_MAX_COMMANDS_PER_PLUGIN);
                 FUZZ_REQUIRE(core.commands(keyB).size() <= CASCADE_MAX_COMMANDS_PER_PLUGIN);
+                FUZZ_REQUIRE(cascade::core::plateCommands(core.commands(keyA)).size() <= CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN);
+                FUZZ_REQUIRE(cascade::core::plateCommands(core.commands(keyB)).size() <= CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN);
                 break;
             }
         }

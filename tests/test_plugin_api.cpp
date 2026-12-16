@@ -1350,15 +1350,15 @@ void testCommands() {
     CHECK(h->poll_command(c, &id) == 0);
 
     // The quota.
-    for (std::uint32_t i = 10; i < 10u + CASCADE_MAX_COMMANDS_PER_PLUGIN; ++i) {
+    for (std::uint32_t i = 10; i < 10u + CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN; ++i) {
         (void)h->add_command(c, i, "k");
     }
     CHECK(h->add_command(c, 500, "too many") == CASCADE_API_LIMIT);
-    CHECK(ui.api().commands(key).size() == CASCADE_MAX_COMMANDS_PER_PLUGIN);
+    CHECK(ui.api().commands(key).size() == CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN);
 
     // A long label is cut to CASCADE_COMMAND_LABEL_CHARS - 1.
     ui.rebuild({plug(0, "Cmd")});  // same plugin: stays live, keeps its keys
-    CHECK(ui.api().commands(key).size() == CASCADE_MAX_COMMANDS_PER_PLUGIN);
+    CHECK(ui.api().commands(key).size() == CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN);
     CHECK(h->remove_command(c, 10) == CASCADE_API_OK);
     const std::string longLabel(100, 'L');
     CHECK(h->add_command(c, 77, longLabel.c_str()) == CASCADE_API_OK);
@@ -1798,6 +1798,55 @@ void testRowOnlyCommands() {
     ui.setStopped({key});
     ui.rebuild({plug(0, "Rows")});
     CHECK(h->set_command_flags(c, 11, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_DETACHED);
+}
+
+// [0.99.122] MORE KEYS FOR ROWS. A list of stations needs a key per row (a DAB multiplex lists fourteen and more), and row-only keys
+// are not on the plate: 64 commands in all, the plate still 16.
+void testManyRowKeys() {
+    std::printf("[0.99.122] 64 commands for rows, 16 keys on the plate\n");
+    resetCaps();
+    ServiceLog slog;
+    PluginUi ui;
+    ui.setServices(services(&slog));
+    ui.rebuild({plug(0, "Many")});
+    CHECK(H(0) != nullptr);
+    if (H(0) == nullptr) { return; }
+    const CascadeHostApi* h = H(0);
+    void* c = C(0);
+    const std::string key = keyOf("Many");
+    const auto plate = [&] { return cascade::core::plateCommands(ui.api().commands(key)).size(); };
+
+    // Five plate keys, then row keys the way a plugin registers them: added, then marked.
+    for (std::uint32_t i = 1; i <= 5; ++i) { CHECK(h->add_command(c, i, "plate") == CASCADE_API_OK); }
+    int rows = 0;
+    for (std::uint32_t i = 100; i < 200; ++i) {
+        if (h->add_command(c, i, "row") != CASCADE_API_OK) { break; }
+        CHECK(h->set_command_flags(c, i, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+        ++rows;
+    }
+    CHECK(rows == 59);
+    CHECK(ui.api().commands(key).size() == 64u);
+    CHECK(plate() == 5u);
+    CHECK(h->add_command(c, 500, "65th") == CASCADE_API_LIMIT);
+    CHECK(h->add_command(c, 100, "relabelled") == CASCADE_API_OK);  // a relabel is not a new command
+
+    // The plate still takes 16 and no more, however they are reached.
+    for (std::uint32_t i = 100; i < 159; ++i) { CHECK(h->remove_command(c, i) == CASCADE_API_OK); }
+    for (std::uint32_t i = 6; i <= 16; ++i) { CHECK(h->add_command(c, i, "plate") == CASCADE_API_OK); }
+    CHECK(plate() == 16u);
+    CHECK(h->add_command(c, 17, "17th plate key") == CASCADE_API_LIMIT);
+    CHECK(ui.api().commands(key).size() == 16u);
+
+    // ...and a row-only one cannot be turned into a seventeenth.
+    CHECK(h->remove_command(c, 16) == CASCADE_API_OK);
+    CHECK(h->add_command(c, 300, "row") == CASCADE_API_OK);
+    CHECK(h->set_command_flags(c, 300, CASCADE_COMMAND_FLAG_ROW_ONLY) == CASCADE_API_OK);
+    CHECK(h->add_command(c, 16, "plate") == CASCADE_API_OK);
+    CHECK(plate() == 16u);
+    const std::uint64_t seq = ui.api().commandsSeq();
+    CHECK(h->set_command_flags(c, 300, 0u) == CASCADE_API_LIMIT);
+    CHECK(plate() == 16u && ui.api().commandsSeq() == seq);
+    CHECK(h->set_command_flags(c, 1, 0u) == CASCADE_API_OK);  // already on the plate: nothing to refuse
 }
 
 // ===========================================================================
@@ -2396,6 +2445,7 @@ int main() {
     testSelectedRows();
     testColumnHeadings();
     testRowOnlyCommands();
+    testManyRowKeys();
     testDetach();
     testStreamInfo();
     testProcessorValidation();

@@ -153,9 +153,9 @@ void testFloods(const LoadedPlugin& lp, const LoadedPlugin& neighbour) {
     // settings: 64 keys, then LIMIT
     CHECK(doOp(lp, "settings-flood", 100) == 100 - static_cast<int>(CASCADE_MAX_SETTINGS_PER_PLUGIN));
     CHECK(misuse("hp-u", Misuse::Flood) == 100 - CASCADE_MAX_SETTINGS_PER_PLUGIN);
-    // commands: 16, then LIMIT
-    CHECK(doOp(lp, "command-flood", 40) == 40 - static_cast<int>(CASCADE_MAX_COMMANDS_PER_PLUGIN));
-    CHECK(rig.core->commands(rig.key).size() == CASCADE_MAX_COMMANDS_PER_PLUGIN);   // the store stayed at its bound
+    // commands: 16 plate keys, then LIMIT (the flood marks none row-only)
+    CHECK(doOp(lp, "command-flood", 40) == 40 - static_cast<int>(CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN));
+    CHECK(rig.core->commands(rig.key).size() == CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN);   // the store stayed at its bound
     // markers: the quota (256 from 0.99.109, it was 64), then LIMIT: the flood is larger than the quota, whatever it is
     constexpr int kMarkerFlood = static_cast<int>(CASCADE_MAX_MARKERS_PER_PLUGIN) + 36;
     CHECK(doOp(lp, "marker-flood", kMarkerFlood) == kMarkerFlood - static_cast<int>(CASCADE_MAX_MARKERS_PER_PLUGIN));
@@ -173,7 +173,7 @@ void testFloods(const LoadedPlugin& lp, const LoadedPlugin& neighbour) {
         rig.core->takeControls(controls);
         CHECK(controls.size() == PluginApiCore::kControlQueue);
     }
-    const std::uint64_t flooded = (100 - CASCADE_MAX_SETTINGS_PER_PLUGIN) + (40 - CASCADE_MAX_COMMANDS_PER_PLUGIN) +
+    const std::uint64_t flooded = (100 - CASCADE_MAX_SETTINGS_PER_PLUGIN) + (40 - CASCADE_MAX_PLATE_COMMANDS_PER_PLUGIN) +
                                   (kMarkerFlood - CASCADE_MAX_MARKERS_PER_PLUGIN) + (400 - PluginApiCore::kLogQueue) +
                                   (300 - PluginApiCore::kControlQueue);
     CHECK(misuse("hp-u", Misuse::Flood) == flooded);
