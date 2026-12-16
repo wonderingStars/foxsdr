@@ -1,0 +1,51 @@
+// The centre's row of tabs (RECEIVER, PATCH, SCOPE, the open pages, "+ Window"), moved out of main.slint so that it can be measured on its own (tests/test_slint_tab_strip.cpp).
+import { Tab } from "tabs.slint";
+import { PageTab } from "pages.slint";
+import { TourAnchor } from "tour_anchor.slint";
+import { Theme } from "theme.slint";
+
+// What a tab asks for, without being one (Tab's own figures, tabs.slint): the row is measured before it is laid out.
+component TabMeasure inherits Rectangle {
+    in property <string> label;
+    in property <bool> torn-off;
+    in property <bool> closable;
+    in property <bool> compact;
+    words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: root.label; font-family: Theme.font-ui; font-size: Theme.font-body; font-weight: Theme.weight-medium; accessible-role: none; }
+    property <length> group-w: (root.torn-off ? Theme.lamp-dot-sm + 6px : 0px) + words.preferred-width + (root.closable ? 6px + 16px : 0px);
+    width: root.compact ? 8px + root.group-w + 8px : max(96px, 16px + root.group-w + 16px);
+}
+
+export component TabStrip inherits Rectangle {
+    in property <[PageTab]> pages;
+    in property <int> view-index;
+    in property <bool> menus-simple;
+    callback view-selected(int);
+    callback add-window-clicked();
+    callback page-selected(int);
+    callback page-closed(int);
+    callback page-torn(int, length, length);
+    out property <length> used-w: end.x;                        // from the strip's left edge to the end of the tabs, while they are one row (8 px of it before the first)
+    // TOO MANY TABS (0.99.122): they first get narrower; if they still do not fit, the row wraps onto as many lines as they need. No tab is split, cut or out of reach.
+    property <bool> compact: 8px + wide.preferred-width > self.width;
+    out property <int> rows: max(1, Math.round((end.y + Theme.tab-h) / Theme.tab-h));
+    height: self.rows * Theme.tab-h;
+    min-width: 0px;
+
+    wide := HorizontalLayout { x: 0px; y: 0px; width: self.preferred-width; height: 0px; visible: false;
+        TabMeasure { label: @tr("RECEIVER"); }
+        TabMeasure { label: @tr("PATCH"); }
+        TabMeasure { label: @tr("SCOPE"); }
+        for p in root.pages : TabMeasure { label: p.title; torn-off: p.torn; closable: true; }
+        if !root.menus-simple : TabMeasure { label: @tr("+ Window"); }
+    }
+    for r in root.rows - 1 : Rectangle { x: 0px; y: (r + 1) * Theme.tab-h - Theme.hairline; width: parent.width; height: Theme.hairline; background: Theme.line; }
+    FlexboxLayout { x: 0px; y: 0px; width: parent.width; height: self.preferred-height; padding-left: 8px; spacing: 0px; flex-wrap: wrap; alignment: start;
+        Tab { compact: root.compact; label: @tr("RECEIVER"); on: root.view-index == 0; tooltip: @tr("Shows the receiver: the spectrum, the waterfall and its status. Leaving the patch view stops a running patch and gives the receiver its radio back."); clicked => { root.view-selected(0); } }
+        Tab { compact: root.compact; label: @tr("PATCH");    on: root.view-index == 1; tooltip: @tr("Opens the patch canvas: radios, channels, decoders and displays wired together by hand. Drag from a port to wire it. A connection that cannot carry what the port produces is refused, and says why."); clicked => { root.view-selected(1); } TourAnchor { stop: 6; } }
+        Tab { compact: root.compact; label: @tr("SCOPE");    on: root.view-index == 2; tooltip: @tr("The scope: an instrument fills the centre."); clicked => { root.view-selected(2); } }
+        for p[i] in root.pages : Tab { compact: root.compact; label: p.title; on: root.view-index == 3 + i; torn-off: p.torn; closable: true; tooltip: p.chip; clicked => { root.page-selected(i); } close-clicked => { root.page-closed(i); } drag-out(dx, dy) => { root.page-torn(i, dx, dy); } }
+        if !root.menus-simple : Tab { compact: root.compact; label: @tr("+ Window"); tooltip: @tr("Open a decoder window as a tab"); clicked => { root.add-window-clicked(); } }
+        // the last in the row, without width: the line it stands on is the last one. The layout is exactly as high as its lines: given more, it would spread them apart.
+        end := Rectangle { width: 0px; height: Theme.tab-h; }
+    }
+}

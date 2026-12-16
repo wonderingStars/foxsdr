@@ -1,0 +1,21 @@
+// The centre's tab row alone at a chosen width (tests/test_slint_tab_strip.cpp).
+import { TabStrip } from "../tab_strip.slint";
+import { PageTab } from "../pages.slint";
+import { Theme } from "../theme.slint";
+export { PageTab }
+
+export component TabStripSpecimen inherits Window {
+    width: 1700px;
+    height: 700px;
+    background: Theme.bg;
+    in property <length> strip-w: 664px;
+    in property <[PageTab]> pages;
+    in property <bool> menus-simple;
+    out property <length> strip-h: strip.height;
+    out property <int> rows: strip.rows;
+    in-out property <string> last;
+
+    strip := TabStrip { x: 0px; y: 0px; width: root.strip-w; pages: root.pages; view-index: 0; menus-simple: root.menus-simple;
+        view-selected(v) => { root.last = "view " + v; } add-window-clicked => { root.last = "add"; }
+        page-selected(i) => { root.last = "page " + i; } page-closed(i) => { root.last = "close " + i; } page-torn(i, x, y) => { root.last = "torn " + i; } }
+}

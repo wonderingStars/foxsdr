@@ -97,6 +97,7 @@ export component Tab inherits Rectangle {
     in property <bool> torn-off;                     // the tab's window is torn off: an amber dot before the label
     in property <bool> closable;                     // a close key after the label
     in property <bool> ghost;                        // the "+ Window" tab: no minimum width, dim label
+    in property <bool> compact;                      // the row is too long for its tabs (tab_strip.slint): no 96 px minimum, half the padding
     in property <bool> enabled: true;
     in property <string> tooltip;
     callback clicked();
@@ -108,7 +109,7 @@ export component Tab inherits Rectangle {
     property <length> group-x: (root.width - root.group-w) / 2;
 
     height: Theme.tab-h;
-    width: max(root.ghost ? 0px : 96px, 16px + root.group-w + 16px);
+    width: root.compact ? 8px + root.group-w + 8px : max(root.ghost ? 0px : 96px, 16px + root.group-w + 16px);
     accessible-role: tab;
     accessible-label: root.label;
     accessible-enabled: root.enabled;
