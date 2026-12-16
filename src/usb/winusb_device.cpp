@@ -1806,6 +1806,7 @@ std::vector<UsbDeviceInfo> enumerateWinUsbWalk(const std::vector<UsbId>& ids) {
         const DEVINST devNode = usbDeviceNodeOf(info.DevInst);
         entry.serial = lastInstanceSegment(instanceIdOf(devNode));
         entry.location = usbLocationOf(devNode);
+        entry.deviceId = narrow(instanceIdOf(devNode).c_str());
         if (devNode == info.DevInst) {
             entry.description =
                 narrow(deviceStringProperty(set, info, DEVPKEY_Device_BusReportedDeviceDesc)

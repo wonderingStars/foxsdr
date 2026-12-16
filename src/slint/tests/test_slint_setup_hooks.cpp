@@ -14,6 +14,8 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
+#include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -22,6 +24,8 @@
 #include "core/app_commands.hpp"
 #include "core/config.hpp"
 #include "core/engine_vocab.hpp"   // kNativeRowBase
+#include "core/radio_setup.hpp"
+#include "core/setup_radio_check.hpp"
 #include "setup_win_hooks.hpp"
 #include "test_check.hpp"
 
@@ -229,6 +233,185 @@ void testTheSecondOfTwoRadiosIsTheOnePicked() {
     CHECK(rowFor(e, "rtlsdr", 2).empty());
 }
 
+// ---- THE ROW A PERSON PICKS OPENS THAT STICK (0.99.122) ---------------------------------------------------------------------------------------------------
+// The setup's rows come from the bus walk; the program's list from its own walk, in another order. Candidates here are made by the real radio check from devnodes,
+// and opened by the real h.open against a stand-in engine that lists its rows in whatever order the test says.
+namespace rs = cascade::core::radiosetup;
+
+void node(rs::Inventory& inv, std::uint16_t vid, std::uint16_t pid, const std::string& id, const std::string& parent, const std::string& service) {
+    rs::BusDevnode d;
+    d.vid = vid;
+    d.pid = pid;
+    d.instanceId = id;
+    d.parentInstanceId = parent;
+    d.service = service;
+    rs::UsbNode n;
+    if (rs::busNodeFrom(d, n)) { inv.usb.push_back(n); }
+}
+const std::string kA = "USB\\VID_0BDA&PID_2838\\00000001";        // the one Windows gave the stick's own serial
+const std::string kB = "USB\\VID_0BDA&PID_2838\\6&2C1A9F0&0&2";   // a second stick with the same serial gets an id of Windows's own
+void rtl(rs::Inventory& inv, const std::string& unit, bool winusb) {
+    node(inv, 0x0bda, 0x2838, unit, "", "usbccgp");
+    node(inv, 0x0bda, 0x2838, "USB\\VID_0BDA&PID_2838&MI_00\\7&" + unit.substr(unit.rfind('\\') + 1), unit, winusb ? "WinUSB" : "");
+}
+void hackrf(rs::Inventory& inv) { node(inv, 0x1d50, 0x6089, "USB\\VID_1D50&PID_6089\\0000H", "", "WinUSB"); }
+
+std::vector<sc::Candidate> candidatesOf(rs::Inventory inv) {
+    inv.probed = true;
+    inv.usbListed = true;
+    sc::Hooks h;
+    h.platform = sc::Platform::Windows;
+    h.nowMs = [] { return std::int64_t{0}; };
+    h.inventory = [inv] { return inv; };
+    h.open = [](const sc::Candidate&) { return sc::OpenResult{}; };
+    h.release = [](const sc::Candidate&) {};
+    sc::RadioCheck check(h, sc::RadioCheck::Mode::Setup);
+    check.start();
+    check.step();
+    std::vector<sc::Candidate> out;
+    for (const sc::RadioEntry& e : check.snapshot().radios) { out.push_back(e.radio); }
+    return out;
+}
+
+struct ListEngine {
+    std::vector<std::string> ids;          // the program's native rows, in its own order
+    std::vector<std::string> afterScan;    // what a second scan finds ("" = the same)
+    std::vector<std::string> selected;
+    int scans = 0;
+    std::int64_t now = 0;
+    std::shared_ptr<EngineIo> io() {
+        auto e = std::make_shared<EngineIo>();
+        const std::uint32_t first = static_cast<std::uint32_t>(cascade::core::kNativeRowBase);
+        e->nowMs = [this] { return now; };
+        e->sleepMs = [this](int ms) { now += ms; };
+        e->readList = [this, first](std::uint32_t list, std::uint32_t index, FoxListItem* out) -> std::int32_t {
+            if (list != FOXAPI_LIST_DEVICES) { return 0; }
+            const std::int32_t count = static_cast<std::int32_t>(first + ids.size());
+            if (out != nullptr && index >= first && index < first + ids.size()) {
+                out->id = 70 + (index - first);
+                std::snprintf(out->detail, sizeof(out->detail), "%s", ids[index - first].c_str());
+            }
+            return count;
+        };
+        e->fact = [this](const std::string& key, std::string& out) {
+            for (std::size_t i = 0; i < ids.size(); ++i) {
+                if (key == "fact.source.id." + std::to_string(70 + i)) { out = ids[i]; return true; }
+            }
+            return false;
+        };
+        e->state = [](FoxReceiverState& st) { st.flags = FOXAPI_RX_DEVICE_OPEN; return true; };
+        e->submit = [this](const FoxCommand& c) {
+            if (c.op == FOXAPI_OP_SELECT_SOURCE) { selected.push_back(c.text); }
+            if (c.op == FOXAPP_OP_SCAN_NATIVE_ONLY && ++scans > 1 && !afterScan.empty()) { ids = afterScan; }
+        };
+        return e;
+    }
+};
+
+using foxsdr::setupwin::StickRow;
+using Sticks = std::optional<std::vector<StickRow>>;
+
+sc::Hooks hooksOver(std::shared_ptr<EngineIo> io, Sticks sticks) {
+    foxsdr::setupwin::EngineHookOptions o;
+    o.nowMs = [io] { return io->nowMs(); };
+    o.stickRows = [sticks](const std::string& family) { return family == "rtlsdr" ? sticks : Sticks(); };
+    return foxsdr::setupwin::makeEngineHooks(io, o);
+}
+
+// Opens `c` and says which row was selected ("" = none, and the open failed).
+std::string opened(const sc::Hooks& h, ListEngine& e, const sc::Candidate& c, const std::string& mustNotSay = std::string()) {
+    const std::size_t before = e.selected.size();
+    const sc::OpenResult r = h.open(c);
+    if (!mustNotSay.empty()) { CHECK(r.detail.find(mustNotSay) == std::string::npos); }
+    if (e.selected.size() == before) {
+        CHECK(r.status == sc::OpenStatus::Failed && !r.detail.empty());
+        return std::string();
+    }
+    return e.selected.back();
+}
+
+const char* const kRowA = "rtlsdr:serial=00000001";
+const char* const kRowB = "rtlsdr:index=1";
+
+void testTheStickPickedIsTheStickOpened() {
+    rs::Inventory inv;
+    rtl(inv, kA, true);
+    rtl(inv, kB, true);
+    const std::vector<sc::Candidate> c = candidatesOf(inv);
+    CHECK(c.size() == 2);
+    if (c.size() != 2) { return; }
+    CHECK(c[0].unit == kA && c[1].unit == kB);
+    ListEngine e;
+    e.ids = {kRowB, kRowA};                                                  // the program lists them the other way round
+    const sc::Hooks h = hooksOver(e.io(), Sticks({{kB, kRowB}, {kA, kRowA}}));
+    CHECK(opened(h, e, c[1]) == kRowB);                                      // the second picked first
+    CHECK(opened(h, e, c[0]) == kRowA);
+}
+
+void testAStickWithoutADriverDoesNotShiftTheCount() {
+    rs::Inventory inv;
+    rtl(inv, "USB\\VID_0BDA&PID_2838\\NODRIVER", false);
+    rtl(inv, kA, true);
+    rtl(inv, kB, true);
+    const std::vector<sc::Candidate> c = candidatesOf(inv);
+    CHECK(c.size() == 3);
+    if (c.size() != 3) { return; }
+    CHECK(c[1].place == 0 && c[2].place == 1);
+    ListEngine e;                                                            // no unit information: the place among those that can be opened
+    e.ids = {kRowA, kRowB};
+    const sc::Hooks h = hooksOver(e.io(), Sticks());
+    CHECK(opened(h, e, c[2]) == kRowB);                                      // whichever is opened first
+    CHECK(opened(h, e, c[1]) == kRowA);
+}
+
+void testAnotherFamilyBetweenTwoSticks() {
+    rs::Inventory inv;
+    rtl(inv, kA, true);
+    hackrf(inv);
+    rtl(inv, kB, true);
+    const std::vector<sc::Candidate> c = candidatesOf(inv);
+    CHECK(c.size() == 3);
+    if (c.size() != 3) { return; }
+    ListEngine e;
+    e.ids = {"hackrf:serial=0000H", kRowA, kRowB};
+    const sc::Hooks h = hooksOver(e.io(), Sticks());
+    CHECK(opened(h, e, c[0]) == kRowA);
+    CHECK(opened(h, e, c[2]) == kRowB);
+    CHECK(opened(h, e, c[1]) == "hackrf:serial=0000H");
+}
+
+void testAStickThatHasGoneIsNotReplacedByAnother() {
+    rs::Inventory inv;
+    rtl(inv, kA, true);
+    rtl(inv, kB, true);
+    const std::vector<sc::Candidate> c = candidatesOf(inv);
+    CHECK(c.size() == 2);
+    if (c.size() != 2) { return; }
+    ListEngine e;
+    e.ids = {kRowA, kRowB};                                                  // the program's list is from before
+    const sc::Hooks h = hooksOver(e.io(), Sticks({{kA, kRowA}}));            // the bus: the second has been pulled out
+    CHECK(opened(h, e, c[1], "2C1A9F0").empty());
+    CHECK(opened(h, e, c[0]) == kRowA);
+}
+
+void testAStickTheListDoesNotHoldYetIsLookedForAgain() {
+    rs::Inventory inv;
+    rtl(inv, kA, true);
+    rtl(inv, kB, true);
+    const std::vector<sc::Candidate> c = candidatesOf(inv);
+    if (c.size() != 2) { CHECK(c.size() == 2); return; }
+    ListEngine e;
+    e.ids = {kRowA};
+    e.afterScan = {kRowA, kRowB};
+    const sc::Hooks h = hooksOver(e.io(), Sticks({{kA, kRowA}, {kB, kRowB}}));
+    CHECK(opened(h, e, c[1]) == kRowB);
+    CHECK(e.scans == 2);
+    ListEngine never;                                                        // and one the list never holds is said to be missing
+    never.ids = {kRowA};
+    const sc::Hooks h2 = hooksOver(never.io(), Sticks({{kA, kRowA}, {kB, kRowB}}));
+    CHECK(opened(h2, never, c[1], "2C1A9F0").empty());
+}
+
 // ---- the radio an existing person has, put back after a check (0.99.122) ---------------------------------------------------------------------------------------------------------
 struct SourceEngine {
     std::int64_t now = 0;
@@ -355,6 +538,11 @@ int main() {
     testTheChosenOutputIsApplied();
     testNoOutputToApply();
     testTheSecondOfTwoRadiosIsTheOnePicked();
+    testTheStickPickedIsTheStickOpened();
+    testAStickWithoutADriverDoesNotShiftTheCount();
+    testAnotherFamilyBetweenTwoSticks();
+    testAStickThatHasGoneIsNotReplacedByAnother();
+    testAStickTheListDoesNotHoldYetIsLookedForAgain();
     testNothingOnTheAir();
     testAStationIsHeard();
     testALookCutShortIsUndecided();

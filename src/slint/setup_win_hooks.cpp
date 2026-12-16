@@ -4,6 +4,7 @@
 #include "setup_win_hooks.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -18,6 +19,15 @@
 #include "core/setup_host.hpp"
 #include "core/winusb_install.hpp"
 #include "gui/radio_setup_inventory.hpp"
+#include "source/airspy_source.hpp"
+#include "source/airspyhf_source.hpp"
+#include "source/aor_source.hpp"
+#include "source/hackrf_source.hpp"
+#include "source/hydrasdr_source.hpp"
+#include "source/mirisdr_source.hpp"
+#include "source/msi2500.hpp"
+#include "source/rtlsdr_source.hpp"
+#include "usb/usb_device.hpp"
 
 #include "core/signal_judge.hpp"   // lane NS1's any-signal judge (SignalLook), final in the merged tree
 
@@ -252,6 +262,70 @@ sc::ListenResult listenWith(EngineIo& io, int look) {
 }
 
 // ---- the hooks -------------------------------------------------------------------------------------------------------------------------------------------------------------------
+std::optional<std::vector<StickRow>> stickRowsFromBus(const std::string& family) {
+    namespace src = cascade::source;
+    namespace rs = cascade::core::radiosetup;
+    std::vector<cascade::usb::UsbId> ids;
+    std::vector<src::NativeDeviceInfo> (*rowsFrom)(const std::vector<cascade::usb::UsbDeviceInfo>&) = nullptr;
+    if (family == rs::kFamilyRtl) { ids = src::rtlSdrUsbIds(); rowsFrom = &src::rtlSdrDevicesFrom; }
+    else if (family == rs::kFamilyAirspy) { ids = src::airspyUsbIds(); rowsFrom = &src::airspyDevicesFrom; }
+    else if (family == rs::kFamilyAirspyHf) { ids = src::airspyHfUsbIds(); rowsFrom = &src::airspyHfDevicesFrom; }
+    else if (family == rs::kFamilyHackRf) { ids = src::hackRfUsbIds(); rowsFrom = &src::hackRfDevicesFrom; }
+    else if (family == rs::kFamilyHydra) { ids = src::hydraSdrUsbIds(); rowsFrom = &src::hydraSdrDevicesFrom; }
+    else if (family == rs::kFamilyMirics) { ids = src::msi2500::usbIds(); rowsFrom = &src::miriSdrDevicesFrom; }
+    else if (family == rs::kFamilyAor) { ids = src::aorUsbIds(); rowsFrom = &src::aorDevicesFrom; }
+    else { return std::nullopt; }
+    const std::vector<cascade::usb::UsbDeviceInfo> found = cascade::usb::enumerateWinUsb(ids);
+    const std::vector<src::NativeDeviceInfo> rows = rowsFrom(found);
+    if (rows.size() != found.size()) { return std::nullopt; }
+    std::vector<StickRow> out;
+    for (std::size_t i = 0; i < found.size(); ++i) {
+        if (found[i].deviceId.empty()) { return std::nullopt; }   // a system that does not say which device is which
+        out.push_back({found[i].deviceId, rows[i].driver + ":" + rows[i].args});
+    }
+    return out;
+}
+
+namespace {
+
+bool sameInstanceId(const std::string& a, const std::string& b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) { return std::toupper(x) == std::toupper(y); });
+}
+
+// THE ROW OF THIS CANDIDATE ("" = none). Where the bus can say which row its device is, that row and no other; a device that has gone has none. Where it cannot, its
+// place among the radios of its family that can be opened, counted from the family's first row.
+std::string rowOfStick(EngineIo& io, const sc::Candidate& c, const std::function<std::optional<std::vector<StickRow>>(const std::string&)>& stickRows) {
+    std::optional<std::vector<StickRow>> sticks;
+    if (!c.unit.empty() && stickRows) { sticks = stickRows(c.family); }
+    std::string wanted;
+    if (sticks) {
+        for (const StickRow& s : *sticks) {
+            if (sameInstanceId(s.unit, c.unit)) { wanted = s.rowId; }
+        }
+        if (wanted.empty()) { return std::string(); }
+    }
+    const auto find = [&]() -> std::string {
+        if (!sticks) { return rowFor(io, c.family, c.place); }
+        for (const Row& r : nativeRows(io)) {
+            if (r.id == wanted) { return r.id; }
+        }
+        return std::string();
+    };
+    std::string id = find();
+    if (id.empty() && sticks) {   // plugged in since the list was made: look again
+        send(io, cmd(FOXAPP_OP_SCAN_NATIVE_ONLY));
+        sleepFor(io, 400);
+        id = find();
+    }
+    for (int waited = 0; id.empty() && waited < 3000; waited += 200) {   // the list fills a moment after the walk
+        sleepFor(io, 200);
+        id = find();
+    }
+    return id;
+}
+
+}  // namespace
+
 sc::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt) {
     sc::Hooks h;
     h.platform = sc::Platform::Windows;
@@ -296,24 +370,18 @@ sc::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt) {
         return cascade::gui::radioSetupInventoryFrom(std::move(inv), lists);
     };
 
-    // the n-th radio of a family: the candidates come in the order found, so the n-th of a family is the distance from the first one of it this run saw
-    auto base = std::make_shared<std::map<std::string, int>>();
+    const std::function<std::optional<std::vector<StickRow>>(const std::string&)> stickRows =
+        opt.stickRows ? opt.stickRows : std::function<std::optional<std::vector<StickRow>>(const std::string&)>(&stickRowsFromBus);
     auto scanned = std::make_shared<bool>(false);
 
-    h.open = [io, base, scanned, opt](const sc::Candidate& c) {
+    h.open = [io, stickRows, scanned, opt](const sc::Candidate& c) {
         sc::OpenResult r;
         if (!*scanned) {
             *scanned = true;
             send(*io, cmd(FOXAPP_OP_SCAN_NATIVE_ONLY));   // the native walk only: it opens nothing and never starts the vendor search
             sleepFor(*io, 400);
         }
-        if (!base->count(c.family)) { (*base)[c.family] = c.index; }
-        const int nth = std::max(0, c.index - (*base)[c.family]);
-        std::string id = rowFor(*io, c.family, nth);
-        for (int waited = 0; id.empty() && waited < 3000; waited += 200) {   // the list fills a moment after the walk
-            sleepFor(*io, 200);
-            id = rowFor(*io, c.family, nth);
-        }
+        const std::string id = rowOfStick(*io, c, stickRows);
         if (id.empty()) {
             r.status = sc::OpenStatus::Failed;
             r.detail = "FoxSDR's own list does not hold this radio yet";
