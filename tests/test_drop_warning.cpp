@@ -217,6 +217,36 @@ int main() {
         r.onMinute(radio);
         CHECK(factValue(r) == "1 saver radio");
     }
+    {   // 8b (0.99.122, lane SF2): the radio's link - samples that never arrived, which no ring dropped
+        const double line = 0.85, rate = 61.44e6;
+        const std::uint64_t got = 82000000ull;                                   // a USB 2 B200 at 61.44 MS/s, one minute
+        CHECK(linkLoss(got, rate, 60000, line) == static_cast<std::uint64_t>(rate * 60.0) - got);
+        CHECK(linkLoss(510, 10.0, 60000, line) == 0);                            // 85% of 600 exactly: not under the line
+        CHECK(linkLoss(509, 10.0, 60000, line) == 91);
+        CHECK(linkLoss(600, 10.0, 60000, line) == 0 && linkLoss(700, 10.0, 60000, line) == 0);
+        CHECK(linkLoss(0, rate, 60000, line) == 0);                              // stopped
+        CHECK(linkLoss(got, 0.0, 60000, line) == 0 && linkLoss(got, -1.0, 60000, line) == 0);
+        CHECK(linkLoss(got, rate, 20000, line) == 0 && linkLoss(got, rate, 44999, line) == 0 && linkLoss(got, rate, 65001, line) == 0);   // not a minute
+        CHECK(linkLoss(got, rate, 45000, line) > 0 && linkLoss(got, rate, 65000, line) > 0);
+        // the advice: the machine's own reasons come first, then the link
+        Minute m = minute(0.39, 6000);
+        m.linkShort = true;
+        CHECK(adviceFor(m) == Advice::Link);
+        m.batterySaver = true;
+        CHECK(adviceFor(m) == Advice::BatterySaver);
+        m.batterySaver = false;
+        Minute busy = minute(0.39, 59000);
+        busy.linkShort = true;
+        CHECK(adviceFor(busy) == Advice::Busy);
+        State s;
+        CHECK(!s.fromLink());
+        s.onMinute(m);
+        CHECK(s.advice() == Advice::Link && s.fromLink() && factValue(s) == "1 link radio");
+        const Parsed p = parseFact(factValue(s));
+        CHECK(p.active && p.advice == Advice::Link && !p.signalGenerator);
+        CHECK(sentence(Advice::Link, false) == "FoxSDR is losing part of the signal: the radio's samples are not all arriving. Lower the sample rate, or try another USB port.");
+        CHECK(raisedLogText(s).find("advice=link source=radio") != std::string::npos);
+    }
     {   // 9: the fact, and the sentences
         State s;
         CHECK(factValue(s).empty());

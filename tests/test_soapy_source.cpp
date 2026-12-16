@@ -825,6 +825,14 @@ std::string joinCalls(const std::vector<std::string>& calls) {
     return out.empty() ? std::string("(none)") : out;
 }
 
+const char* g_usrpModel = "B200";
+class UsrpDevice : public ShapeDevice {
+public:
+    std::string getHardwareKey() const override { return g_usrpModel; }
+};
+SoapySDR::KwargsList findUsrp(const SoapySDR::Kwargs& args) { return SoapySDR::KwargsList{args}; }
+SoapySDR::Device* makeUsrp(const SoapySDR::Kwargs&) { return new UsrpDevice(); }
+
 }  // namespace
 
 int main() {
@@ -2619,6 +2627,23 @@ int main() {
     // What this block proves is that a Soapy device answers every one of
     // those questions with the DRIVER'S OWN numbers.
     // -----------------------------------------------------------------------
+    // --- a USRP B2xx through UHD is held to the USB line, another family is not (0.99.122, lane SF2) ------------------------------
+    if (SoapySDR::Registry::listFindFunctions().count("uhd") == 0) {
+        SoapySDR::Registry uhd("uhd", &findUsrp, &makeUsrp, SOAPY_SDR_ABI_VERSION);
+        for (const auto& [model, expected] : {std::pair<const char*, cascade::source::RateSupply>{"B200", cascade::source::RateSupply::UsbRadio},
+                                              {"B210", cascade::source::RateSupply::UsbRadio},
+                                              {"B205mini", cascade::source::RateSupply::UsbRadio},
+                                              {"N210", cascade::source::RateSupply::Radio},
+                                              {"X300", cascade::source::RateSupply::Radio}}) {
+            g_usrpModel = model;
+            SoapySource src;
+            CHECK(src.open("driver=uhd"));
+            CHECK(src.rateSupply() == expected);
+            src.closeDevice();
+            CHECK(src.rateSupply() == cascade::source::RateSupply::Radio);
+        }
+    }
+
     {
         std::printf("--- DeviceSource surface ---\n");
 
@@ -2635,6 +2660,7 @@ int main() {
             CHECK(src.gainDb("LNA") == 0.0);
             CHECK(src.driverKey() != nullptr);
             CHECK(std::strcmp(src.driverKey(), "soapy") == 0);
+            CHECK(src.rateSupply() == cascade::source::RateSupply::Radio);
         }
 
         SoapySDR::Registry reg("fakeshape", &findShape, &makeShape, SOAPY_SDR_ABI_VERSION);
@@ -2646,6 +2672,8 @@ int main() {
         // THE DRIVER KEY comes out of the ARGS, lower-cased, because the
         // prefer-native rule has to ask it about devices it has not opened.
         CHECK(std::strcmp(src.driverKey(), "fakeshape") == 0);
+        // Another module's unit is its own author's: the 0.6 line (0.99.122, lane SF2).
+        CHECK(src.rateSupply() == cascade::source::RateSupply::Radio);
 
         // THE GAIN STAGES, WITH THEIR REAL RANGES. Three stages, three
         // DIFFERENT ranges, one of them starting below zero. RED WHEN gains()

@@ -108,6 +108,7 @@ public:
     void stop() override;
 
     double sampleRateHz() const override;
+    RateSupply rateSupply() const override { return RateSupply::NotARadio; }   // another program sends at its own pace; the rate is only declared
     bool setSampleRateHz(double hz) override;   // never: the sender decides
     double centerFrequencyHz() const override;
     bool setCenterFrequencyHz(double hz) override;   // a label: stored and reported, nothing is tuned

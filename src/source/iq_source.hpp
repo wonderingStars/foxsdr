@@ -9,6 +9,17 @@
 
 namespace cascade::source {
 
+// WHAT A SHORTFALL AGAINST sampleRateHz() MEANS (0.99.122, lane SF2). The engine divides the samples read() delivered in a minute by
+// sampleRateHz() x the minute; this says what that share may be used for.
+//   NotARadio  the source is slow by design, or paced by this program: the signal generator, a replayed file (paused, slowed or stepped), a
+//              stream another program sends at whatever pace it likes. The share is never judged: it is never called short.
+//   Radio      a radio, the default. Called short only under sink::kSourceShareShortBelow (a large shortfall): either the announced rate and
+//              the counted samples are not SHOWN to be one unit (a vendor's library, a driver module), or the samples cross a network.
+//   UsbRadio   a radio on this computer's own USB whose converter turns a fixed number of bytes into one counted sample at the rate the
+//              hardware was programmed to: called short under sink::kSourceShareShortBelowUsb, and a shortfall raises the on-screen
+//              "samples are not all arriving" warning (core/drop_warning.hpp).
+enum class RateSupply { NotARadio, Radio, UsbRadio };
+
 // Pull-based IQ sample source, consumed by the Pipeline's source thread.
 //
 // Pacing contract: selfPaced() distinguishes the two producer families.
@@ -36,6 +47,8 @@ public:
     virtual bool selfPaced() const = 0;
 
     virtual double sampleRateHz() const = 0;
+    // See RateSupply. A cached answer: safe from any thread that may ask sampleRateHz().
+    virtual RateSupply rateSupply() const { return RateSupply::Radio; }
     // False if the rate is fixed (file) or the device refused it.
     virtual bool setSampleRateHz(double hz) = 0;
 

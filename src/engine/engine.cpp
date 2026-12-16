@@ -848,7 +848,8 @@ void Engine::pumpDiagContext() {
 // 30.72 MS/s delivered 2-7% of its rate, an RX888 at 8 MS/s 37%, the DSP thread idle - the sound starved because the radio's samples were not
 // coming, and the buffer was raised and "this computer fell behind" said anyway. Returns delivered / (rate x elapsed), or -1 when the minute
 // cannot be judged: the receiver was not running at both ends, it was stopped or its plugins rescanned (the restart is the application's own
-// pause), the rate was changed or the source switched, or the minute is short. The marks are advanced every time, judged or not.
+// pause), the rate was changed or the source switched, the minute is short or far too long (a PC that slept), or the source is not a radio
+// (source::RateSupply::NotARadio: a replay, a generator, a stream another program paces). The marks are advanced every time, judged or not.
 double Engine::audioMinuteSourceShare(double elapsedS) {
     const bool runningNow = rx().pipeline_.running();
     const std::uint64_t readNow = rx().pipeline_.sourceSamplesRead();
@@ -859,8 +860,9 @@ double Engine::audioMinuteSourceShare(double elapsedS) {
     const bool rescanned = pluginScans_ != rx().audioRescansAtLogStart_;
     rx().audioReadAtLogStart_ = readNow;
     rx().audioRunningAtLogStart_ = runningNow;
-    if (!runningNow || !wasRunning || stopped || rescanned || elapsedS < 45.0 ||
-        (events & (cascade::core::kMinuteEventRate | cascade::core::kMinuteEventSwitch)) != 0u) {
+    if (!runningNow || !wasRunning || stopped || rescanned || elapsedS < 45.0 || elapsedS > 65.0 ||
+        (events & (cascade::core::kMinuteEventRate | cascade::core::kMinuteEventSwitch)) != 0u ||
+        rx().pipeline_.activeSource().rateSupply() == cascade::source::RateSupply::NotARadio) {
         return -1.0;
     }
     const double sourceRate = rx().pipeline_.activeSource().sampleRateHz();
@@ -888,6 +890,10 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
             static_cast<unsigned long long>(primingNow - rx().audioPrimingAtLogStart_), lowWaterMs,
             capacityMs);
     }
+    // A RADIO THAT SENT TOO LITTLE: under 0.6 of its rate, or under 0.85 for a USB radio whose unit is shown (sink::sourceShareShort).
+    const bool radioShort = cascade::sink::sourceShareShort(
+        sourceShare, rx().pipeline_.activeSource().rateSupply() == cascade::source::RateSupply::UsbRadio ? cascade::sink::kSourceShareShortBelowUsb
+                                                                                                         : cascade::sink::kSourceShareShortBelow);
     // THE DEVICE'S OWN CALLBACK for the minute (AudioOut::takeCallbackStats; taken every minute so a bad minute's figures are its own), said
     // beside the digest when something starved: how many callbacks came, the longest wait between two, the largest request and how often
     // PortAudio itself flagged an underflow. In ten of the fourteen 0.99.120 reports of group 25B7DE every thread of ours was healthy and
@@ -895,7 +901,7 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
     // huge requests, or were flagged by the host. Numbers only.
     {
         const cascade::sink::AudioOut::CallbackStats cb = out.takeCallbackStats();
-        if (starved > 0) {
+        if (starved > 0 || radioShort) {
             char share[40];
             if (sourceShare >= 0.0) { std::snprintf(share, sizeof(share), "%ld%%", std::lround(sourceShare * 100.0)); }
             else { std::snprintf(share, sizeof(share), "not judged"); }
@@ -945,9 +951,8 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
         opensNow >= rx().audioOpensAtLogStart_ ? opensNow - rx().audioOpensAtLogStart_ : 0;
     rx().audioOpensAtLogStart_ = opensNow;
     const std::uint64_t discounted = stopsThisMinute + opensThisMinute;
-    // A RADIO THAT SENT UNDER 0.6 OF ITS RATE (0.99.121; sink::sourceShareShort): the starved callbacks are the radio's, so they are no reason to
-    // deepen the buffer - it raises nothing, files nothing, and the Sinks panel says so. The count is still the digest's and still ends a quiet run.
-    const bool radioShort = cascade::sink::sourceShareShort(sourceShare);
+    // IN A SHORT MINUTE (radioShort, above) the starved callbacks are the radio's, so they are no reason to deepen the buffer - it raises
+    // nothing, files nothing, and the Sinks panel says so. The count is still the digest's and still ends a quiet run.
     const std::uint64_t starvedBeyondStops = radioShort ? 0u : (starved > discounted ? starved - discounted : 0);
 
     // THE BUFFER THAT DEEPENS ITSELF (0.99.73) AND EASES BACK (0.99.83). The
@@ -981,25 +986,28 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
         return shown;
     };
     const int leadMs = cascade::sink::audioLeadMs(out.leadFrames());
-    if (radioShort && starved > 0) {
+    if (radioShort) {
         const long percent = std::lround(sourceShare * 100.0);
         cascade::core::diagLogf(
             "audio: buffer kept at %d ms - the radio delivered only %ld%% of its samples in the minute, so a deeper buffer cannot help "
             "(%llu starved callbacks)",
             leadMs, percent, static_cast<unsigned long long>(starved));
-        // The sentence for the person, in the place the watchdog's notes go; never over one of the watchdog's (a stopped or refused output matters more).
-        if (rx().audioHealthNote_.empty() || rx().audioShortfallNoteLive_) {
+        // The sentence for the person, in the place the watchdog's notes go; never over one of the watchdog's (a stopped or refused output
+        // matters more). It says the sound breaks up only when it did (a starved callback that no stop or re-opened output explains).
+        if (rx().audioHealthNote_.empty() || rx().audioHealthNote_ == rx().audioShortfallNote_) {
             std::string buf;
             cascade::core::formatUtf8(buf,
-                                      tr("The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio."),
+                                      starved > discounted
+                                          ? tr("The radio is sending only about %d%% of the samples it should, so the sound breaks up. A bigger sound buffer cannot fix that: choose a lower sample rate for this radio.")
+                                          : tr("The radio is sending only about %d%% of the samples it should. Choose a lower sample rate for this radio."),
                                       static_cast<int>(percent));
             rx().audioHealthNote_ = buf;
-            rx().audioShortfallNoteLive_ = true;
+            rx().audioShortfallNote_ = buf;
+            rx().audioShortfallSwitches_ = rx().pipeline_.sourceSwitches();
         }
-    } else if (sourceShare >= 0.0 && !radioShort && rx().audioShortfallNoteLive_) {
-        // The radio is whole again: take down only our own sentence.
-        rx().audioHealthNote_.clear();
-        rx().audioShortfallNoteLive_ = false;
+    } else if (sourceShare >= 0.0) {
+        // The radio is whole again.
+        dropShortfallNote();
     }
     if (pluginsReloadedThisMinute) {
         // Say why nothing steps, but only when there is something not to step
@@ -1177,6 +1185,7 @@ void Engine::pollDspMinute() {
         (void)rx().pipeline_.takeDspGapLongest(nullptr);
         (void)rx().pipeline_.takeSrcGapLongestNs();
         rx().dspEventMark_ = minuteEventCounts();
+        rx().dspRunningAtMinute_ = rx().pipeline_.running();
         // (the minute's two maxima are taken into the session's, so the bundle keeps what the set-up window held)
         rx().dspRingHighWaterSession_ = std::max(rx().dspRingHighWaterSession_, rx().pipeline_.takeRingHighWaterSamples());
         rx().dspBlockLongestNsSession_ = std::max(rx().dspBlockLongestNsSession_, rx().pipeline_.takeDspBlockLongestNs());
@@ -1320,7 +1329,20 @@ void Engine::armDropWarn() {
     rx().dropWarnChangesTaken_ = true;
 }
 
+// Takes down the shortfall sentence, and only that: a note the watchdog wrote over it stays.
+void Engine::dropShortfallNote() {
+    if (rx().audioShortfallNote_.empty()) { return; }
+    if (rx().audioHealthNote_ == rx().audioShortfallNote_) { rx().audioHealthNote_.clear(); }
+    rx().audioShortfallNote_.clear();
+}
+
 void Engine::pollDropWarnChange() {
+    // The sound's "sending only N%" sentence is about one radio: another source takes it down at once.
+    if (!rx().audioShortfallNote_.empty() && rx().pipeline_.sourceSwitches() != rx().audioShortfallSwitches_) { dropShortfallNote(); }
+    // A RADIO THAT STOPPED BY ITSELF (a fault, a pulled cable) counts no receiver stop: its "not all arriving" warning goes with it.
+    if (rx().dropWarn_.active() && rx().dropWarn_.fromLink() && !rx().pipeline_.running() && rx().dropWarn_.onChange()) {
+        cascade::core::diagLogf("%s", cascade::core::dropwarn::clearedLogText(true));
+    }
     const std::uint64_t changes = rx().pipeline_.rateChanges() + rx().pipeline_.sourceSwitches() + rx().receiverStops_;
     if (!rx().dropWarnChangesTaken_) {   // the first look only takes the mark: the changes that built the stream are not the person's
         rx().dropWarnChangesTaken_ = true;
@@ -1335,8 +1357,9 @@ void Engine::pollDropWarnChange() {
     }
 }
 
-void Engine::judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs) {
+void Engine::judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs, bool linkShort) {
     cascade::core::dropwarn::Minute m;
+    m.linkShort = linkShort;
     m.dropped = dropped;
     m.read = read;
     m.busyNs = busyNs;
@@ -1450,7 +1473,18 @@ void Engine::closeDspMinute() {
     const std::uint64_t audioStarved = underrunsNow >= rx().audioUnderrunsAtLogStart_ ? underrunsNow - rx().audioUnderrunsAtLogStart_ : 0;
     // THE ON-SCREEN WARNING IS JUDGED HERE, before the quiet-unless-lost return below: a clean minute counts towards clearing it (core/drop_warning.hpp). It takes the minute's own figures;
     // nothing about it is filed or sent (the ringdrop report below is unchanged: 0.99.114, design NL-11 option A).
-    judgeDropWarning(dropped, read, busyNs, nowS > beganS ? static_cast<std::uint64_t>((nowS - beganS) * 1000.0) : 0u);
+    // THE RADIO'S LINK (0.99.122, lane SF2): samples that never arrived are no ring drop, and were never said on screen. A USB radio whose unit is
+    // shown, running at both ends of a whole minute, has its shortfall added to the warning's figures (and to nothing that is logged or filed
+    // as a drop). A stop, a rate change or a switch in the minute is the warning's own onChange, which skips it.
+    const std::uint64_t lenMs = nowS > beganS ? static_cast<std::uint64_t>((nowS - beganS) * 1000.0) : 0u;
+    const bool runningNow = rx().pipeline_.running();
+    const bool ranThroughout = runningNow && rx().dspRunningAtMinute_;
+    rx().dspRunningAtMinute_ = runningNow;
+    std::uint64_t lost = 0;
+    if (ranThroughout && rx().pipeline_.activeSource().rateSupply() == cascade::source::RateSupply::UsbRadio) {
+        lost = cascade::core::dropwarn::linkLoss(read, rx().pipeline_.activeSource().sampleRateHz(), lenMs, cascade::sink::kSourceShareShortBelowUsb);
+    }
+    judgeDropWarning(dropped + lost, read + lost, busyNs, lenMs, lost > 0);
     if (dropped == 0 && absent == 0 && audioStarved < static_cast<std::uint64_t>(cascade::sink::kAudioLeadStarvedPerMinute)) { return; }
     char eventWords[48] = {};
     cascade::core::minuteEventsText(events, eventWords, sizeof(eventWords));
@@ -1471,7 +1505,6 @@ void Engine::closeDspMinute() {
     if (read > 0) { std::snprintf(dropPct, sizeof(dropPct), "%.2f", 100.0 * static_cast<double>(std::min(dropped, read)) / static_cast<double>(read)); }
     char cpuText[16] = "unknown";
     if (rx().pipeline_.dspCpuKnown()) { std::snprintf(cpuText, sizeof(cpuText), "%llu", cap(cpuNs / 1000000u)); }
-    const std::uint64_t lenMs = nowS > beganS ? static_cast<std::uint64_t>((nowS - beganS) * 1000.0) : 0u;
     cascade::core::diagLogf("dsp minute: dropped=%llu pct=%s len_ms=%llu ring_high_pct=%llu events=%s%s", cap(dropped), dropPct, cap(lenMs),
                             static_cast<unsigned long long>(pct), eventWords, radioTag.c_str());
     cascade::core::diagLogf("dsp minute: busy_ms=%llu cpu_ms=%s blocks=%llu longest_gap_ms=%llu gap_phase=%s%s", cap(busyNs / 1000000u), cpuText,

@@ -50,6 +50,9 @@ struct AppWindowTestAccess {
     static void pollDspMinute(Engine& e) { e.pollDspMinute(); }
     static void noteStop(Engine& e) { ++e.rx().receiverStops_; }
     static void setKind(Engine& e, const std::string& kind) { e.rx().sourceKind_ = kind; }
+    static double share(Engine& e, double elapsedS) { return e.audioMinuteSourceShare(elapsedS); }
+    // The DSP minute being closed began this many seconds ago: the link's share is judged only over a whole minute.
+    static void minuteLasted(Engine& e, double seconds) { e.rx().dspMinuteBeganS_ = e.clockS() - seconds; }
     static void arm(Engine& e) { e.armDropWarn(); }   // what pollDspMinute does the moment the minute clock arms
 };
 }  // namespace cascade::gui
@@ -98,7 +101,12 @@ public:
     void stop() override {}
     bool running() const override { return true; }
     bool selfPaced() const override { return true; }
-    double sampleRateHz() const override { return 2000000.0; }
+    double sampleRateHz() const override { return rateHz_; }
+    cascade::source::RateSupply rateSupply() const override { return kind_; }
+    void describe(cascade::source::RateSupply k, double rateHz) {
+        kind_ = k;
+        rateHz_ = rateHz;
+    }
     bool setSampleRateHz(double) override { return false; }
     double centerFrequencyHz() const override { return 100.0e6; }
     bool setCenterFrequencyHz(double) override { return true; }
@@ -125,6 +133,8 @@ private:
     std::mutex m_;
     std::uint64_t budget_ = 0;
     std::atomic<std::uint64_t> delivered_{0};
+    cascade::source::RateSupply kind_ = cascade::source::RateSupply::Radio;   // set before the source is installed
+    double rateHz_ = 2000000.0;
 };
 
 template <typename Pred>
@@ -159,12 +169,13 @@ struct Rig {
     Engine eng;
     BudgetSource* src = nullptr;
     std::unique_ptr<testing::Session> session;
-    Rig() {
+    explicit Rig(cascade::source::RateSupply kind = cascade::source::RateSupply::Radio, double rateHz = 2000000.0) {
         eng.configureApi(kHooks);
         eng.initialise();
         eng.controlPass();
         session = std::make_unique<testing::Session>(api(), eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
         auto owned = std::make_unique<BudgetSource>();
+        owned->describe(kind, rateHz);
         src = owned.get();
         Access::pipeline(eng).setSource(std::move(owned));
         Access::pipeline(eng).start();
@@ -205,6 +216,22 @@ struct Rig {
             CHECK(waitFor([&] { return src->delivered() >= before + ring() / 2; }));
             CHECK(drained(p));
         }
+    }
+    // A whole minute in which the radio handed over `share` of the samples its rate promised, the DSP keeping up.
+    void radioMinute(double share, double seconds = 60.0) {
+        cascade::core::Pipeline& p = Access::pipeline(eng);
+        const std::uint64_t want = static_cast<std::uint64_t>(share * src->sampleRateHz() * 60.0);
+        std::uint64_t left = want;
+        while (left > 0) {
+            const std::uint64_t some = std::min<std::uint64_t>(left, ring() / 2);
+            const std::uint64_t before = src->delivered();
+            src->grant(some);
+            CHECK(waitFor([&] { return src->delivered() >= before + some; }));
+            CHECK(drained(p));
+            left -= some;
+        }
+        Access::minuteLasted(eng, seconds);
+        Access::closeDspMinute(eng);
     }
     void cleanMinute() {   // read something, drop nothing, close
         cleanTraffic(1);
@@ -295,6 +322,89 @@ int main() {
         CHECK_EQ(r.note(), std::string("1 saver radio"));
         CHECK(logCount("advice=saver source=radio") >= 1);
         cascade::core::setBatterySaverForTest(0);
+    }
+
+    using cascade::source::RateSupply;
+    constexpr double kRate = 20000.0;   // a slow stand-in: a minute is 1.2 million samples
+    {   // F: THE RADIO'S LINK LOSES SAMPLES (0.99.122, lane SF2): nothing is dropped by the ring, the samples never arrived
+        Rig r(RateSupply::UsbRadio, kRate);
+        Access::setKind(r.eng, "soapy");
+        r.radioMinute(0.61);
+        CHECK_EQ(r.note(), std::string("1 link radio"));
+        CHECK_EQ(Access::pipeline(r.eng).ringDroppedSamples(), static_cast<std::uint64_t>(0));
+        CHECK(logCount("advice=link source=radio") == 1);
+        // it goes away by itself: three whole minutes of the radio
+        r.radioMinute(1.0);
+        r.radioMinute(1.0);
+        CHECK_EQ(r.note(), std::string("1 link radio"));
+        r.radioMinute(1.0);
+        CHECK_EQ(r.note(), std::string(""));
+        // ...and a source switch takes it down at once
+        r.radioMinute(0.05);
+        CHECK_EQ(r.note(), std::string("2 link radio"));
+        r.passes(2);
+        auto next = std::make_unique<BudgetSource>();
+        next->describe(RateSupply::NotARadio, kRate);
+        Access::pipeline(r.eng).setSource(std::move(next));
+        Access::pipeline(r.eng).start();
+        Access::pollDspMinute(r.eng);
+        CHECK_EQ(r.note(), std::string(""));
+    }
+    {   // G: A RADIO THAT STOPS (a fault, an unplugged cable) leaves no warning behind, and its cut minute raises none
+        Rig r(RateSupply::UsbRadio, kRate);
+        Access::setKind(r.eng, "soapy");
+        r.radioMinute(0.5);
+        CHECK_EQ(r.note(), std::string("1 link radio"));
+        Access::pipeline(r.eng).stop();
+        Access::pollDspMinute(r.eng);
+        CHECK_EQ(r.note(), std::string(""));
+        Rig q(RateSupply::UsbRadio, kRate);
+        cascade::core::Pipeline& p = Access::pipeline(q.eng);
+        q.src->grant(q.ring() / 2);
+        CHECK(waitFor([&] { return q.src->delivered() >= q.ring() / 2; }));
+        CHECK(drained(p));
+        p.stop();
+        Access::minuteLasted(q.eng, 60.0);
+        Access::closeDspMinute(q.eng);
+        CHECK_EQ(q.note(), std::string(""));
+    }
+    {   // G2: A RADIO STARTED PART OF THE WAY THROUGH A MINUTE has sent only part of a minute's samples: that is not its link
+        Rig r(RateSupply::UsbRadio, kRate);
+        Access::pipeline(r.eng).stop();
+        Access::closeDspMinute(r.eng);   // a minute ends with the radio stopped
+        Access::pipeline(r.eng).start();
+        r.radioMinute(0.5);              // the next one is half full
+        CHECK_EQ(r.note(), std::string(""));
+        r.radioMinute(0.5);              // and a whole one at half the rate is the link's
+        CHECK_EQ(r.note().substr(r.note().find(' ') + 1, 4), std::string("link"));
+    }
+    {   // H: NEVER FALSELY. A replay or generator, a radio across a network, and a minute that was not a minute (a PC that slept, a short one)
+        Rig gen(RateSupply::NotARadio, kRate);
+        gen.radioMinute(0.05);
+        gen.radioMinute(0.05);
+        CHECK_EQ(gen.note(), std::string(""));
+        Rig net(RateSupply::Radio, kRate);
+        net.radioMinute(0.05);
+        net.radioMinute(0.05);
+        CHECK_EQ(net.note(), std::string(""));
+        Rig usb(RateSupply::UsbRadio, kRate);
+        usb.radioMinute(0.61, 90.0);   // slept: longer than a minute
+        usb.radioMinute(0.05, 20.0);   // short
+        CHECK_EQ(usb.note(), std::string(""));
+        usb.radioMinute(0.90);         // over the line: a clock a little off is not the link
+        CHECK_EQ(usb.note(), std::string(""));
+    }
+    {   // I: THE SOUND'S MINUTE judges a radio's share and nothing else's
+        for (const RateSupply kind : {RateSupply::NotARadio, RateSupply::Radio, RateSupply::UsbRadio}) {
+            Rig r(kind, kRate);
+            (void)Access::share(r.eng, 60.0);   // the marks
+            r.src->grant(r.ring() / 2);
+            CHECK(waitFor([&] { return r.src->delivered() >= r.ring() / 2; }));
+            const double s = Access::share(r.eng, 60.0);
+            if (kind == RateSupply::NotARadio) { CHECK(s < 0.0); }
+            else { CHECK(s >= 0.0); }
+            CHECK(Access::share(r.eng, 90.0) < 0.0);   // longer than a minute (a PC that slept): not judged
+        }
     }
 
     std::error_code ec;

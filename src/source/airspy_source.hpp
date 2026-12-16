@@ -440,6 +440,7 @@ public:
 
     // The radio paces this source: the pipeline must not clock it.
     bool selfPaced() const override { return true; }
+    RateSupply rateSupply() const override { return RateSupply::UsbRadio; }   // two real ADC samples a sample, then the decimation: the listed rate over it
 
     double sampleRateHz() const override { return sampleRateHz_.load(std::memory_order_relaxed); }
 

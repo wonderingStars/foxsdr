@@ -96,6 +96,7 @@ public:
     }
     bool running() const override { return inner_ != nullptr && inner_->running(); }
     bool selfPaced() const override { return inner_ != nullptr && inner_->selfPaced(); }
+    RateSupply rateSupply() const override { return inner_ != nullptr ? inner_->rateSupply() : RateSupply::NotARadio; }
     double sampleRateHz() const override {
         return inner_ != nullptr ? inner_->sampleRateHz() : 0.0;
     }

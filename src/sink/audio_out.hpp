@@ -615,7 +615,11 @@ constexpr bool audioLeadRaiseWorthAReport(int toMs, bool ringLossWorthAReport) {
 // what starves the sound: field group 25B7DE had a Pluto at 30.72 MS/s delivering 2-7% of its rate and an RX888 at 8 MS/s 37%, with the DSP
 // thread idle - a deeper buffer cannot help and "this computer fell behind" is false. A healthy radio's clock is within a few percent.
 inline constexpr double kSourceShareShortBelow = 0.6;
-constexpr bool sourceShareShort(double share) { return share >= 0.0 && share < kSourceShareShortBelow; }
+// THE LINE FOR A USB RADIO WHOSE UNIT IS SHOWN (0.99.122, lane SF2; source::RateSupply::UsbRadio): a USB 2 B200 at 10 MS/s delivered 61%
+// and was not called short under 0.6, so its sound broke up, the buffer rose to 960 ms and a report said this computer had fallen behind.
+// A persistent shortfall of 15% cannot be bridged by any buffer (the drift matcher moves the rate by parts in a thousand).
+inline constexpr double kSourceShareShortBelowUsb = 0.85;
+constexpr bool sourceShareShort(double share, double line = kSourceShareShortBelow) { return share >= 0.0 && share < line; }
 
 // Milliseconds <-> frames at the sink's 48 kHz rate (Pipeline::kAudioRateHz).
 constexpr std::size_t audioLeadFrames(int ms) { return static_cast<std::size_t>(ms) * 48u; }
