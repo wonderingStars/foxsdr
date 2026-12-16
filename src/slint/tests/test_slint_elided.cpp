@@ -100,10 +100,13 @@ int main() {
         moveTo(ui->window(), 5.0f, 5.0f);
         settle(std::chrono::milliseconds(500));
     }
-    // a RailKey caption that does not fit the rail: the caption before the tooltip
+    // a RailKey caption a little too long for the rail is set smaller and shows whole, so the tip is only the tooltip; one too long even then elides, and the tip says it first
     t = hover(ui, 42, 142);
     CHECK(t.shown);
-    CHECK(t.text == "INSTRUMENTS  -  Tools");
+    CHECK(t.text == "Tools");
+    t = hover(ui, 132, 142);
+    CHECK(t.shown);
+    CHECK(t.text == "INSTRUMENTATION AND CONTROLS  -  Gear");
 
     // a SelectKey whose value does not fit says the value; a Section header whose name does not fit says the name before its tooltip
     t = hover(ui, 240, 122);
