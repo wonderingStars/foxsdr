@@ -10,6 +10,8 @@
 #include "core/typed_number.hpp"
 #include "core/utf8_text.hpp"
 
+#include <vector>
+#include <limits>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -334,9 +336,66 @@ void resetTrace(TraceState& s) {
     s.average.clear();
     s.density.clear();
     s.minHold.clear();
+    s.byHz.clear();
+    s.cellHz = 0.0;
+    s.heldMode = -1;
+    s.shownLoHz = s.shownHiHz = 0.0;
+    s.shownW = 0;
 }
 
 namespace {
+
+// WHAT IS HELD BELONGS TO A FREQUENCY (TraceState::byHz). True when the shown view moved since the last frame (zoom, pan, retune, width); records the view shown now.
+bool viewMoved(TraceState& s, double loHz, double hiHz, std::uint32_t w) {
+    const double tol = (hiHz - loHz) * 1.0e-6;
+    const bool moved = s.shownHiHz > s.shownLoHz && (s.shownW != w || std::fabs(loHz - s.shownLoHz) > tol || std::fabs(hiHz - s.shownHiHz) > tol);
+    s.shownLoHz = loHz;
+    s.shownHiHz = hiHz;
+    s.shownW = w;
+    return moved;
+}
+
+// Before a frame is drawn: rebuild the column arrays from the cells when the view moved, then put this frame's bins into the cells. A view that does not move leaves the columns exactly as they were.
+void followHeld(TraceState& s, TraceMode mode, const float* bins, std::size_t n, double loHz, double hiHz, std::uint32_t w) {
+    constexpr long long kMaxCells = 1LL << 19;   // 2 MB: a retune far away starts again instead of holding the whole spectrum
+    const double cell = (hiHz - loHz) / static_cast<double>(n);
+    const float never = std::numeric_limits<float>::quiet_NaN();
+    bool fresh = s.heldMode != static_cast<int>(mode) || !(s.cellHz > 0.0) || std::fabs(cell - s.cellHz) > cell * 1.0e-6;
+    const long long k0 = static_cast<long long>(std::floor((loHz + 0.5 * cell) / (fresh ? cell : s.cellHz)));
+    const long long k1 = k0 + static_cast<long long>(n);
+    if (!fresh && (std::max(k1, s.firstCell + static_cast<long long>(s.byHz.size())) - std::min(k0, s.firstCell) > kMaxCells)) { fresh = true; }
+    if (fresh) {
+        // another bin width (sample rate, detector), another mode, or too far: everything held starts again
+        if (s.cellHz > 0.0) { s.peak.assign(s.peak.size(), -300.0f); s.average.assign(s.average.size(), -300.0f); s.minHold.assign(s.minHold.size(), 300.0f); }
+        s.byHz.assign(n, never);
+        s.cellHz = cell;
+        s.firstCell = k0;
+        s.heldMode = static_cast<int>(mode);
+        (void)viewMoved(s, loHz, hiHz, w);
+    } else {
+        if (k0 < s.firstCell) { s.byHz.insert(s.byHz.begin(), static_cast<std::size_t>(s.firstCell - k0), never); s.firstCell = k0; }
+        if (k1 > s.firstCell + static_cast<long long>(s.byHz.size())) { s.byHz.resize(static_cast<std::size_t>(k1 - s.firstCell), never); }
+    }
+    float* cells = s.byHz.data() + (k0 - s.firstCell);
+    if (!fresh && viewMoved(s, loHz, hiHz, w)) {
+        std::vector<float>& col = mode == TraceMode::PeakHold ? s.peak : mode == TraceMode::MinHold ? s.minHold : s.average;
+        const float none = mode == TraceMode::MinHold ? 300.0f : -300.0f;
+        for (std::uint32_t x = 0; x < w && x < col.size(); ++x) {
+            const std::size_t b0 = static_cast<std::size_t>(x) * n / w, b1 = std::max(b0 + 1, static_cast<std::size_t>(x + 1) * n / w);   // as columnMax
+            float v = never;
+            for (std::size_t b = b0; b < b1 && b < n; ++b) { if (!std::isnan(cells[b])) { v = std::isnan(v) ? cells[b] : std::max(v, cells[b]); } }
+            col[x] = std::isnan(v) ? none : v;
+        }
+    }
+    const float a = std::clamp(s.averageAlpha, 0.001f, 1.0f);
+    for (std::size_t b = 0; b < n; ++b) {
+        float& c = cells[b];
+        if (std::isnan(c)) { c = bins[b]; }
+        else if (mode == TraceMode::PeakHold) { c = std::max(c, bins[b]); }
+        else if (mode == TraceMode::MinHold) { c = std::min(c, bins[b]); }
+        else { c = a * bins[b] + (1.0f - a) * c; }
+    }
+}
 
 // THE PERSISTENCE (phosphor) PICTURE: the trace of the last seconds as a density, brighter where the trace spent more of them. One float a cell, decayed and added to every frame, mapped through a 256-step
 // ramp (the strength key's heat() with an alpha that rises with the density) so the picture sits over the spectrum's background like the plain trace does. Cells under 2 % are not drawn.
@@ -389,13 +448,16 @@ void paintReference(Rgba* px, std::uint32_t w, std::uint32_t h, const std::vecto
 }  // namespace
 
 void paintTrace(Rgba* px, std::uint32_t w, std::uint32_t h, const float* bins, std::size_t n, double dbMin, double dbMax,
-                TraceState& st, TraceMode mode, Rgba live, Rgba held, Rgba average) {
+                TraceState& st, TraceMode mode, Rgba live, Rgba held, Rgba average, double loHz, double hiHz) {
     if (px == nullptr || w == 0 || h == 0) { return; }
     std::fill(px, px + static_cast<std::size_t>(w) * h, Rgba{0, 0, 0, 0});
     if (mode == TraceMode::Persistence) {
         if (bins == nullptr || n == 0) { return; }
         st.peak.clear();
         st.average.clear();
+        st.byHz.clear();
+        st.cellHz = 0.0;
+        if (hiHz > loHz && viewMoved(st, loHz, hiHz, w)) { st.density.clear(); }   // the glow is of the old view: it builds up again within seconds
         paintPersistence(px, w, h, bins, n, dbMin, dbMax, st);
         if (st.showReference) { paintReference(px, w, h, st.reference, dbMin, dbMax); }
         return;
@@ -416,6 +478,8 @@ void paintTrace(Rgba* px, std::uint32_t w, std::uint32_t h, const float* bins, s
     if (mode == TraceMode::Average && st.average.size() != w) { st.average.assign(w, -300.0f); }
     if (mode != TraceMode::PeakHold) { st.peak.clear(); }
     if (mode != TraceMode::Average) { st.average.clear(); }
+    if (mode == TraceMode::Normal) { st.byHz.clear(); st.cellHz = 0.0; st.shownHiHz = st.shownLoHz = 0.0; }
+    else if (hiHz > loHz) { followHeld(st, mode, bins, n, loHz, hiHz, w); }
 
     // the live trace, joined column to column
     int last = -1;
@@ -463,6 +527,62 @@ void paintTrace(Rgba* px, std::uint32_t w, std::uint32_t h, const float* bins, s
             prev = y;
         }
     }
+}
+
+void keepRow(WaterfallHistory& s, const Rgba* picture, std::uint32_t w, std::uint32_t h, double loHz, double hiHz) {
+    if (picture == nullptr || w == 0 || h == 0 || !(hiHz > loHz)) { return; }
+    if (s.w != w || s.h != h) {
+        s.clear();
+        s.w = w;
+        s.h = h;
+        s.rows.resize(static_cast<std::size_t>(w) * h);
+        s.span.resize(h);
+    }
+    if (!(s.shownHiHz > s.shownLoHz)) { s.shownLoHz = loHz; s.shownHiHz = hiHz; }
+    s.head = (s.head + h - 1) % h;
+    std::copy(picture, picture + w, s.rows.begin() + static_cast<std::ptrdiff_t>(static_cast<std::size_t>(s.head) * w));
+    s.span[s.head] = {loHz, hiHz};
+    s.count = std::min(s.count + 1, h);
+}
+
+bool showRows(WaterfallHistory& s, Rgba* picture, std::uint32_t w, std::uint32_t h, double loHz, double hiHz, Rgba fill) {
+    if (picture == nullptr || s.w != w || s.h != h || s.count == 0 || !(hiHz > loHz)) { return false; }
+    const double col = (hiHz - loHz) / w;
+    if (std::fabs(loHz - s.shownLoHz) < 0.001 * col && std::fabs(hiHz - s.shownHiHz) < 0.001 * col) { return false; }   // (a skipped half column was MAIN's 1.2 pixel error)
+    s.shownLoHz = loHz;
+    s.shownHiHz = hiHz;
+    const auto light = [](const Rgba& c) { return 2 * c.r + 5 * c.g + c.b; };
+    const double dw = static_cast<double>(w);
+    const auto edge = [dw](double v) { return static_cast<std::uint32_t>(v <= 0.0 ? 0.0 : (v >= dw ? dw : v)); };
+    for (std::uint32_t y = 0; y < h; ++y) {
+        Rgba* out = picture + static_cast<std::size_t>(y) * w;
+        if (y >= s.count) { std::fill(out, out + w, fill); continue; }
+        const std::uint32_t at = (s.head + y) % h;
+        const Rgba* line = s.rows.data() + static_cast<std::size_t>(at) * w;
+        const double per = (s.span[at].second - s.span[at].first) / dw;   // the line's Hz per column
+        const double step = col / per, a0 = (loHz - s.span[at].first) / per;   // the line's columns per column shown, and where column 0 starts in it
+        // the columns shown that can see this line at all
+        const std::uint32_t x0 = edge(std::floor(-a0 / step) - 1.0), x1 = std::max(x0, edge(std::ceil((dw - a0) / step) + 1.0));
+        std::fill(out, out + x0, fill);
+        std::fill(out + x1, out + w, fill);
+        if (step <= 1.0) {                                   // stretched: the column under the middle
+            for (std::uint32_t x = x0; x < x1; ++x) {
+                const double mid = a0 + (x + 0.5) * step;
+                out[x] = mid >= 0.0 && mid < dw ? line[static_cast<std::uint32_t>(mid)] : fill;
+            }
+        } else {                                             // squeezed: the brightest of those that fall together
+            std::uint32_t o = edge(a0 + x0 * step + 0.5);
+            for (std::uint32_t x = x0; x < x1; ++x) {
+                const std::uint32_t end = edge(a0 + (x + 1) * step + 0.5);
+                if (o >= end) { out[x] = fill; continue; }
+                std::uint32_t best = o;
+                int bright = light(line[o]);
+                for (++o; o < end; ++o) { const int l = light(line[o]); if (l > bright) { bright = l; best = o; } }
+                out[x] = line[best];
+            }
+        }
+    }
+    return true;
 }
 
 void scrollWaterfallRow(Rgba* px, std::uint32_t w, std::uint32_t h, const float* bins, std::size_t n, double dbMin, double dbMax, const Rgba* lut) {

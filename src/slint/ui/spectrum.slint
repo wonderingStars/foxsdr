@@ -433,12 +433,19 @@ export component SpectrumView inherits Rectangle {
         color: Theme.axis-fg;
     }
 
+    // THE HEADER STOPS SHORT OF THE PEAK BLOCK (German at 1024 wide drew "SPITZENWERTE HALTEN" over "SPITZE IM DURCHLASS"): the block's two lines are measured here, unseen, and the header's
+    // texts give way (the caveat first has the room to) with an ellipsis.
+    peak-caption-measure := Text { visible: false; text: root.peak-caption.to-uppercase(); font-family: Theme.font-ui; font-size: Theme.font-tiny; font-weight: Theme.weight-semibold; letter-spacing: Theme.font-tiny * 0.08; accessible-role: none; }
+    peak-figure-measure := Text { visible: false; text: root.peak-text; font-family: Theme.font-mono; font-size: Theme.font-readout; font-weight: Theme.weight-semibold; accessible-role: none; }
+    peak-age-measure := Text { visible: false; text: root.peak-age; font-family: Theme.font-ui; font-size: Theme.font-cap; accessible-role: none; }
+    private property <length> peak-room: root.show-peak && (root.peak-text != "" || root.peak-age != "") ? Math.max(peak-caption-measure.preferred-width, peak-figure-measure.preferred-width + 6px + peak-age-measure.preferred-width) + 14px : 0px;
+
     // the header row at (52, 14): caption, caveat, trace-mode label
     header := Rectangle {
         x: 52px;
         y: 14px;
         visible: !root.compact;
-        width: root.compact ? 0px : header-row.preferred-width;
+        width: root.compact ? 0px : Math.max(0px, Math.min(header-row.preferred-width, root.width - 52px - 16px - root.peak-room));
         height: 14px;
         header-row := HorizontalLayout {
             spacing: 14px;
@@ -454,6 +461,8 @@ export component SpectrumView inherits Rectangle {
             }
             if root.caveat != "" : Text {
                 text: root.caveat;
+                overflow: elide;
+                horizontal-stretch: 1;
                 vertical-alignment: center;
                 font-family: Theme.font-ui;
                 font-size: Theme.font-cap;

@@ -133,6 +133,9 @@ struct RadioView {
     FoxSpectrumInfo lastInfo{};
     std::uint64_t sinceSeq = 0;
     TraceState traceState;
+    WaterfallHistory wfHistory;                 // the waterfall's lines as painted, with their frequencies (showRows)
+    ViewWindow picView{};                       // the view the pictures were last painted for (to repaint a stopped radio that is zoomed or panned)
+    std::string heldDevice;                     // whose signals the held traces are of
     ViewWindow view{0, 0};                      // the zoomed window; spanHz 0 = the full span
     WellBuffers wells;
     std::deque<std::int64_t> frameTimes;        // publish stamps for the lines/s and history figures
@@ -208,6 +211,7 @@ struct RadioView {
         wells = WellBuffers(s);
         wfRows.reset(static_cast<int>(s.wfH));
         resetTrace(traceState);
+        wfHistory.clear();
         sinceSeq = 0;
     }
 };

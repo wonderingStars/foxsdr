@@ -15,6 +15,7 @@
 #include <deque>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace foxsdr::slinthost {
@@ -123,6 +124,14 @@ Rgba heat(float t);                                        // the strength key's
 enum class TraceMode { Normal, PeakHold, Average, Persistence, MinHold };
 struct TraceState {
     std::vector<float> peak;                               // the highest level each column has reached
+    // WHAT IS HELD BELONGS TO A FREQUENCY (0.99.122). When paintTrace is told which frequencies its bins cover, the held values are also kept by frequency (`byHz`, one value a bin-wide cell,
+    // NaN = never heard) and the column arrays above are rebuilt from them whenever the shown view moves: zoom, pan, Full span, retune. A change of bin width starts them again.
+    std::vector<float> byHz;
+    double cellHz = 0.0;
+    long long firstCell = 0;
+    int heldMode = -1;
+    double shownLoHz = 0.0, shownHiHz = 0.0;
+    std::uint32_t shownW = 0;
     std::vector<float> average;                            // the running power average per column
     float averageAlpha = 0.1f;
     // PERSISTENCE (lane S1, docs/multi-radio-records/screen-s1.md): how much of the picture's history each cell keeps. `density` is one float a pixel of the trace picture: every frame it is multiplied by
@@ -141,9 +150,23 @@ void resetTrace(TraceState& state);
 // Clears the buffer to transparent and draws the live trace, and in PeakHold / Average the bold held trace
 // over it. `bins` are dBFS, `dbMin..dbMax` the display range.
 void paintTrace(Rgba* px, std::uint32_t width, std::uint32_t height, const float* bins, std::size_t binCount,
-                double dbMin, double dbMax, TraceState& state, TraceMode mode, Rgba live, Rgba held, Rgba average);
+                double dbMin, double dbMax, TraceState& state, TraceMode mode, Rgba live, Rgba held, Rgba average, double loHz = 0.0, double hiHz = 0.0);
 // Scrolls the picture down one row and paints the frame along row 0 through heat().
 // `lut` (lane B, S7): 256 colours to paint with instead of heat(); nullptr = the classic map.
+// THE WATERFALL'S HISTORY UNDER A MOVING VIEW (0.99.122). Every line is kept as it was first painted, with the frequencies it covers, and a view that moves (pan, zoom, Full span, retune) is drawn
+// again from those: a line is only ever resampled once from its original, so any number of small steps or zooms cannot make it creep, and Full span brings back what zooming in had put outside.
+// Zoomed out, the brightest of the columns that fall together is shown, so a narrow line is not lost; what a line never covered is `fill`. Nothing is shown under a scale that is not its own.
+struct WaterfallHistory {
+    std::vector<Rgba> rows;                                  // a ring of h lines of w, as painted
+    std::vector<std::pair<double, double>> span;             // the frequencies of each
+    std::uint32_t w = 0, h = 0, head = 0, count = 0;
+    double shownLoHz = 0.0, shownHiHz = 0.0;                 // the view the picture on screen is drawn for
+    void clear() { *this = WaterfallHistory(); }
+};
+// after scrollWaterfallRow painted a new line into the picture's top row: keep it
+void keepRow(WaterfallHistory& s, const Rgba* picture, std::uint32_t w, std::uint32_t h, double loHz, double hiHz);
+// every painted frame, before any new line: redraw the picture when the view moved by half a column or more. True when it did.
+bool showRows(WaterfallHistory& s, Rgba* picture, std::uint32_t w, std::uint32_t h, double loHz, double hiHz, Rgba fill);
 void scrollWaterfallRow(Rgba* px, std::uint32_t width, std::uint32_t height, const float* bins, std::size_t binCount,
                         double dbMin, double dbMax, const Rgba* lut = nullptr);
 

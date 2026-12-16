@@ -2251,7 +2251,7 @@ int main(int argc, char** argv) {
     };
     {
         auto& g = ui->global<SpectrumLook>();
-        g.on_palette_picked([&](int i) { paletteIdx = std::clamp(i, 0, foxsdr::slintextras::kPaletteCount - 1); applyPalette(); eachRadio([&](RadioView& rv) { rv.wells.picture.assign(rv.wells.picture.size(), Rgba{0x06, 0x07, 0x0a, 255}); rv.sinceSeq = 0; }); keepScreenChoices(); publishLook(); });
+        g.on_palette_picked([&](int i) { paletteIdx = std::clamp(i, 0, foxsdr::slintextras::kPaletteCount - 1); applyPalette(); eachRadio([&](RadioView& rv) { rv.wells.picture.assign(rv.wells.picture.size(), Rgba{0x06, 0x07, 0x0a, 255}); rv.wfHistory.clear(); rv.sinceSeq = 0; }); keepScreenChoices(); publishLook(); });
         g.on_speed_picked([&](int i) { speedIdx = std::clamp(i, 0, foxsdr::slintextras::kSpeedCount - 1); eachRadio([&](RadioView& rv) { rv.pacer.reset(); }); keepScreenChoices(); publishLook(); });
         g.on_stamps_picked([&](int i) { stampMode = std::clamp(i, 0, 2); keepScreenChoices(); publishLook(); });
         g.on_trace_picked([&](int i) { traceMode = std::clamp(i, 0, 4); ui->set_trace_mode(traceMode); resetTrace(selected().traceState); keepScreenChoices(); publishLook(); });
@@ -3731,6 +3731,10 @@ int main(int argc, char** argv) {
         rv.lastTunedHz = st.tunedHz;
         // the spectrum: only when the engine published a newer frame
         FoxSpectrumInfo info{}; info.structSize = sizeof(info);
+        // A STOPPED radio that is zoomed or panned: no new frame comes, so the last one is read again and painted for the new view (no new waterfall line, nothing added to any history)
+        const ViewWindow wanted = rv.currentView();
+        const bool repaintOnly = (st.flags & FOXAPI_RX_RUNNING) == 0u && rv.picView.spanHz > 0 && (std::fabs(wanted.centreHz - rv.picView.centreHz) > 1.0 || std::fabs(wanted.spanHz - rv.picView.spanHz) > 1.0);
+        if (repaintOnly) { rv.sinceSeq = 0; }
         const int32_t rc = readSpectrum(rv, info);
         const ViewWindow v = rv.currentView();
         fig.view = v;
@@ -3743,9 +3747,9 @@ int main(int argc, char** argv) {
             const std::int64_t t = nowMs();
             rv.lastFrameMs = t;
             // the waterfall export's store: one row of levels a quarter second of this radio's frames (export_logic.hpp)
-            spectrumStores[static_cast<std::size_t>(rv.slot)].push(static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()),
+            if (!repaintOnly) spectrumStores[static_cast<std::size_t>(rv.slot)].push(static_cast<std::int64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()),
                                                                    info.centreHz, info.spanHz, frame.data(), frame.size());
-            rv.frameTimes.push_back(t);
+            if (!repaintOnly) { rv.frameTimes.push_back(t); }
             while (rv.frameTimes.size() > 2 && t - rv.frameTimes.front() > 5000) { rv.frameTimes.pop_front(); }
             const double fps = rv.frameTimes.size() >= 2 ? 1000.0 * static_cast<double>(rv.frameTimes.size() - 1) / static_cast<double>(std::max<std::int64_t>(1, rv.frameTimes.back() - rv.frameTimes.front())) : 0.0;
             // the zoomed window: the bins inside it
@@ -3774,7 +3778,7 @@ int main(int argc, char** argv) {
                     std::size_t c0 = pb0, c1 = pb1;
                     if (rv.ab.aSet && rv.ab.bSet) { c0 = binOf(std::min(rv.ab.aHz, rv.ab.bHz)); c1 = std::max(c0 + 1, binOf(std::max(rv.ab.aHz, rv.ab.bHz))); }   // between the A and B markers when both are set
                     rv.channelPowerDb = foxsdr::slintextras::channelPowerDb(frame.data(), frame.size(), c0, c1);
-                    if (rv.snr.valid) { rv.history.push(foxsdr::slintextras::HistorySample{utcS, static_cast<float>(rv.snr.peakDb), static_cast<float>(rv.snr.floorDb), static_cast<float>(rv.snr.snrDb), static_cast<float>(rv.channelPowerDb)}); }
+                    if (rv.snr.valid && !repaintOnly) { rv.history.push(foxsdr::slintextras::HistorySample{utcS, static_cast<float>(rv.snr.peakDb), static_cast<float>(rv.snr.floorDb), static_cast<float>(rv.snr.snrDb), static_cast<float>(rv.channelPowerDb)}); }
                 }
                 if (lookTrack) { rv.track = rv.tracker.update(steadyS, frame.data(), frame.size(), info.centreHz, info.spanHz, st.tunedHz - st.bandwidthHz / 2.0, st.tunedHz + st.bandwidthHz / 2.0, st.tunedHz); } else { rv.tracker.reset(); rv.track = {}; }
                 if (peakIdx > 0 && steadyS - rv.lastMeasureS >= 0.25) {
@@ -3799,8 +3803,15 @@ int main(int argc, char** argv) {
                 laneKp->frameSeen(rv.slot, rv.slot == radios.selected, frame.data(), frame.size(), info.centreHz, info.spanHz, st.sampleRateHz);
                 tsrc = laneKp->traceSource(rv.slot, frame.data(), frame.size(), b0, subN, static_cast<double>(t) / 1000.0, static_cast<std::uint64_t>(info.centreHz) ^ (static_cast<std::uint64_t>(info.spanHz) << 1), px.traceW);
             }
+            // the frequencies these bins cover: what is held belongs to them (and is another radio's no longer once the source changes)
+            const double dataLoHz = info.centreHz - info.spanHz / 2.0 + static_cast<double>(b0) * info.spanHz / static_cast<double>(std::max<std::size_t>(1, frame.size()));
+            const double dataHiHz = dataLoHz + static_cast<double>(subN) * info.spanHz / static_cast<double>(std::max<std::size_t>(1, frame.size()));
+            if (rv.heldDevice != st.deviceName) { resetTrace(rv.traceState); rv.heldDevice = st.deviceName; }
             paintTrace(rv.wells.traceMemory(), px.traceW, px.traceH, tsrc.data, tsrc.n, st.dbMin, st.dbMax, rv.traceState, mode,
-                       Rgba{0x7a, 0xd7, 0xff, 255}, Rgba{0xff, 0x9f, 0x43, 255}, Rgba{0xf1, 0xea, 0xd6, 255});
+                       Rgba{0x7a, 0xd7, 0xff, 255}, Rgba{0xff, 0x9f, 0x43, 255}, Rgba{0xf1, 0xea, 0xd6, 255}, dataLoHz, dataHiHz);
+            // the waterfall's history moves under the new view before anything is added to it
+            if (showRows(rv.wfHistory, rv.wells.picture.data(), px.wfW, px.wfH, dataLoHz, dataHiHz, Rgba{0x06, 0x07, 0x0a, 255})) { rv.pacer.dropPending(); }
+            rv.picView = rv.currentView();
             if (laneKp && !laneKOff) { laneKp->paintOver(rv.wells.traceMemory(), px.traceW, px.traceH, cur.centreHz - cur.spanHz / 2.0, cur.centreHz + cur.spanHz / 2.0, st.dbMin, st.dbMax); }
             if (!boxLines.empty()) { foxsdr::slintextras::paintMeasureBox(rv.wells.traceMemory(), px.traceW, px.traceH, boxLines); }
             if (lookHistory) { foxsdr::slintextras::paintHistoryGraph(rv.wells.traceMemory(), px.traceW, px.traceH, rv.history, 0, 120.0); }
@@ -3810,9 +3821,10 @@ int main(int argc, char** argv) {
                 if (laneKp && laneKp->waterfallRowsPerSecondCap() > 0 && (wantLps == 0.0 || wantLps > laneKp->waterfallRowsPerSecondCap())) { wantLps = laneKp->waterfallRowsPerSecondCap(); }   // lane K: reduced effects
                 if (rv.pacer.linesPerSecond() != wantLps) { rv.pacer.setLinesPerSecond(wantLps); }
                 const double steadyS = static_cast<double>(t) / 1000.0;
-                if (rv.pacer.feed(sub, subN, steadyS)) {
+                if (!repaintOnly && rv.pacer.feed(sub, subN, steadyS)) {
                     const auto& row = rv.pacer.row();
                     scrollWaterfallRow(rv.wells.picture.data(), px.wfW, px.wfH, row.data(), row.size(), st.dbMin, st.dbMax, (laneKp && laneKp->gradientTable() != nullptr) ? laneKp->gradientTable() : (paletteIdx == 0 ? nullptr : foxsdr::slintextras::paletteTable(paletteIdx).data()));
+                    keepRow(rv.wfHistory, rv.wells.picture.data(), px.wfW, px.wfH, dataLoHz, dataHiHz);
                     rv.lastRowUtcS = static_cast<double>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()) / 1000.0;
                     rv.wfRows.push(steadyS, st.dbMin, st.dbMax);   // rows 182, 186, 187: when this row arrived and the range it was mapped through
                 }
@@ -3821,8 +3833,8 @@ int main(int argc, char** argv) {
             {   // the 3D surface's history: one row of levels a frame, of THIS frequency window (a zoom, a pan or a retune starts it again)
                 const auto q = [](double x) { return static_cast<std::uint64_t>(static_cast<std::int64_t>(std::llround(x))); };
                 const std::uint64_t windowKey = q(cur.centreHz) * 1000003ull ^ q(cur.spanHz) * 998244353ull ^ q(info.centreHz) * 31ull ^ q(info.spanHz) ^ (static_cast<std::uint64_t>(info.binCount) << 40);
-                if (selectedRadio) { view3dBank.pushWaterfallFrame(t, sub, subN, windowKey); }   // the single view's: the selected radio's
-                view3dBank.pushPaneFrame(rv.slot, t, sub, subN, windowKey);                      // this radio's own pane surface (nothing happens unless its pane is on screen)
+                if (selectedRadio && !repaintOnly) { view3dBank.pushWaterfallFrame(t, sub, subN, windowKey); }   // the single view's: the selected radio's
+                if (!repaintOnly) view3dBank.pushPaneFrame(rv.slot, t, sub, subN, windowKey);                      // this radio's own pane surface (nothing happens unless its pane is on screen)
             }
             std::memcpy(rv.wells.waterfallMemory(), rv.wells.picture.data(), sizeof(Rgba) * px.wfW * px.wfH);
             // the figures around the wells
@@ -4215,7 +4227,7 @@ int main(int argc, char** argv) {
             if (laneKp && !laneKOff) {
                 ui->set_system_extra_base(systemBank.testerShown() ? 10 : 9);
                 laneKp->tick(state, static_cast<long>(tickNo));
-                if (laneKp->takeGradientChanged()) { eachRadio([&](RadioView& rv) { rv.wells.picture.assign(rv.wells.picture.size(), Rgba{0x06, 0x07, 0x0a, 255}); }); }   // the user's gradient: old lines cannot be recoloured
+                if (laneKp->takeGradientChanged()) { eachRadio([&](RadioView& rv) { rv.wells.picture.assign(rv.wells.picture.size(), Rgba{0x06, 0x07, 0x0a, 255}); rv.wfHistory.clear(); }); }   // the user's gradient: old lines cannot be recoloured
             }   // screen lane K (FOXSDR_SLINT_LANEK_OFF=1, a bounded run only, leaves it out)
             if (laneLp && !laneKOff) { laneLp->tick(static_cast<long>(tickNo)); }   // screen lane L (the same switch leaves it out)
             if (setupGuide) { setupGuide->tick(); }   // the plugin setup walkthrough: finished checks and moved settings
