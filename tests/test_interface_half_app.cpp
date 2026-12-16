@@ -82,6 +82,49 @@ void setEnv(const char* n, const std::string& v) {
 }
 }  // namespace
 
+// THE SIMPLE VIEW'S MEMORY ("simpleMemory", the Slint program's alone) SURVIVES A SESSION IN THIS WINDOW. The whole trip: the Slint program saves it through the
+// engine; this window (Classic) starts on that file, changes something of its own and sends its half; the Slint program reads it back from the engine and,
+// after both have closed, from the file. This window sends its half whole, so a field it did not carry would go back to empty.
+void testSimpleMemoryThroughClassic(const std::filesystem::path& scratch) {
+    const std::string path = (scratch / "simple.json").string();
+    const std::string memory = "recent=adsb-decoder,dab;started=dab:0:0;radio=98400000,98200000,180000,2";
+    // what the Slint program holds and sends: its half, read from the engine's document (src/slint/main.cpp, simpleHooks.saveMemory)
+    const auto slintHalf = [](cascade::engine::Engine& e) {
+        AppConfig half;
+        std::string error;
+        CHECK(cascade::core::parseInterfaceHalf(e.interfaceConfigDocument(), half, error));
+        return half;
+    };
+    {   // 1. the Slint program
+        th::Host slint(path, false, true, -1);
+        AppConfig half = slintHalf(slint.engine());
+        half.simpleMemory = memory;
+        std::string error;
+        CHECK(slint.engine().applyInterfaceConfig(cascade::core::serializeInterfaceHalf(half), error));
+        slint.service().stop();
+    }
+    AppConfig saved;
+    std::string err;
+    CHECK(cascade::core::ConfigStore::load(path, saved, err));
+    CHECK_EQ(saved.simpleMemory, memory);
+    {   // 2. Classic
+        th::TestWindow app(path, false, -1);   // a real session's service: it writes the file when it stops
+        A::railBank(app) = A::railBank(app) == 2 ? 3 : 2;   // something of this window's own, so that its half is sent
+        CHECK(A::send(app, 10.0));
+        A::pump(app);
+        CHECK_EQ(th::engine(app).configSnapshot().simpleMemory, memory);   // what the engine will write
+        CHECK_EQ(slintHalf(th::engine(app)).simpleMemory, memory);         // what it serves the Slint program
+        app.host().service().stop();
+    }
+    {   // 3. and back: the Slint program again
+        th::Host slint(path, false, true, -1);
+        CHECK_EQ(slintHalf(slint.engine()).simpleMemory, memory);
+        slint.service().stop();
+    }
+    CHECK(cascade::core::ConfigStore::load(path, saved, err));
+    CHECK_EQ(saved.simpleMemory, memory);
+}
+
 int main() {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::printf("test_interface_half_app\n");
@@ -221,6 +264,7 @@ int main() {
         }
     }
 
+    testSimpleMemoryThroughClassic(scratch);
     ImGui::DestroyContext();
     std::error_code ec;
     std::filesystem::remove_all(scratch, ec);

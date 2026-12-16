@@ -22077,6 +22077,7 @@ cascade::core::AppConfig AppWindow::applyWindowHalf(const cascade::core::AppConf
     // field it did not write would be silently kept by loadedCfg_). The loader has already applied the rules (core/config.cpp); this sorts.
     patchPresets_.assign(cfg.patchPresets, cfg.patchPresetPrevious);
     patchTemplates_ = cfg.patchTemplates;
+    simpleMemory_ = cfg.simpleMemory;
     // THE PATCH. Loaded through patch_io::parse, which offers every wire
     // to connect() rather than trusting the file - so a hand-edited or
     // truncated document cannot produce a graph the canvas could never
@@ -22355,6 +22356,9 @@ void AppWindow::buildInterfaceHalf(cascade::core::AppConfig& cfg, bool bookkeepi
     cfg.patchPresetPrevious = patchPresets_.previous();
     // My templates (Quick Start) are the Slint window's gallery; this window only carries them through, so a save from here loses none.
     cfg.patchTemplates = patchTemplates_;
+    // The Slint window's Simple view memory: nothing here reads or changes it, but this window's half is sent WHOLE, so a field it did not write
+    // would go back to empty and the person's Simple view would have forgotten them after one session here.
+    cfg.simpleMemory = simpleMemory_;
     // WHICH FACE (0.99.40): the patch view or the receiver's.
     cfg.mainView = patchOpen_ ? "patch" : "receiver";
     cfg.railCollapsed = railCollapsed_;
