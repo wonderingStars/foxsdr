@@ -426,8 +426,14 @@ RunOutcome runAtStart(RunInputs in) {
         in.mode = cs::SetupHost::Mode::Setup;
         in.origin = cs::Origin::NewProfile;
         in.guard = guard;
+        const auto api = in.api;
+        const auto session = in.session;
+        const bool beat = in.ownHeartbeat;
         RunOutcome o = runSetup(std::move(in));
         o.firstTimeSetup = o.shown;
+        // Classic chosen: that window now. The radio the setup picked is opened first, so that it is the saved one the Classic program opens.
+        o.backToLegacy = newPersonGoesToClassic(o.setupFinished, o.finish.look);
+        if (o.backToLegacy) { EngineIo io = ioOver(api, session); io.sleepMs = [api, session, beat](int ms) { if (beat) { (void)api->heartbeat(session); } std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }; waitForTheRadio(io, 9000); }
         return o;
     }
     if (guard != cs::RunGuard::Ok) { return none; }   // the sheet installs a driver: only as the ordinary user

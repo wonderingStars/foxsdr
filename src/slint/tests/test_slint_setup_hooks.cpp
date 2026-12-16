@@ -585,7 +585,32 @@ void testTheStreetMapsAreAskedFor() {
     foxsdr::setupwin::askForStreetMaps(none);   // no engine to tell: the next start reads the note
 }
 
+// BEFORE THE WINDOW HANDS OVER, the radio the setup picked has to be open, or the next program finds nothing saved
+void testTheHandOverWaitsForTheRadio() {
+    std::int64_t now = 0;
+    int slept = 0;
+    foxsdr::setupwin::EngineIo io;
+    io.nowMs = [&] { return now; };
+    io.sleepMs = [&](int ms) { now += ms; ++slept; };
+    io.state = [&](FoxReceiverState& s) {
+        s = FoxReceiverState{};
+        s.flags = now < 1500 ? FOXAPI_RX_DEVICE_OPENING : FOXAPI_RX_DEVICE_OPEN;
+        return true;
+    };
+    foxsdr::setupwin::waitForTheRadio(io, 9000);
+    CHECK(now >= 1500 && now < 2000);
+    now = 0;
+    io.state = [&](FoxReceiverState& s) { s = FoxReceiverState{}; s.flags = FOXAPI_RX_DEVICE_OPENING; return true; };
+    foxsdr::setupwin::waitForTheRadio(io, 9000);
+    CHECK(now >= 9000 && now < 9500);   // never open: bounded
+    now = 0;
+    io.state = [&](FoxReceiverState& s) { s = FoxReceiverState{}; return true; };
+    foxsdr::setupwin::waitForTheRadio(io, 9000);
+    CHECK(now >= 600 && now < 1000);    // nothing opening at all: not waited for
+}
+
 int main() {
+    testTheHandOverWaitsForTheRadio();
     testTheStreetMapsAreAskedFor();
     testTheSavedRadioIsPutBack();
     testARadioThatDoesNotComeBackIsNotWaitedForLong();

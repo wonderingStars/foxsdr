@@ -122,6 +122,14 @@ SavedSource savedSourceFrom(const cascade::core::AppConfig& cfg, EngineIo& io) {
     return s;
 }
 
+void waitForTheRadio(EngineIo& io, int limitMs) {
+    const std::int64_t t0 = nowOf(io);
+    while (!deviceOpen(io) && nowOf(io) - t0 < limitMs) {
+        sleepFor(io, 100);
+        if (nowOf(io) - t0 >= 600 && !deviceOpening(io)) { break; }
+    }
+}
+
 void askForStreetMaps(EngineIo& io) { send(io, cmd(FOXAPP_OP_STREET_MAPS)); }
 
 void restoreSavedSource(EngineIo& io, const SavedSource& saved, int openWaitMs) {

@@ -91,6 +91,8 @@ struct SavedSource {
 SavedSource savedSourceFrom(const cascade::core::AppConfig& cfg, EngineIo& io);
 void restoreSavedSource(EngineIo& io, const SavedSource& saved, int openWaitMs);
 // A setup was finished: tell the running engine, which reads the note the setup wrote and fetches the street maps (core/street_maps.hpp). A later start reads it too.
+// Waits, bounded, until a radio that is being opened is open (nothing opening after 600 ms: there is none to wait for).
+void waitForTheRadio(EngineIo& io, int limitMs);
 void askForStreetMaps(EngineIo& io);
 
 cascade::core::setupcheck::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt);
