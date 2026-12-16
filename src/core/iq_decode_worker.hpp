@@ -50,17 +50,20 @@ public:
     // 8 MiB; 131 ms at 8 MS/s, 8 MiB).
     static constexpr double kDepthSeconds = 0.5;
     static constexpr std::size_t kMaxDepthFrames = std::size_t{1} << 20;
+    // AN AUDIO DECODER'S QUEUE HOLDS 5 s (0.99.122). Its sound is small (48000 floats a second: 1 MiB of samples at 48 kHz and 1.5 MiB of block
+    // heads a lane, and lanes are made only for awake decoders), and with every processor taken by other programs ten audio decoders were held
+    // off for longer than the 1.4 s the queue then held: up to 123 of 7009 blocks lost. I/Q lanes are as they were. When the thread counts itself
+    // behind (queueFill, the raise to above normal) is measured against kDepthSeconds as before, not against this.
+    static constexpr double kMonoDepthSeconds = 5.0;
     // How much of its own sound is made ahead of the speakers: longer than the longest block a decoder is expected to work on.
     static constexpr double kAudioSeconds = 0.1;
 
     DecodeLane(fault::Slot* slot, const CascadeIqDecoderApi* api, void* handle, double rateHz, double centreHz);
-    DecodeLane(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, double rateHz, double centreHz);
+    DecodeLane(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, double rateHz, double centreHz, bool monoInput = false);
     DecodeLane(fault::Slot* slot, const CascadeDecoderApi* api, void* handle, double rateHz);   // audio input: one float a frame
     DecodeLane(const DecodeLane&) = delete;
     DecodeLane& operator=(const DecodeLane&) = delete;
 
-    // An image decoder that takes audio: one float a frame, not an I/Q pair. Before the first push.
-    void setMonoInput() { inputFloats_ = 1; }
     bool monoInput() const { return inputFloats_ == 1; }
     // The handle also answers for the plugin's AUDIO_OUT. Before the worker starts.
     void setAudio(const CascadeAudioOutApi* api);
@@ -109,17 +112,18 @@ private:
         double centreHz;
     };
 
-    DecodeLane(fault::Slot* slot, void* handle, double rateHz, double centreHz);
+    DecodeLane(fault::Slot* slot, void* handle, double rateHz, double centreHz, std::size_t inputFloats);
 
     fault::Slot* const slot_;
     const CascadeIqDecoderApi* iq_ = nullptr;        // exactly one of these three is set
     const CascadeImageDecoderApi* image_ = nullptr;
     const CascadeDecoderApi* decoder_ = nullptr;
-    std::size_t inputFloats_ = 2;                    // floats a frame: 2 for I/Q, 1 for audio
+    const std::size_t inputFloats_;                  // floats a frame: 2 for I/Q, 1 for audio
     const CascadeAudioOutApi* audioApi_ = nullptr;
     void* const handle_;
 
-    std::size_t depthFrames_ = 0;
+    std::size_t depthFrames_ = 0;    // what "behind" is measured against (queueFill)
+    std::size_t limitFrames_ = 0;    // what the queue takes before it refuses a block
     dsp::SpscRing<float> data_;
     dsp::SpscRing<Head> heads_;
     std::atomic<std::uint32_t> gen_{0};

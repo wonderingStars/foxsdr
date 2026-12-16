@@ -49,6 +49,17 @@ std::size_t depthFramesFor(double rateHz) {
     return std::max<std::size_t>(1, static_cast<std::size_t>(frames));
 }
 
+constexpr std::size_t kMonoHeads = std::size_t{1} << 16;   // 5 s in blocks of as little as 4 frames at 48 kHz
+// How long a stopped thread still decodes what its audio decoders had queued: with the call in flight (at most 1.5 s) inside the 3 s the
+// stopper waits (PluginRunner::kIqStopWait).
+constexpr std::chrono::milliseconds kStopDrain{1500};
+
+std::size_t limitFramesFor(double rateHz, std::size_t inputFloats) {
+    if (inputFloats != 1 || rateHz <= 0.0) { return std::max(depthFramesFor(rateHz), kMinDepthFrames); }
+    const double frames = std::min(rateHz * DecodeLane::kMonoDepthSeconds, static_cast<double>(DecodeLane::kMaxDepthFrames));
+    return std::max(static_cast<std::size_t>(frames), kMinDepthFrames);
+}
+
 std::size_t powerOfTwoAtLeast(std::size_t n) {
     std::size_t p = 1;
     while (p < n) { p <<= 1; }
@@ -78,28 +89,29 @@ private:
 // The lane
 // ---------------------------------------------------------------------------
 
-DecodeLane::DecodeLane(fault::Slot* slot, void* handle, double rateHz, double centreHz)
+DecodeLane::DecodeLane(fault::Slot* slot, void* handle, double rateHz, double centreHz, std::size_t inputFloats)
     : slot_(slot),
+      inputFloats_(inputFloats),
       handle_(handle),
       depthFrames_(depthFramesFor(rateHz)),
-      data_(powerOfTwoAtLeast(2 * std::max(depthFrames_, kMinDepthFrames))),
-      heads_(kHeads),
+      limitFrames_(limitFramesFor(rateHz, inputFloats)),
+      data_(powerOfTwoAtLeast(inputFloats * limitFrames_)),
+      heads_(inputFloats == 1 ? kMonoHeads : kHeads),
       centreHz_(centreHz) {}
 
 DecodeLane::DecodeLane(fault::Slot* slot, const CascadeIqDecoderApi* api, void* handle, double rateHz, double centreHz)
-    : DecodeLane(slot, handle, rateHz, centreHz) {
+    : DecodeLane(slot, handle, rateHz, centreHz, 2) {
     iq_ = api;
 }
 
-DecodeLane::DecodeLane(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, double rateHz, double centreHz)
-    : DecodeLane(slot, handle, rateHz, centreHz) {
+DecodeLane::DecodeLane(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, double rateHz, double centreHz, bool monoInput)
+    : DecodeLane(slot, handle, rateHz, centreHz, monoInput ? 1 : 2) {
     image_ = api;
 }
 
 DecodeLane::DecodeLane(fault::Slot* slot, const CascadeDecoderApi* api, void* handle, double rateHz)
-    : DecodeLane(slot, handle, rateHz, 0.0) {
+    : DecodeLane(slot, handle, rateHz, 0.0, 1) {
     decoder_ = api;
-    inputFloats_ = 1;
 }
 
 void DecodeLane::setAudio(const CascadeAudioOutApi* api) {
@@ -113,7 +125,7 @@ void DecodeLane::setAudio(const CascadeAudioOutApi* api) {
 bool DecodeLane::push(const float* interleaved, std::size_t frames) {
     if (frames == 0) { return true; }
     const std::size_t floats = frames * inputFloats_;
-    const std::size_t limit = inputFloats_ * std::max({depthFrames_, kMinDepthFrames, 2 * frames});   // in floats
+    const std::size_t limit = inputFloats_ * std::max(limitFrames_, 2 * frames);   // in floats
     if (data_.size() + floats > limit || data_.freeSpace() < floats || heads_.freeSpace() == 0) { return false; }
     (void)data_.write(interleaved, floats);
     const Head head{frames, gen_.load(std::memory_order_relaxed), centreHz_.load(std::memory_order_relaxed)};
@@ -269,6 +281,8 @@ void DecodeWorker::run() {
     // stalls of 180 ms, and the owner's DAB decoder was handed 85 % of the stream (tests/test_plugin_workers_dab_case.cpp). The DSP thread
     // and the audio thread are raised above ordinary work (thread_priority.hpp), so a decoder at the same level as every other program cannot
     // take their turn; it only stops being the program the PC makes wait first.
+    // AN AUDIO DECODER'S THREAD IS THEREFORE BELOW THE THREAD THAT CALLED IT UNTIL 0.99.121 (the DSP thread, raised), for the same reason: its
+    // calls must not keep the sound waiting. What a PC too busy to run it costs is made up by its queue (DecodeLane::kMonoDepthSeconds).
     // As the DSP thread's (pipeline.cpp): denormals flushed, which also keeps a decoder's output what it was when it ran there; marked
     // real-time, so the settings store refuses it as before; and told which radio it serves, for the host services a decoder calls.
 #if defined(_M_X64) || defined(__x86_64__) || defined(__SSE__)
@@ -324,7 +338,7 @@ void DecodeWorker::run() {
     // the end of a message is in those blocks. Bounded, well inside the wait the stopper gives this thread: a decoder that is hopelessly
     // behind loses what is left, as it was already losing blocks.
     {
-        const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(500);
+        const auto until = std::chrono::steady_clock::now() + kStopDrain;
         for (const std::shared_ptr<DecodeLane>& lane : lanes_) {
             if (!lane->monoInput()) { continue; }
             while (std::chrono::steady_clock::now() < until) {
