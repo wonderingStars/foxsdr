@@ -78,6 +78,10 @@ public:
         });
     }
 
+    // FOR THE PAGE'S STATION KEYS (the Simple view's publisher): whether the picture is on AM, and then the stations it marks.
+    bool onAm() const { return shown_ && c_.onAm(); }
+    std::vector<Known> amStations() const { return c_.amStations(); }
+
     // Once a tick, after the Simple view's own publisher (which says which face is in front).
     void tick(const FoxReceiverState& s) {
         if (!(hooks_.shown && hooks_.shown())) {

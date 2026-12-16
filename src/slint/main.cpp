@@ -1184,6 +1184,15 @@ int main(int argc, char** argv) {
         placeSession = foxsdr::setupwin::openPlaceEntry(setupInputs(), [](bool) {});
         if (!placeSession) { simpleBank->setSimple(false); bankIndex = 2; ui->set_bank_index(2); }
     };
+    // on AM the station keys, Previous / Next and the big figure follow the stations the waterfall marks (the page is made below)
+    foxsdr::swf::Publisher<::SimpleWaterfallModel, ::SwfMark, ::SwfTick>* swfForKeys = nullptr;
+    simpleHooks.bandList = [&] {
+        foxsdr::simpleview::BandList list;
+        if (swfForKeys == nullptr || !swfForKeys->onAm()) { return list; }
+        list.am = true;
+        for (const foxsdr::swf::Known& k : swfForKeys->amStations()) { list.stations.push_back({k.hz, k.name}); }
+        return list;
+    };
     simpleBank = std::make_unique<foxsdr::simpleview::SimpleViewPublisher>(*ui, publisher, kit, std::move(simpleHooks));
     simpleChoiceLive = [&](bool simple) { simpleBank->setSimple(simple); };
     simpleBank->wire();
@@ -1192,7 +1201,7 @@ int main(int argc, char** argv) {
     foxsdr::simpleview::StationList swfStations(cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry()));
     foxsdr::swf::Hooks swfHooks;
     swfHooks.region = foxsdr::swf::regionFor(cascade::core::firstsound::systemCountry());
-    swfHooks.shown = [&] { const auto& g = ui->global<::SimpleView>(); return g.get_active() && g.get_face() == 0; };
+    swfHooks.shown = [&] { const auto& g = ui->global<::SimpleView>(); return g.get_active() && g.get_face() == 0 && (std::string_view(g.get_radio_note()).empty() || std::string_view(g.get_sound_stop_label()).empty()); };
     swfHooks.act = [&](const std::vector<foxsdr::swf::Act>& acts) {
         using K = foxsdr::swf::ActKind;
         for (const foxsdr::swf::Act& a : acts) {
@@ -1234,6 +1243,7 @@ int main(int argc, char** argv) {
     };
     foxsdr::swf::Publisher<::SimpleWaterfallModel, ::SwfMark, ::SwfTick> swfPage(ui->global<::SimpleWaterfallModel>(), std::move(swfHooks));
     swfPage.wire();
+    swfForKeys = &swfPage;   // (and from here the Simple view's station keys follow the picture's band)
     if (const char* sv = std::getenv("FOXSDR_SLINT_SIMPLE"); sv != nullptr && bounded.bounded()) { simpleBank->setSimple(std::string(sv) != "0"); }   // a bounded run's self-capture (scratch profile only; never set in a release)
 
     // ---- the view window and its fractions ----

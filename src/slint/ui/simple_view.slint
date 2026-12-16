@@ -445,7 +445,8 @@ component SimpleRadioFace inherits Rectangle {
                 clicked => { SimpleView.look-again(); }
             }
         }
-        SimpleWaterfall { vertical-stretch: 1; }   // the band's picture, to tune by: all the room that is left (ui/simple_waterfall.slint)
+        if !root.held : SimpleWaterfall { vertical-stretch: 1; }   // the band's picture, to tune by: all the room that is left (ui/simple_waterfall.slint)
+        if root.held : Rectangle { vertical-stretch: 1; }
     }
 }
 
