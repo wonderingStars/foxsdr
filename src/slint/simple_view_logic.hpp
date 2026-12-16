@@ -83,6 +83,9 @@ std::vector<RailItem> searchRail(const std::vector<RailItem>& all, const std::st
 // ---------------------------------------------------------------------------------------------------------------------------------
 // SWITCHING (lane SV2): choosing one thing stops what SIMPLE ITSELF started before and puts the radio back. What the person started or kept running is never stopped here.
 // ---------------------------------------------------------------------------------------------------------------------------------
+// THE SOUND NOTE ("X has the sound, so the radio is silent") is for somewhere else: not on the page of the activity that itself holds it (just chosen, with Stop beside it)
+bool soundNoteWanted(const std::string& chosenRailId, const std::vector<std::string>& muteFiles);
+
 // THE CHOSEN RADIO IS LOSING SIGNAL: the sentence Standard's receiver chip shows (core/drop_warning.hpp), for radio number `chosen` only, "" when it has no episode.
 // `fact(key, out)` is true when the engine has that fact.
 template <class FactFn>

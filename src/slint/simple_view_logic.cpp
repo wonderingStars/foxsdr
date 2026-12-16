@@ -334,6 +334,12 @@ std::string railChoiceAfter(const std::vector<RailItem>& rail, const std::string
     return kRadioId;
 }
 
+bool soundNoteWanted(const std::string& chosenRailId, const std::vector<std::string>& muteFiles) {
+    std::string file;
+    if (!isPluginId(chosenRailId, &file) || muteFiles.empty()) { return true; }
+    return std::any_of(muteFiles.begin(), muteFiles.end(), [&](const std::string& f) { return f != file; });
+}
+
 bool faceNeedsPlace(FaceKind k, Section s) {
     if (k == FaceKind::Aircraft) { return true; }
     return k == FaceKind::Generic && s == Section::Map;

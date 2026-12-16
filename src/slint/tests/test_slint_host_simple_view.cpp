@@ -586,6 +586,15 @@ void chosenRadioTrouble() {
     CHECK(radioTroubleLine(2, read).empty());
 }
 
+// the amber line is for a page that is NOT the holder's own
+void soundNotePlace() {
+    CHECK(!soundNoteWanted(railIdOf("adsb.dll"), {"adsb.dll"}));
+    CHECK(soundNoteWanted(kRadioId, {"adsb.dll"}));
+    CHECK(soundNoteWanted(railIdOf("ais.dll"), {"adsb.dll"}));                    // a different plugin holds it
+    CHECK(soundNoteWanted(railIdOf("adsb.dll"), {"adsb.dll", "acars.dll"}));      // ...or one as well
+    CHECK(soundNoteWanted(railIdOf("adsb.dll"), {}));                             // not a plugin that holds it
+}
+
 void switching() {
     std::vector<PluginRow> rows = fullSet(8);   // [0] ADS-B, [1] AIS, [2] ACARS, all AUTO and asleep
     const std::string adsb = rows[0].file, acars = rows[2].file;
@@ -871,6 +880,7 @@ int main() {
     wokenDoNotCrowd();
     chosenAgainWhileAwake();
     chosenRadioTrouble();
+    soundNotePlace();
     lookingAround();
     meter();
     meterOnNarrowCaptures();

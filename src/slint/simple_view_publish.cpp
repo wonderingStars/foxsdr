@@ -224,7 +224,7 @@ std::vector<KnownStation> SimpleViewPublisher::knownStations() const {
 
 void SimpleViewPublisher::publishNote(const FoxReceiverState& state) {
     std::string note, key;
-    if (cascade::gui::pluginMuteDown(state)) {
+    if (cascade::gui::pluginMuteDown(state) && soundNoteWanted(session_.chosen(), muteFiles())) {
         note = cascade::core::formatText(cascade::i18n::tr("%s has the sound, so the radio is silent."), state.audioMutedBy);
         if (!muteFiles().empty()) { key = cascade::core::formatText(cascade::i18n::tr("Stop %s and resume sound"), state.audioMutedBy); }
     }
