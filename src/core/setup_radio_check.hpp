@@ -100,7 +100,8 @@ enum class Exit {
 struct Candidate {
     int index = 0;                 // the position in Snapshot::radios
     std::string family;            // a radiosetup family word, "" for a radio the program lists that this table does not know
-    std::string name;              // "RTL-SDR (RTL2832U)", a product name, never translated
+    std::string name;              // "RTL-SDR (RTL2832U)" or a known stick's own ("RTL-SDR Blog V4L (RTL2832U)"), never translated
+    std::string model;             // the model's name where `name` may differ from it: what the chosen row is remembered by ("" = `name`)
     std::uint16_t vid = 0;
     std::uint16_t pid = 0;
     std::string installTarget;     // the instance id the one-click driver install is aimed at ("" = none); never shown, never logged

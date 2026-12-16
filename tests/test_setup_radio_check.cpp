@@ -588,6 +588,21 @@ void testSeveralRadiosAreListedTestedAndTheFirstUsableIsPreselected() {
 }
 
 // 0.99.121, SW1: ONE radio's own "Install driver" button on the "more than one radio" screen. A good radio stays selected and the list stays; a refused install leaves the list intact with a note.
+// 0.99.122: two RTL-SDR sticks read "RTL-SDR (RTL2832U)" twice. A known one is listed by its own name; the product text sits on the device node.
+void testTwoSticksAreToldApartInTheList() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", /*winusb=*/true);
+    addRtl(f.w.inv, "USB\\RTL\\2", /*winusb=*/false);
+    f.w.inv.usb[0].description = "Blog V4L";
+    f.w.inv.usb[3].description = "RTL2838UHIDIR";
+    f.go(6);
+    const sc::Snapshot s = f.s();
+    CHECK(s.radios.size() == 2);
+    if (s.radios.size() != 2) { return; }
+    CHECK(s.radios[0].radio.name == "RTL-SDR Blog V4L (RTL2832U)");
+    CHECK(s.radios[1].radio.name == "RTL-SDR (RTL2832U)");
+}
+
 void testInstallForOneRowOfSeveral() {
     Fixture f;
     addRtl(f.w.inv, "USB\\RTL\\1", /*winusb=*/true);    // good
@@ -933,6 +948,7 @@ int main() {
     testAVmwareHoldIsBusyNotNoRadio();
     testSeveralRadiosAreListedTestedAndTheFirstUsableIsPreselected();
     testInstallForOneRowOfSeveral();
+    testTwoSticksAreToldApartInTheList();
     testInstallForRefusedKeepsTheListAndSaysSo();
     testTheChoiceSurvivesARecheck();
     testWhenNoRadioIsGoodTheClosestToWorkingIsShown();

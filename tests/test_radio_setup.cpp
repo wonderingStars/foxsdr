@@ -17,7 +17,14 @@
 #include "core/radio_setup.hpp"
 
 #include <cctype>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
 #include "core/health_events.hpp"
+#include "core/radio_reporter.hpp"
+#include "core/telemetry.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -1006,6 +1013,148 @@ void testTheBusWalkKeepsTheFx3IdsAndAGuessIsFollowedUp() {
     CHECK(gone.size() == 1 && contains(gone[0], "is no longer on the USB ports"));
 }
 
+// --- WHICH STICK IS WHICH (0.99.122) ------------------------------------------------------------------------------------------------------------------
+// The setup listed "RTL-SDR (RTL2832U)" twice with nothing to tell them apart. These machines are built from devnodes as Windows lists them and put through
+// the walk's own step: a composite device's product text sits on its device node ("Blog V4L"), and its interfaces say only "Bulk-In, Interface".
+void put(Inventory& inv, const rs::BusDevnode& d) {
+    UsbNode n;
+    if (rs::busNodeFrom(d, n)) { inv.usb.push_back(n); }
+}
+
+void stick(Inventory& inv, const std::string& serial, const std::string& product, const char* service, std::uint16_t pid = 0x2838) {
+    char base[40];
+    std::snprintf(base, sizeof base, "USB\\VID_0BDA&PID_%04X", pid);
+    const std::string device = std::string(base) + "\\" + serial;
+    put(inv, {0x0bda, pid, device, "", "usbccgp", "Microsoft", "USB", product, 0u});
+    put(inv, {0x0bda, pid, std::string(base) + "&MI_00\\7&" + serial, device, service, *service != '\0' ? "libwdi" : "", "USBDevice", "Bulk-In, Interface",
+              *service != '\0' ? 0u : 28u});
+    put(inv, {0x0bda, pid, std::string(base) + "&MI_01\\7&" + serial, device, "", "", "", "Bulk-In, Interface", 28u});
+}
+
+std::vector<std::string> shownNames(const Findings& f) {
+    std::vector<std::string> out;
+    for (const rs::Finding& x : f.items) { out.push_back(x.shownName); }
+    return out;
+}
+
+const char* const kTableName = "RTL-SDR (RTL2832U)";
+const char* const kV4L = "RTL-SDR Blog V4L (RTL2832U)";
+
+void testAKnownStickIsCalledByItsName() {
+    Inventory inv = machine();
+    stick(inv, "A", "Blog V4L", "WinUSB");
+    stick(inv, "B", "RTL2838UHIDIR", "");
+    listedAs(inv, rs::kFamilyRtl);
+    const Findings f = rs::assess(inv);
+    CHECK(shownNames(f) == (std::vector<std::string>{kV4L, kTableName}));
+    if (f.items.size() != 2) { return; }
+    CHECK(f.items[0].deviceName == kTableName && f.items[1].deviceName == kTableName);   // what is compared, logged and reported is untouched
+    CHECK(f.items[0].title == std::string(kV4L) + ": ready");
+    CHECK(f.items[1].title == std::string(kTableName) + ": wrong driver");
+    Inventory other = machine();
+    stick(other, "A", "NESDR SMArt v5", "WinUSB");
+    CHECK(shownNames(rs::assess(other)) == (std::vector<std::string>{"NESDR SMArt v5 (RTL2832U)"}));
+    for (const char* generic : {"", "RTL2838UHIDIR", "RTL2832U", "Bulk-In, Interface", "USB2.0 DVB-T"}) {
+        Inventory one = machine();
+        stick(one, "A", generic, "WinUSB");
+        CHECK(shownNames(rs::assess(one)) == (std::vector<std::string>{kTableName}));
+    }
+}
+
+void testAStickNameIsForeignText() {
+    const auto shown = [](const std::string& product) {
+        Inventory inv = machine();
+        stick(inv, "A", product, "WinUSB");
+        const Findings f = rs::assess(inv);
+        return f.items.size() == 1 ? f.items[0].shownName : std::string();
+    };
+    CHECK(shown("  Blog V4L\r\n\x01\xc3\xa9  ") == kV4L);                      // control and non-ASCII bytes are dropped
+    CHECK(shown("Blog V4 %s%n") == "RTL-SDR Blog V4 %s%n (RTL2832U)");            // text, never a format
+    CHECK(shown("\x07\x07") == kTableName);
+    CHECK(shown("Blog V4" + std::string(200, 'x')) == "RTL-SDR Blog V4" + std::string(25, 'x') + " (RTL2832U)");   // 32 characters of the stick's at most
+}
+
+void testTwoRowsTheSameAreNumbered() {
+    for (const char* product : {"RTL2838UHIDIR", "Blog V4L", ""}) {
+        const std::string name = std::string(product) == "Blog V4L" ? kV4L : kTableName;
+        Inventory forwards = machine();
+        stick(forwards, "A", product, "WinUSB");
+        stick(forwards, "B", product, "");
+        Inventory backwards = machine();
+        stick(backwards, "B", product, "");
+        stick(backwards, "A", product, "WinUSB");
+        CHECK(shownNames(rs::assess(forwards)) == (std::vector<std::string>{name + " 1", name + " 2"}));
+        CHECK(shownNames(rs::assess(backwards)) == (std::vector<std::string>{name + " 2", name + " 1"}));   // the number is the device's, not the listing's
+    }
+}
+
+void testCheckAgainNamesTheSameStick() {
+    Inventory before = machine();
+    stick(before, "A", "Blog V4L", "");
+    Inventory after = machine();
+    stick(after, "A", "Blog V4L", "WinUSB");
+    listedAs(after, rs::kFamilyRtl);
+    const std::vector<std::string> ready = rs::recheckSentences(rs::assess(before), rs::assess(after));
+    CHECK(ready.size() == 1 && ready[0] == std::string("Checked again: ") + kV4L + " is ready. Choose it in the Source section.");
+    // Two alike, the first one pulled out: it is the first that is said to be gone.
+    Inventory two = machine();
+    stick(two, "A", "RTL2838UHIDIR", "");
+    stick(two, "B", "RTL2838UHIDIR", "");
+    Inventory left = machine();
+    stick(left, "B", "RTL2838UHIDIR", "");
+    const std::vector<std::string> gone = rs::recheckSentences(rs::assess(two), rs::assess(left));
+    CHECK(gone.size() == 2);
+    if (gone.size() == 2) {
+        CHECK(contains(gone[0], "RTL-SDR (RTL2832U) 1 is no longer on the USB ports"));
+        CHECK(contains(gone[1], "RTL-SDR (RTL2832U) is still not ready"));
+    }
+}
+
+// NOTHING NEW IS SENT: the radio-found report for a stick that has a name is, byte for byte, the one noteFindings() has always filed.
+void testTheReportSaysWhatItAlwaysSaid() {
+    namespace rr = cascade::core::radioreport;
+    namespace fs = std::filesystem;
+    const std::string id = cascade::core::newInstallId();
+    const auto written = [&id](const char* folder, const std::function<void()>& file) {
+        const fs::path dir = fs::temp_directory_path() / folder;
+        fs::remove_all(dir);
+        fs::create_directories(dir / "radio-reports");
+        rr::Reporter::Options o;
+        o.dir = (dir / "radio-reports").string();
+        o.endpoint = "http://127.0.0.1:9/";
+        o.liveSend = true;
+        o.nowEpoch = [] { return std::int64_t{1800000000}; };
+        o.steadyMs = [] { return std::int64_t{1000}; };
+        o.sessionId = "0123456789abcdef";
+        o.sessionStartEpoch = 1800000000;
+        o.transport = [](const std::string&, const std::string&) { return rr::PostResult{true, 204, 0, ""}; };
+        o.identity.installId = id;
+        o.identity.version = "0.99.122";
+        rr::global().configure(o);
+        file();
+        CHECK(rr::global().waitDiskIdleForTest(30000));
+        std::string all;
+        for (const auto& f : fs::recursive_directory_iterator(dir / "radio-reports")) {
+            if (!f.is_regular_file()) { continue; }
+            std::ifstream in(f.path(), std::ios::binary);
+            all.append(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        rr::global().configure(rr::Reporter::Options{});
+        return all;
+    };
+    const std::string named = written("foxsdr_names_a", [] {
+        Inventory inv = machine();
+        stick(inv, "SECRET1", "Blog V4L", "", 0x2832);
+        stick(inv, "SECRET2", "Blog V4L", "", 0x2832);
+        rs::noteFindings(rs::assess(inv));
+    });
+    const std::string always = written("foxsdr_names_b", [] { rr::noteFound("rtlsdr", "", "RTL-SDR (RTL2832U)", "wrong-driver", "first-run-check", "0bda:2832"); });
+    CHECK(rs::findKnownDevice(0x0bda, 0x2832) != nullptr);
+    CHECK(contains(always, "radio_found"));
+    CHECK(named == always);
+    CHECK(!contains(named, "Blog"));
+}
+
 // THE NOTICE IS NOT A FINDING: the findings are counted anonymously and filed as radio_found events (noteFindings reads f.items), so the placeholder must change none of them.
 // It reaches the page and the log through Findings::vmware and nothing else.
 void testTheVmwareNoticeIsNoFinding() {
@@ -1170,6 +1319,11 @@ int main() {
     testTheVmwareNoticeIsNoFinding();
     testTheNoticeIsCountedNowhere();
     testTheVmwareSentences();
+    testAKnownStickIsCalledByItsName();
+    testAStickNameIsForeignText();
+    testTwoRowsTheSameAreNumbered();
+    testCheckAgainNamesTheSameStick();
+    testTheReportSaysWhatItAlwaysSaid();
     testTheVmwareSummaryLine();
     testTheVmwareFakeMachines();
     testTheNoticeClearsWhenTheDeviceGoes();

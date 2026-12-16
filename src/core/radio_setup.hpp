@@ -131,6 +131,22 @@ struct UsbNode {
     unsigned problemCode = 0; // Device Manager's problem code; 0 = none, 28 = no driver
 };
 
+// One present devnode as Windows lists it: what the bus walk reads before it is a node.
+struct BusDevnode {
+    std::uint16_t vid = 0;
+    std::uint16_t pid = 0;
+    std::string instanceId;
+    std::string parentInstanceId;   // read for an interface child only
+    std::string service;
+    std::string provider;
+    std::string deviceClass;
+    std::string description;
+    unsigned problemCode = 0;
+};
+
+// The walk's own step: false when the id is not one the check looks at; otherwise the node, its interface number and its device read from the instance ids.
+bool busNodeFrom(const BusDevnode& d, UsbNode& out);
+
 struct SdrPlayApi {
     bool dllFound = false;       // sdrplay_api.dll under Program Files\SDRplay\API\x64
     bool servicePresent = false; // the Windows service is installed
@@ -277,7 +293,14 @@ struct Finding {
     bool serviceStopped = false;
     // 0.99.122: A GUESS, SHOWN AND NEVER COUNTED OR REPORTED: a bare Cypress FX3 id without the WinUSB driver, which may be an RX888.
     bool maybe = false;
+    // 0.99.122: WHAT THE PERSON READS: a known product's own name ("RTL-SDR Blog V4L (RTL2832U)"), with " 1", " 2" where two rows would read the same. Never sent:
+    // deviceName above stays the model's name, and is what is compared, logged and reported. Empty in a finding built by hand: use shownNameOf().
+    std::string shownName;
+    // Which device this is from one check to the next (the device node's instance id). Never shown, logged or sent.
+    std::string unit;
 };
+
+inline const std::string& shownNameOf(const Finding& f) { return f.shownName.empty() ? f.deviceName : f.shownName; }
 
 struct Findings {
     std::vector<Finding> items;
