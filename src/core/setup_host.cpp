@@ -450,9 +450,12 @@ void SetupHost::poll() {
 }
 
 std::vector<std::string> SetupHost::chosenPluginIds() {
-    if (flow_.pluginChoice() == PluginChoice::InstallAll) { return flow_.fit().installAllIds(); }
-    if (flow_.pluginChoice() == PluginChoice::Choose) { return flow_.tickedPlugins(); }
-    return {};
+    std::vector<std::string> ids;
+    if (flow_.pluginChoice() == PluginChoice::InstallAll) { ids = flow_.fit().installAllIds(); }
+    else if (flow_.pluginChoice() == PluginChoice::Choose) { ids = flow_.tickedPlugins(); }
+    // What they already have is theirs: never downloaded again (0.99.122). This list is what the download worker takes.
+    ids.erase(std::remove_if(ids.begin(), ids.end(), [this](const std::string& id) { return flow_.isInstalled(id); }), ids.end());
+    return ids;
 }
 
 namespace {

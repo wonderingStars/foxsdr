@@ -514,6 +514,43 @@ void testInstalledPluginsAreNeverDownloadedAgain() {
     }
     CHECK(!e.store->calls.empty());
     for (const auto& call : e.store->calls) { CHECK(call.first != "cw-decoder" && call.first != "rtty-decoder"); }
+    // ...AND ONE THAT IS AMONG "INSTALL ALL"'S OWN (the two above are not, so they proved nothing about the download list itself): neither way of installing fetches it.
+    std::string mine;
+    {
+        Existing probe(profileOf("plugins-probe", Person{}));
+        CHECK(probe.walkTo(Screen::Antennas));
+        CHECK(probe.host->act("ant.toggle", 0));
+        CHECK(probe.walkTo(Screen::PluginsAsk));
+        const std::vector<std::string> all = probe.host->flow().fit().installAllIds();
+        CHECK(all.size() > 1);
+        if (all.size() > 1) { mine = all.front(); }
+    }
+    for (const bool choose : {false, true}) {
+        const fs::path with = profileOf(choose ? "plugins-pick" : "plugins-all", Person{});
+        const fs::path listed = with / "plugins" / "installed.json";
+        json manifest;
+        { std::ifstream in(listed, std::ios::binary); in >> manifest; }
+        spit(with / "plugins" / (mine + ".dll"), "not a real module");
+        manifest["plugins"].push_back({{"id", mine}, {"version", "1.0.0"}, {"file", mine + ".dll"}});
+        spit(listed, manifest.dump(2));
+        Existing has(with);
+        CHECK(has.walkTo(Screen::Antennas));
+        CHECK(has.host->act("ant.toggle", 0));
+        CHECK(has.walkTo(Screen::PluginsAsk));
+        if (choose) {
+            CHECK(has.host->act("plug.choose"));
+            CHECK(has.host->act("plug.tickall"));
+            CHECK(has.host->act("plug.install"));
+        } else {
+            CHECK(has.host->act("plug.all"));
+        }
+        for (int i = 0; i < 400 && !has.host->flow().pluginsInstalledDone(); ++i) {
+            has.host->poll();
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        CHECK(!has.store->calls.empty());
+        for (const auto& call : has.store->calls) { CHECK(call.first != mine); }
+    }
 }
 
 // "Run the first-time setup again" from the menu has the same danger: with no answers file it would start from the NEW person's defaults.
