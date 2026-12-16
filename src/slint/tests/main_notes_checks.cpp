@@ -329,6 +329,26 @@ void checkNoticesReadWhole(const slint::ComponentHandle<MainWindow>& ui) {
             const auto stop = keyBox(ui, stopW), back = keyBox(ui, backW);
             CHECKV(stop && back && stop->w() >= stopN->w() - 0.5f && back->w() >= backN->w() - 0.5f && !stop->hits(*back), "%s long x%d: the two keys are not whole", L, times);
         }
+        // A CUT SENTENCE SHOWS ITS START. Two names with the same letters in another order, first in the list: if the strip's picture does not change, the line that holds them is not drawn at all
+        // (the first build of this work centred the whole wrapped text, so the strip showed its second line and the sentence's beginning was lost).
+        {
+            std::string rest;
+            for (int i = 0; i < 6; ++i) { rest += std::string(", ") + kLongMuted; }
+            Frame a, b;
+            set("ABCDEFGH" + rest, "AIS");
+            a = renderAt(1024);
+            set("HGFEDCBA" + rest, "AIS");
+            b = renderAt(1024);
+            bool differs = false;
+            for (std::uint32_t y = 700 - 28; y < 700 && !differs; ++y) {
+                for (std::uint32_t x = 0; x < 1024 && !differs; ++x) {
+                    const auto& p = a.px[static_cast<std::size_t>(y) * a.width + x];
+                    const auto& q = b.px[static_cast<std::size_t>(y) * b.width + x];
+                    differs = p.r != q.r || p.g != q.g || p.b != q.b;
+                }
+            }
+            CHECKV(differs, "%s: the cut sentence does not show its start (changing the first name changes nothing in the strip)", L);
+        }
         set("", "");
     }
 }
