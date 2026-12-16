@@ -609,6 +609,45 @@ void switching() {
 
 }  // namespace
 
+// LOOKING AROUND LEAVES NOTHING RUNNING (UT1: three plugins before, fourteen after). The ops are applied to the rows as the engine would, every activity is chosen in
+// turn, and at no step does anything run but the one being looked at; the radio at the end leaves every plugin as it was found.
+void lookingAround() {
+    std::vector<PluginRow> rows = fullSet(60);
+    Memory m;
+    const auto apply = [&](const SwitchPlan& p) {
+        for (const PluginOp& op : p.ops) {
+            for (PluginRow& r : rows) {
+                if (r.file != op.file) { continue; }
+                if (op.kind == PluginOpKind::Start) { r.runMode = 1; r.stopped = false; r.asleep = false; }
+                else if (op.kind == PluginOpKind::Stop) { r.runMode = 2; r.stopped = true; r.asleep = false; }
+                else { r.runMode = op.mode; r.stopped = op.mode == 2; r.asleep = op.mode == 0; }
+            }
+        }
+    };
+    const auto running = [&] {
+        int n = 0;
+        for (const PluginRow& r : rows) { n += (!r.stopped && !r.asleep) ? 1 : 0; }
+        return n;
+    };
+    for (PluginRow& r : rows) { r.asleep = true; r.stopped = false; r.runMode = 0; }
+    CHECK(running() == 0);
+    int most = 0, looked = 0;
+    for (const RailItem& it : railOf(rows)) {
+        if (it.id == kRadioId) { continue; }
+        apply(planSwitch(m, rows, {}, onFm(), it.id));
+        most = std::max(most, running());
+        ++looked;
+    }
+    CHECK(looked >= 50);
+    CHECK(most == 1);
+    CHECK(m.started.size() <= 1u);
+    apply(planSwitch(m, rows, {}, onFm(), kRadioId));
+    CHECK(running() == 0);
+    int changed = 0;
+    for (const PluginRow& r : rows) { changed += r.runMode != 0 ? 1 : 0; }
+    CHECK(changed == 0);
+}
+
 // the sound given back by stopping a plugin that had moved the radio: it ends on a station, audible, not on 1090 MHz
 void afterSoundStop() {
     const cascade::core::firstsound::Band band{};
@@ -635,6 +674,7 @@ int main() {
     shortNames();
     memory();
     switching();
+    lookingAround();
     afterSoundStop();
     return testSummary("test_slint_host_simple_view");
 }
