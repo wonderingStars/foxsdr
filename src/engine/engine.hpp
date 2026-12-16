@@ -833,6 +833,11 @@ private:
     // Whether the user has stopped this plugin. `pluginKey` is a module file
     // name (cascade::core::pluginKey), the same identity the tune grant uses.
     bool pluginIsStopped(const std::string& pluginKey) const;
+
+  public:
+    void forgetQuietPage() { quietPageKey_.clear(); }   // the window that asked for it is gone
+
+  private:
     // Whether the guard switched this plugin off this session, by run id (the pass's cache: no string is built, no lock is taken).
     bool pluginIsQuarantinedId(const std::string& runId) const;
     // The sentence for the Fitted modules row of a plugin that is switched off (empty when it is not).
@@ -3203,6 +3208,7 @@ private:
     // stops - and the banner stays up until it does, or until the tune returns
     // to a preset.
     bool muteKeptRunning_ = false;
+    std::string quietPageKey_;   // FOXAPP_OP_QUIET_PAGE_PLUGIN (the Simple view), "" none: OR'd into the demodulator's mute only; no plugin's setting, not the person's mute, not the volume
     // WHAT THE POPUP IS ASKING ABOUT: the plugin names and keys captured when
     // the edge opened it, and never re-read from the live decision afterwards.
     // See cascade::core::advanceMutePopup for the measured failure that made

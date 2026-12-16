@@ -305,6 +305,7 @@ constexpr OpEntry kOps[] = {
     {FOXAPP_OP_SESSION_RECORD, "APP_SESSION_RECORD", true},       // sessions (RB1)
     {FOXAPP_OP_SESSION_SAVE, "APP_SESSION_SAVE", true},
     {FOXAPP_OP_SESSION_PLAY, "APP_SESSION_PLAY", true},
+    {FOXAPP_OP_QUIET_PAGE_PLUGIN, "APP_QUIET_PAGE_PLUGIN", true},
 };
 
 constexpr std::size_t kOpCount = sizeof(kOps) / sizeof(kOps[0]);

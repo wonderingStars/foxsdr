@@ -2788,3 +2788,5 @@ through the plugin ABI) are not an interface's to draw and get no API: they
 stay in the HOST PROCESS (engine-stage4.md 6.4).
 
 * (drive fixes 2, 2026-11-18) New fact `fact.radio.<n>.source.row`: the Source list's selected row of radio n (`fact.source.row` is the first radio's; another radio keeps its own, so a window whose controls follow radio 3 reads this one). It follows every radio's row in the list fingerprint, so a pick for radio 3 moves the fact at once.
+
+* (0.99.122) Op `FOXAPP_OP_QUIET_PAGE_PLUGIN` 0x8C10 (an application op: refused to a REMOTE session; in no web, CAT or TCI profile). `text`: the module key of a plugin, or "" for none. While that plugin runs on the first radio, has no sound of its own (`CASCADE_CAP_AUDIO_OUT`) and has no `pluginMuteOverride` entry, the demodulated audio is muted, on or off its preset. Nothing is saved; the plugin's settings, the user's mute and the volume are untouched. The engine forgets it when the plugin stops or is no longer fitted and when the session that asked closes.

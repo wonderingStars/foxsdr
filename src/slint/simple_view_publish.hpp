@@ -43,7 +43,8 @@ struct Hooks {
     std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (the setup's own country-and-town entry; the Standard view's position entry only when no window could be made)
     cascade::core::firstsound::Band band;                               // the FM band of this country
     std::function<std::optional<simplegain::Dev>()> gain;               // the chosen radio's gain (nothing: no open radio, or none to adjust); read every tick
-    std::function<void(const std::vector<simplegain::Send>&)> gainSend;  // ...and the writes the Gain row asks for (job SG1)
+    std::function<void(const std::vector<simplegain::Send>&)> gainSend;
+    std::function<void(const std::string&)> quietPage;   // the plugin beside which the receiver is quiet ("" none)  // ...and the writes the Gain row asks for (job SG1)
     std::function<BandList()> bandList;                                 // lane WF1's page: in AM its stations are on the keys (unset: FM, the view's own list); read every tick
 };
 
@@ -117,7 +118,9 @@ private:
     std::vector<Station> chipStations_;   // the stations the keys on screen stand for, in their order
     Memory memory_;
     simplegain::Keeper gain_;
-    std::string gainPage_;           // the page whose gain the row is showing ("" no row)
+    std::string gainPage_;
+    Silencer silencer_;
+    void quiet(const std::string& key) { if (const std::optional<std::string> ask = silencer_.tick(key); ask && hooks_.quietPage) { hooks_.quietPage(*ask); } }           // the page whose gain the row is showing ("" no row)
     std::string memorySaved_;
     std::string typed_;              // the search box of "More"
     std::string freqNote_;           // "" or why what was typed was not tuned

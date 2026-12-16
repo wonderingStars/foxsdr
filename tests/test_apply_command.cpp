@@ -4014,6 +4014,12 @@ void statusLineOps(AppWindow& a) {
         CHECK(ok(A::apply(a, text(FOXAPI_OP_SELECT_SOURCE, "siggen"))));
     }
 
+    covering(FOXAPP_OP_QUIET_PAGE_PLUGIN);
+    {
+        CHECK(ok(A::apply(a, text(FOXAPP_OP_QUIET_PAGE_PLUGIN, "no-such-module.dll"))));   // forgotten by the next pass
+        CHECK(ok(A::apply(a, text(FOXAPP_OP_QUIET_PAGE_PLUGIN, ""))));
+    }
+
     covering(FOXAPP_OP_SET_SOURCE_ERROR);
     {
         A::exclusive(a, [&] {  // (the pass writes the line too: set, command and read with none between)

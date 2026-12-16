@@ -1885,6 +1885,7 @@ private:
     std::vector<Pending> tailWork_;                      // the pumping thread's half of it
     std::atomic<std::uint64_t> tailPhases_{0};           // how many times the pass ran the tier's phase (TESTS: ApiHost::tailPhasesForTest)
     std::vector<uint64_t> closedSessions_;
+    uint64_t quietPageSession_ = 0;   // who asked for the Simple view's quiet page (the pumping thread's)
 
     std::mutex tokensMutex_;
     std::map<std::string, std::int64_t> tokens_;
@@ -2761,8 +2762,12 @@ void ApiHostImpl::beginPass() {
     // them, and only the safer commands they left are applied.
     for (uint64_t id : closedWork_) {
         rules_.sessionGone(id, sessionFate(id) == SessionFate::kDetached, steadyMs());
+        if (id == quietPageSession_) { engine_.forgetQuietPage(); quietPageSession_ = 0; }   // the window is gone
     }
-    for (const Pending& p : work_) { apply(p); }
+    for (const Pending& p : work_) {
+        if (p.cmd.op == FOXAPP_OP_QUIET_PAGE_PLUGIN) { quietPageSession_ = p.sessionId; }
+        apply(p);
+    }
     reapDetached(closedWork_);
     expireTokens();
     txPass();

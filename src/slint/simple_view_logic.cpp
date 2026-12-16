@@ -742,6 +742,13 @@ std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKno
     return cc::formatText(homeKnown ? cascade::i18n::tr("%zu aircraft near you") : cascade::i18n::tr("%zu aircraft heard"), n);   // "near you" only with a position of the person's own
 }
 
+bool pageSilences(const foxsdr::slintkit::PluginRow* row, bool running) {
+    constexpr std::uint32_t kHears = CASCADE_CAP_DECODER | CASCADE_CAP_IQ_DECODER | CASCADE_CAP_IMAGE_DECODER;
+    if (row == nullptr || !running || (row->caps & kHears) == 0u || (row->caps & CASCADE_CAP_AUDIO_OUT) != 0u) { return false; }
+    // IQ decoders mute by default and the others do not: anything else is the person's own choice, which the engine follows by itself
+    return row->mutes == ((row->caps & CASCADE_CAP_IQ_DECODER) != 0u);
+}
+
 bool soundOnPage(const std::string& chosenId, const foxsdr::slintkit::PluginRow* row) {
     if (chosenId == kMoreId) { return false; }
     if (chosenId == kRadioId) { return true; }
