@@ -954,11 +954,17 @@ export component MainWindow inherits Window {
                         // k1: the first group that is on row one (1 = all of them; 6 = none)
                         property <int> k1: self.q1 - 6px <= self.cap1 ? 1 : self.q2 - 6px <= self.cap1 ? 2 : self.q3 - 6px <= self.cap1 ? 3 : self.q4 - 6px <= self.cap1 ? 4 : self.q5 - 6px <= self.cap1 ? 5 : 6;
                         property <length> qk1: self.k1 == 1 ? self.q1 : self.k1 == 2 ? self.q2 : self.k1 == 3 ? self.q3 : self.k1 == 4 ? self.q4 : self.k1 == 5 ? self.q5 : 0px;
+                        // 0.99.122: where the groups of row two do not fit it either, the first of them go to a row three, then a row four (they were cut off at the left: "ak hold", no "Normal").
+                        // k2 / k3: the first group on row two / row three; what is before k3 is on row four.
+                        property <length> fit: self.width - 10px;
+                        pure function gq(j: int) -> length { return j == 1 ? self.q1 : j == 2 ? self.q2 : j == 3 ? self.q3 : j == 4 ? self.q4 : j == 5 ? self.q5 : 0px; }
+                        pure function first-fit(end: int) -> int { return self.q1 - self.gq(end) <= self.fit ? 1 : self.q2 - self.gq(end) <= self.fit ? 2 : self.q3 - self.gq(end) <= self.fit ? 3 : self.q4 - self.gq(end) <= self.fit ? 4 : 5; }
+                        property <int> k2: self.first-fit(self.k1);
+                        property <int> k3: self.first-fit(self.k2);
                         out property <bool> two-rows: self.k1 > 1;
-                        out property <length> row2-h: self.two-rows ? Theme.tab-h : 0px;
-                        pure function gq(j: int) -> length { return j == 1 ? self.q1 : j == 2 ? self.q2 : j == 3 ? self.q3 : j == 4 ? self.q4 : self.q5; }
-                        pure function gx(j: int) -> length { return j >= self.k1 ? self.width - 8px - self.gq(j) + 6px : self.width - 8px - (self.gq(j) - self.qk1) + 6px; }
-                        pure function gy(j: int) -> length { return j >= self.k1 ? 0px : Theme.tab-h; }
+                        out property <length> row2-h: !self.two-rows ? 0px : self.k2 == 1 ? Theme.tab-h : self.k3 == 1 ? 2 * Theme.tab-h : 3 * Theme.tab-h;   // everything under the tabs' row
+                        pure function gx(j: int) -> length { return self.width - 8px - (self.gq(j) - self.gq(j >= self.k1 ? 6 : j >= self.k2 ? self.k1 : j >= self.k3 ? self.k2 : self.k3)) + 6px; }
+                        pure function gy(j: int) -> length { return j >= self.k1 ? 0px : j >= self.k2 ? Theme.tab-h : j >= self.k3 ? 2 * Theme.tab-h : 3 * Theme.tab-h; }
                             tabsb := HorizontalLayout { x: 8px; y: 0px; width: self.preferred-width; height: Theme.tab-h; spacing: 0px;
                                 Tab { label: @tr("RECEIVER"); on: root.view-index == 0; tooltip: @tr("Shows the receiver: the spectrum, the waterfall and its status. Leaving the patch view stops a running patch and gives the receiver its radio back."); clicked => { root.view-selected(0); } }
                                 Tab { label: @tr("PATCH");    on: root.view-index == 1; tooltip: @tr("Opens the patch canvas: radios, channels, decoders and displays wired together by hand. Drag from a port to wire it. A connection that cannot carry what the port produces is refused, and says why."); clicked => { root.view-selected(1); } TourAnchor { stop: 6; } }

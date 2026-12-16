@@ -1,0 +1,7 @@
+#! frames=120 size=1024x700 FOXSDR_LANGUAGE=de
+# std-toolbar-de (0.99.122, lane PI1): the same toolbar with German's longer words at 1024x700: every key right of the rail panel and inside the window, and the trace group's own caption not cut.
+30 expect "Normal" left >= "360"
++1 expect "Spitzenwerte halten" left >= "360"
++1 expect "Persistenz" right <= "1024"
++1 expect "Voller Span" right <= "1024"
++3 shot "std-toolbar-de-1024.png"
