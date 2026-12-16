@@ -10597,7 +10597,22 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                     refuseResult(*out, FOXAPI_FAILED, "the radio refused the rate");
                     return;
                 }
+                // A STATION THE NEW SPAN NO LONGER HOLDS IS KEPT (0.99.122). A person who tuned beside the centre and then chose a narrower rate was left with a screen
+                // that did not reach the station and a status still naming it. It is measured here, on the person's rate command alone (the rate lists, the API, the
+                // browser): a preset or a saved set-up sends its own frequency with its rate and is left as it was. While it still fits whole, nothing moves. When
+                // not, the offset is brought inside the middle 90 % of the new span (clear of the filter's roll-off, on the same side of the centre spike) and the
+                // centre moves so that the frequency stays: the ordinary tune's path, so converters, pacing and a refusal are as for any tune. A locked radio is
+                // not moved.
+                const double offsetHz = rx().pipeline_.vfoOffsetHz();
+                const double tunedHz = askedCentreHz() + offsetHz;
                 showDeviceRate();
+                const double rateHz = rx().pipeline_.inputRateHz();
+                if (!rx().tuneLocked_ && !radioIsKiwi() && rateHz > 0.0 && cascade::gui::vfoOffsetInsideSpan(offsetHz, rateHz, rx().vfoBandwidthHz_) != offsetHz) {
+                    const double kept = cascade::gui::vfoOffsetInsideSpan(offsetHz, 0.9 * rateHz, rx().vfoBandwidthHz_);
+                    rx().pipeline_.setVfoOffsetHz(kept);
+                    rx().vfoOffsetKhz_ = static_cast<float>(kept / 1000.0);
+                    retuneSourceHz(tunedHz - kept);
+                }
                 out->applied[0] = rx().pipeline_.activeSource().sampleRateHz();
                 // The radio coerces a rate it does not offer to one it does: what
                 // landed is the answer, and the API says it moved (stage 4).
