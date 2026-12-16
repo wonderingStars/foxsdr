@@ -708,6 +708,60 @@ void lookRefusal() {
     cascade::i18n::setLanguage("en");
 }
 
+// A PERSON ALWAYS KNOWS WHETHER A REAL RADIO IS THERE (main, from UT1's picture: a new person with no radio read "Playing 100.3 MHz", a full signal meter and "Stations found near you",
+// all of it the built-in test signal)
+void realRadioOrNot() {
+    std::map<std::string, std::string> facts;
+    const auto read = [&](const std::string& key, std::string& out) {
+        const auto it = facts.find(key);
+        if (it == facts.end()) { return false; }
+        out = it->second;
+        return true;
+    };
+    CHECK(sourceOf(1, read) == SourceKind::Radio);   // nothing known yet: nothing is claimed
+    for (const char* kind : {"rtlsdr", "soapy", "kiwisdr", "rtltcp", "airspy"}) {
+        facts["fact.radio.1.source"] = kind;
+        CHECKV(sourceOf(1, read) == SourceKind::Radio, "%s", kind);
+    }
+    facts["fact.radio.1.source"] = "siggen";
+    facts["fact.source.standin"] = "0";
+    facts["fact.source.opening"] = "";
+    CHECK(sourceOf(1, read) == SourceKind::Test);
+    facts["fact.source.standin"] = "1";
+    CHECK(sourceOf(1, read) == SourceKind::StandIn);   // a radio was chosen and did not open
+    facts["fact.source.opening"] = "RTL-SDR";
+    CHECK(sourceOf(1, read) == SourceKind::Radio);     // one is opening this moment: nothing flashes up
+    facts["fact.radio.2.source"] = "siggen";
+    CHECK(sourceOf(2, read) == SourceKind::Test);      // "opening" and "standin" are the first radio's
+    facts["fact.source.opening"] = "";
+    facts["fact.radio.1.source"] = "file";
+    CHECK(sourceOf(1, read) == SourceKind::Recording);
+    facts["fact.radio.1.source"] = "soundcard";
+    CHECK(sourceOf(1, read) == SourceKind::SoundCard);
+
+    for (const auto& lang : cascade::i18n::languages()) {
+        cascade::i18n::setLanguage(lang.code);
+        const std::string code(lang.code);
+        const SourceFace real = sourceFace(SourceKind::Radio);
+        CHECK(real.note.empty() && real.key.empty() && real.playing.empty() && real.stations && real.search && real.steps);
+        for (const SourceKind k : {SourceKind::Test, SourceKind::StandIn}) {
+            const SourceFace f = sourceFace(k);
+            CHECKV(!f.note.empty() && !f.key.empty() && !f.playing.empty(), "%s: a line, a key, and no plain 'Playing'", code.c_str());
+            CHECKV(!f.stations && !f.search && !f.steps, "%s: no station is offered on the test signal", code.c_str());
+            if (code != "en") { CHECKV(f.note.find("test signal") == std::string::npos && f.key != "Set up a radio" && f.playing != "Playing the test signal", "%s: untranslated", code.c_str()); }
+        }
+        CHECKV(sourceFace(SourceKind::Test).note != sourceFace(SourceKind::StandIn).note, "%s: a radio that did not open says so", code.c_str());
+        for (const SourceKind k : {SourceKind::Recording, SourceKind::SoundCard}) {
+            const SourceFace f = sourceFace(k);
+            CHECKV(!f.note.empty() && f.key.empty() && f.playing.empty(), "%s: said, with no setup key", code.c_str());
+            CHECKV(f.stations && !f.search && f.steps, "%s: nothing is looked for 'near you'", code.c_str());
+            if (code != "en") { CHECKV(f.note.find("recording played") == std::string::npos && f.note.find("sound card") == std::string::npos, "%s: untranslated '%s'", code.c_str(), f.note.c_str()); }
+        }
+    }
+    cascade::i18n::setLanguage("en");
+    CHECK(sourceFace(SourceKind::Test).note == "No radio is in use. What you see and hear is FoxSDR's own test signal, not a real station.");
+}
+
 void switching() {
     std::vector<PluginRow> rows = fullSet(8);   // [0] ADS-B, [1] AIS, [2] ACARS, all AUTO and asleep
     const std::string adsb = rows[0].file, acars = rows[2].file;
@@ -998,6 +1052,7 @@ int main() {
     toolsUnderMore();
     pagePerPlugin();
     lookRefusal();
+    realRadioOrNot();
     filterGivenBack();
     lookingAround();
     meter();

@@ -46,6 +46,12 @@ export global SimpleView {
     in property <[SimpleChip]> stations;
     in property <string> stations-note;
     in property <bool> looking;
+    // WHAT THE RADIO IS REALLY LISTENING TO, on every face: "" a real radio; else one line (the built-in test signal, a recording, the sound card) and, on the test signal, the one key
+    // that opens the setup at its radio page
+    in property <string> source-note;
+    in property <string> source-key;
+    in property <bool> search-shown: true;            // "Stations found near you" and "Look for stations again"
+    in property <bool> steps-shown: true;             // Previous / Next station
     // the plugin faces
     in property <bool> face-running;                  // the plugin runs: its one key says Stop
     in property <string> face-note;                   // why nothing shows, in one line ("" none)
@@ -76,6 +82,7 @@ export global SimpleView {
     callback sound-stop();
     callback face-toggled();
     callback place-open();
+    callback setup-radio();
 }
 
 // A row of equal bars, `lit` of `count` filled: the signal and the volume. Never the only carrier of the reading: the screen reader gets the sentence in `label`.
@@ -312,6 +319,27 @@ component SimpleSoundNote inherits Rectangle {
     }
 }
 
+// THERE IS NO REAL RADIO (the built-in test signal, a recording, the sound card): said on every face, and on the test signal the one key that opens the setup at its radio page.
+component SimpleSourceNote inherits Rectangle {
+    background: Theme.panel;
+    border-radius: Theme.radius-panel;
+    border-width: Theme.hairline;
+    border-color: Theme.chip-warn-fg;
+    HorizontalLayout {
+        padding: 8px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text { text: SimpleView.source-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
+        }
+        if SimpleView.source-key != "" : VerticalLayout {
+            alignment: center;
+            Key { height: 44px; shrinkable: true; label: SimpleView.source-key; on: true; clicked => { SimpleView.setup-radio(); } }
+        }
+    }
+}
+
 component SimpleRadioFace inherits Rectangle {
     property <int> chip-cols: max(3, Math.floor((root.width - 28px) / 150px));
     background: Theme.bg;
@@ -320,6 +348,7 @@ component SimpleRadioFace inherits Rectangle {
     VerticalLayout {
         padding: 14px;
         spacing: 10px;
+        if SimpleView.source-note != "" : SimpleSourceNote { }
         if root.held : SimpleSoundNote { }
         // the one play key, the frequency, the box to type one and the signal
         if !root.held : Rectangle {
@@ -406,8 +435,8 @@ component SimpleRadioFace inherits Rectangle {
         // previous and next station, volume
         if !root.held : HorizontalLayout {
             spacing: 10px;
-            Key { height: 44px; min-w: 140px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { SimpleView.previous-station(); } }
-            Key { height: 44px; min-w: 140px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { SimpleView.next-station(); } }
+            if SimpleView.steps-shown : Key { height: 44px; min-w: 140px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { SimpleView.previous-station(); } }
+            if SimpleView.steps-shown : Key { height: 44px; min-w: 140px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { SimpleView.next-station(); } }
             Rectangle { horizontal-stretch: 1; }
             VerticalLayout { alignment: center; Text { text: @tr("Volume"); color: Theme.muted; font-size: Theme.font-body; } }
             Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Quieter"); tooltip: @tr("Turn the sound down a little"); clicked => { SimpleView.quieter(); } }
@@ -415,7 +444,7 @@ component SimpleRadioFace inherits Rectangle {
             Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
         }
         // the stations the FM look found, by the name the station sends when it has been heard
-        if !root.held : Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; overflow: elide; }
+        if !root.held && SimpleView.search-shown : Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; overflow: elide; }
         if !root.held && SimpleView.stations.length > 0 : Rectangle {
             property <length> chip-w: (self.width - (root.chip-cols - 1) * 8px) / root.chip-cols;
             height: Math.ceil(SimpleView.stations.length / root.chip-cols) * 52px - 8px;
@@ -433,8 +462,8 @@ component SimpleRadioFace inherits Rectangle {
                 clicked => { SimpleView.station-picked(i); }
             }
         }
-        if !root.held && SimpleView.stations-note != "" : Text { text: SimpleView.stations-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
-        if !root.held : HorizontalLayout {
+        if !root.held && SimpleView.search-shown && SimpleView.stations-note != "" : Text { text: SimpleView.stations-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
+        if !root.held && SimpleView.search-shown : HorizontalLayout {
             alignment: start;
             Key {
                 height: 44px;
@@ -515,6 +544,7 @@ component SimpleAircraftFace inherits Rectangle {
             VerticalLayout { alignment: center; Text { text: SimpleView.farthest-text; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
             SimpleStartKey { }
         }
+        if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.place-body != "" : SimplePlaceStrip { }
         // the aircraft that is chosen: what the plugin knows about it, in the person's own units
@@ -565,6 +595,7 @@ component SimpleGenericFace inherits Rectangle {
             VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: elide; accessible-role: none; } }
             SimpleStartKey { }
         }
+        if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.face-note != "" && SimpleView.page-index >= 0 : Text { text: SimpleView.face-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
         SimplePageHost { pages: root.pages; vertical-stretch: 1; }

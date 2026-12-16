@@ -112,6 +112,30 @@ std::string radioTroubleLine(int chosen, FactFn&& fact) {
 // THE STATION SEARCH'S REFUSAL in Simple's words (core/first_sound.cpp): Standard says "choose a radio", and Simple has no radio chooser, only "Show all controls". "" and any other sentence pass.
 std::string simpleLookNote(const std::string& standard);
 
+// WHAT THE CHOSEN RADIO IS REALLY LISTENING TO: a person must always know whether a real radio is there. Test: the built-in signal generator, chosen; StandIn: the generator because the chosen
+// radio did not open; Recording: an I/Q file; SoundCard. Radio: a real one, one that is opening this moment, or nothing known yet (nothing is claimed then).
+enum class SourceKind { Radio, Test, StandIn, Recording, SoundCard };
+// `fact(key, out)` is true when the engine has that fact. "source.opening" and "source.standin" are the first radio's facts.
+template <class FactFn>
+SourceKind sourceOf(int chosen, FactFn&& fact) {
+    std::string kind;
+    if (!fact("fact.radio." + std::to_string(chosen) + ".source", kind)) { return SourceKind::Radio; }
+    if (kind == "file") { return SourceKind::Recording; }
+    if (kind == "soundcard") { return SourceKind::SoundCard; }
+    if (kind != "siggen") { return SourceKind::Radio; }
+    std::string value;
+    if (chosen != 1) { return SourceKind::Test; }
+    if (fact("fact.source.opening", value) && !value.empty()) { return SourceKind::Radio; }
+    return fact("fact.source.standin", value) && value == "1" ? SourceKind::StandIn : SourceKind::Test;
+}
+// What Simple says and offers on such a source. playing: the words for "Playing" ("" keeps them); stations: the station keys; search: "Stations found near you" and "Look for stations again";
+// steps: Previous / Next station; key: the one key that opens the setup at its radio page ("" none).
+struct SourceFace {
+    std::string note, key, playing;
+    bool stations = true, search = true, steps = true;
+};
+SourceFace sourceFace(SourceKind kind);
+
 struct Started {
     std::string runId;
     int modeBefore = 0;          // the run mode found: 0 AUTO, 2 STOPPED (1, pinned by the person, is never recorded)

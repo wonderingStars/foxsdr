@@ -66,6 +66,23 @@ std::string simpleLookNote(const std::string& standard) {
     return cascade::core::formatText(cascade::i18n::tr("No radio that receives FM is ready. Connect one, or press \"%s\" and choose it there."), cascade::i18n::tr("Show all controls"));
 }
 
+SourceFace sourceFace(SourceKind kind) {
+    SourceFace f;
+    if (kind == SourceKind::Test || kind == SourceKind::StandIn) {
+        // The test radio is meant to be audible: the line says where the sound and the picture come from. No station is offered on it.
+        f.note = kind == SourceKind::Test ? cascade::i18n::tr("No radio is in use. What you see and hear is FoxSDR's own test signal, not a real station.")
+                                          : cascade::i18n::tr("Your radio did not open. What you see and hear is FoxSDR's own test signal, not a real station.");
+        f.key = cascade::i18n::tr("Set up a radio");
+        f.playing = cascade::i18n::tr("Playing the test signal");
+        f.stations = f.search = f.steps = false;
+    } else if (kind == SourceKind::Recording || kind == SourceKind::SoundCard) {
+        f.note = kind == SourceKind::Recording ? cascade::i18n::tr("This is a recording played from a file, not a live radio.")
+                                               : cascade::i18n::tr("The signal comes from your PC's sound card.");
+        f.search = false;
+    }
+    return f;
+}
+
 Section faceSectionOf(const PluginRow& r) {
     const std::vector<Section> have = slintkit::sectionsOf(r, false);
     const auto has = [&](Section s) { return std::find(have.begin(), have.end(), s) != have.end(); };

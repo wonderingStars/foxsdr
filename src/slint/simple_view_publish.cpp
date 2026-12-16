@@ -157,6 +157,7 @@ void SimpleViewPublisher::wire() {
         else { plugins_.startStop(shownFile_, true); }   // the same call the Standard view's Stop key makes
     });
     g.on_place_open([this] { if (hooks_.placeOpen) { hooks_.placeOpen(); } });
+    g.on_setup_radio([this] { if (hooks_.setupRadio) { hooks_.setupRadio(); } });
 }
 
 std::vector<std::string> SimpleViewPublisher::muteFiles() const {
@@ -230,6 +231,25 @@ void SimpleViewPublisher::publishNote(const FoxReceiverState& state) {
     g.set_sound_stop_label(ss(key));
 }
 
+void SimpleViewPublisher::publishSource() {
+    const SourceKind now = hooks_.source ? hooks_.source() : SourceKind::Radio;
+    if (now != source_) {   // another source: what was found or heard on the last one is not this one's
+        source_ = now;
+        stations_.clear();
+        names_.clear();
+        lookNote_.clear();
+        lookAsked_ = false;
+        sigs_.erase("radio");
+    }
+    const SourceFace face = sourceFace(source_);
+    if (!changed("source", face.note + "|" + face.key)) { return; }
+    auto& g = ui_.global<::SimpleView>();
+    g.set_source_note(ss(face.note));
+    g.set_source_key(ss(face.key));
+    g.set_search_shown(face.search);
+    g.set_steps_shown(face.steps);
+}
+
 void SimpleViewPublisher::publishMore() {
     const std::vector<RailItem> found = searchRail(rail_, typed_);
     std::string sig;
@@ -272,7 +292,7 @@ void SimpleViewPublisher::feedStations(const FoxReceiverState& state) {
     if (hooks_.spectrum(spectrumSeq_, info, bins_.data(), static_cast<std::uint32_t>(bins_.size())) != FOXAPI_OK) { return; }
     spectrumSeq_ = info.seq;
     if ((state.flags & FOXAPI_RX_RUNNING) == 0u) { return; }
-    stations_.addFrame(bins_.data(), info.copied, info.centreHz, info.spanHz, hooks_.looking && hooks_.looking());
+    if (sourceFace(source_).stations) { stations_.addFrame(bins_.data(), info.copied, info.centreHz, info.spanHz, hooks_.looking && hooks_.looking()); }   // (none are collected from the test signal)
     // the meter: the tuned channel over the noise of this frame, eased over a few frames and started afresh on another channel
     const double width = state.bandwidthHz > 0.0 ? state.bandwidthHz : 180e3;
     if (const std::optional<double> snr = channelSnrDb(bins_.data(), info.copied, info.centreHz, info.spanHz, state.tunedHz, width)) {
@@ -297,6 +317,8 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         listed.clear();
         for (const BandStation& b : band_.stations) { Station one; one.hz = b.hz; listed.push_back(one); }
     }
+    const SourceFace real = sourceFace(source_);
+    if (!real.stations) { listed.clear(); }
     const int on = band_.am ? bandStationOn(band_.stations, state.tunedHz) : stationOn(listed, state.tunedHz);
     const bool looking = hooks_.looking ? hooks_.looking() : false;
     // the name the tuned station sends (RDS), believed once the tuning has stayed on the channel a few ticks
@@ -331,7 +353,7 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     g.set_face(0);
     g.set_title(ss(everydayRadio()));
     g.set_playing(playing);
-    g.set_radio_line(ss(playing ? cascade::i18n::tr("Playing") : cascade::i18n::tr("Stopped")));
+    g.set_radio_line(ss(!playing ? std::string(cascade::i18n::tr("Stopped")) : real.playing.empty() ? std::string(cascade::i18n::tr("Playing")) : real.playing));
     g.set_freq_note(ss(freqNote_));
     g.set_radio_trouble(ss(trouble));
     g.set_freq_value(ss(f.value));
@@ -375,7 +397,7 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         note = playing ? cascade::i18n::tr("Listening for stations. Look for stations again searches the whole band.")
                        : cascade::i18n::tr("No stations found so far. Press Play, then choose Look for stations again.");
     }
-    g.set_stations_note(ss(note));
+    g.set_stations_note(ss(real.search ? note : std::string()));
     g.set_looking(looking);
 }
 
@@ -522,6 +544,7 @@ void SimpleViewPublisher::tick(const FoxReceiverState& state) {
         shown_ = shortRailOf(rail_, chosen, memory_.recent);
     }
     publishRail(shown_);
+    publishSource();
     publishNote(state);
     if (chosen == kMoreId) {
         sigs_.erase("face");

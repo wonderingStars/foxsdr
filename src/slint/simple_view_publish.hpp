@@ -37,6 +37,8 @@ struct Hooks {
     std::function<bool()> looking;                                      // ...and whether it is running
     std::function<std::string()> lookNote;                              // ...and, when it could not look, why (one sentence); "" after a look that ran
     std::function<std::string()> radioTrouble;                          // the chosen radio's "losing signal" sentence ("" none; radioTroubleLine)
+    std::function<SourceKind()> source;                                 // what the chosen radio is really listening to (sourceOf; unset: a real radio)
+    std::function<void()> setupRadio;                                   // "Set up a radio": the setup run again, which opens at its radio page
     std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (the setup's own country-and-town entry; the Standard view's position entry only when no window could be made)
     cascade::core::firstsound::Band band;                               // the FM band of this country
     std::function<BandList()> bandList;                                 // lane WF1's page: in AM its stations are on the keys (unset: FM, the view's own list); read every tick
@@ -71,6 +73,7 @@ private:
     std::vector<std::string> muteFiles() const;   // the module files of the plugins that hold the sound
     void publishMore();
     void publishNote(const FoxReceiverState& state);
+    void publishSource();                         // the line that says there is no real radio, on every face
     void publishRail(const std::vector<RailItem>& rail);
     void publishRadio(const FoxReceiverState& state);
     void stepStation(int dir);                    // Previous / Next: through the FM list, or through WF1's AM list
@@ -88,6 +91,7 @@ private:
     Session session_;
     StationList stations_;
     BandList band_;                              // as the hook gave it on the last tick
+    SourceKind source_ = SourceKind::Radio;      // as the hook gave it on the last tick
     std::vector<float> bins_;
     std::optional<double> meterSnrDb_;          // the signal meter: how far the channel at meterHz_ stands above the noise; empty when the capture cannot tell
     double meterHz_ = 0.0;
