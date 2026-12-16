@@ -346,6 +346,39 @@ int main() {
         }
         CHECKV(find("NOAA 15").empty(), "a preset key shows in the generic face");
     }
+    // the plugin's own keys and presets on its page, with the grant question (made-up names)
+    {
+        int keyPick = -1, allowed = 0;
+        G.on_face_key([&](int i) { keyPick = i; });
+        G.on_face_allow([&] { ++allowed; });
+        std::vector<SimpleChip> keys;
+        for (const char* label : {"DAB 12B", "SCAN BAND III", "NEXT STATION"}) {
+            SimpleChip c{};
+            c.label = ss(label);
+            c.accessible = ss(label);
+            keys.push_back(c);
+        }
+        G.set_face_keys(modelOf(keys));
+        G.set_face_ask(ss("Allow it to move the receiver"));
+        show().savePng(shotDir() + "simple-generic-keys.png");
+        const auto next = box("NEXT STATION");
+        CHECKV(next.has_value(), "the plugin's key is not on the page");
+        if (next) {
+            CHECKV(next->h() >= 40.f, "the plugin's key is %.0f high", next->h());
+            clickOn(*next);
+            CHECKV(keyPick == 2, "key %d (want 2)", keyPick);
+        }
+        const auto ask = box("Allow it to move the receiver");
+        CHECKV(ask.has_value(), "the grant question is not on the page");
+        if (ask) {
+            clickOn(*ask);
+            CHECKV(allowed == 1, "allowed %d (want 1)", allowed);
+        }
+        G.set_face_keys(modelOf(std::vector<SimpleChip>{}));
+        G.set_face_ask(ss(""));
+        show();
+        CHECKV(find("NEXT STATION").empty() && find("Allow it to move the receiver").empty(), "a plugin with no keys shows keys");
+    }
     // a plugin's decoded lines (the text page, newest on top): no "Follow" box, which could not be ticked there
     {
         PageTab text = tablePage();
@@ -657,6 +690,23 @@ int main() {
         (void)show();
         CHECKV(find("This is a recording played from a file, not a live radio.", Role::Text).empty(), "the line stayed with a real radio");
         CHECKV(box("Look for stations again").has_value() && !find("Stations found near you", Role::Text).empty(), "a real radio lost the station search");
+        // ...and with AM chosen on the waterfall: the test signal has no station key of any kind; a real radio keeps Previous / Next, and the FM search has no key on AM
+        auto& swf = ui->global<SimpleWaterfallModel>();
+        swf.set_lit(2);
+        G.set_source_note(ss(said));
+        G.set_source_key(ss("Set up a radio"));
+        G.set_search_shown(false);
+        G.set_steps_shown(false);
+        (void)show();
+        CHECKV(!box("Look for stations again").has_value() && !box("Previous station").has_value() && !box("Next station").has_value(), "station keys on the test signal with AM chosen");
+        CHECKV(find("Stations found near you", Role::Text).empty() && box("Set up a radio").has_value(), "the test signal with AM chosen: 'near you', or no setup key");
+        G.set_source_note(ss(""));
+        G.set_source_key(ss(""));
+        G.set_search_shown(true);
+        G.set_steps_shown(true);
+        (void)show();
+        CHECKV(box("Previous station").has_value() && !box("Look for stations again").has_value(), "a real radio on AM: the step keys, and no FM search");
+        swf.set_lit(0);
     }
 
     // ------------------------------------------------------------ 12. the place strip names what it asks for before it says what it does with it

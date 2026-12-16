@@ -13,9 +13,11 @@
 #include <string>
 
 #include "core/setup_host.hpp"
+#include "core/config.hpp"
 #include "core/setup_look.hpp"
+#include "simple_view_choice.hpp"
 #include "foxsdr_api.h"
-#include "main.h"
+#include "setup_win_publish.hpp"   // SetupWindow: main.h in the program, setup_window.h in a test
 
 namespace foxsdr::setupwin {
 
@@ -37,6 +39,29 @@ struct RunInputs {
     bool handedFromLegacy = false;                 // this program was started by the Legacy window (its look is Classic, whatever the choice file says)
     bool ownHeartbeat = false;                     // true when nothing else heartbeats `session` while the window is up (the start-up run, before the program's tick exists)
 };
+
+// THE SETUP'S WRITER OF THE SAVED SIMPLE / STANDARD CHOICE, as the program hands it to RunInputs::saveViewChoice (main.cpp). Told Simple or Standard; never told Classic.
+// `duties` holds the program's copy of the interface's half of the settings; `live` is the running Simple view's own switch, empty before that view exists.
+template <class Duties>
+bool saveSetupViewChoice(Duties& duties, cascade::core::setup::Look look, const std::function<void(bool)>& live) {
+    const bool simple = look == cascade::core::setup::Look::Simple;
+    cascade::core::AppConfig half = duties.interfaceHalf();
+    // The setup tells the running engine the look's word itself; the program's own copy of the half must say the same, or its next save puts the old word back.
+    const char* const word = cascade::core::setup::lookWord(look);
+    const bool newWord = half.uiLook != word;
+    half.uiLook = word;
+    // Classic (told by setup_win_run.cpp, for the word alone): there is no view to choose, so the Simple memory stays as it is.
+    if (look == cascade::core::setup::Look::Classic) { return !newWord || duties.saveInterfaceHalf(half); }
+    if (live) {
+        if (newWord) { (void)duties.saveInterfaceHalf(half); }
+        live(simple);
+        return true;
+    }
+    const std::string text = foxsdr::simpleview::withSimpleChoice(half.view3d, simple);
+    if (!newWord && text == half.view3d) { return true; }
+    half.view3d = text;
+    return duties.saveInterfaceHalf(half);
+}
 
 struct RunOutcome {
     bool shown = false;                            // a window was put up

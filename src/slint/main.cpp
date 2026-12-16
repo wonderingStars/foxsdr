@@ -439,15 +439,7 @@ int main(int argc, char** argv) {
             w.global<Theme>().set_cjk_family(ss(faces.family));
         };
         // SV1's saved Simple / Standard choice (store 2 of the chosen look, core/setup_look.hpp): told Simple (on) or Standard (off) by the one rule (windowmode::setMode); never told Classic.
-        ri.saveViewChoice = [&](cascade::core::setup::Look look) {
-            const bool simple = look == cascade::core::setup::Look::Simple;
-            if (simpleChoiceLive) { simpleChoiceLive(simple); return true; }
-            cascade::core::AppConfig half = duties.interfaceHalf();
-            const std::string text = foxsdr::simpleview::withSimpleChoice(half.view3d, simple);
-            if (text == half.view3d) { return true; }
-            half.view3d = text;
-            return duties.saveInterfaceHalf(half);
-        };
+        ri.saveViewChoice = [&](cascade::core::setup::Look look) { return foxsdr::setupwin::saveSetupViewChoice(duties, look, simpleChoiceLive); };
         return ri;
     };
     bool setupOffered = false, setupPlays = false;
@@ -1268,6 +1260,8 @@ int main(int argc, char** argv) {
         return out;
     };
     swfHooks.clearStations = [&] { swfStations.clear(); };
+    swfHooks.source = [&] { return static_cast<int>(simpleSource); };
+    swfHooks.realStations = [&] { return foxsdr::simpleview::sourceFace(simpleSource).stations; };
     swfHooks.loadMemory = [&duties] { return foxsdr::slintview3d::ViewPrefs::parse(duties.interfaceHalf().view3d).raw(foxsdr::slintview3d::kRawSimpleWaterfall); };
     swfHooks.saveMemory = [&duties](const std::string& text) {
         cascade::core::AppConfig half = duties.interfaceHalf();
@@ -4284,6 +4278,10 @@ int main(int argc, char** argv) {
                     if (setupMemory.launches >= 1 && setupMemory.launches <= foxsdr::slintsetup::kAutoLaunches) {
                         moment.foundNoRadio = signalBank.setupFoundNoRadio();
                         moment.programLaunches = signalBank.programLaunches();
+                    }
+                    if (moment.foundNoRadio && signalBank.setupNoRadioOnUsb() && !setupDir.empty() && cascade::core::setup::setupWasShown(std::filesystem::path(setupDir))) {
+                        moment.noRadioOnUsb = moment.setupShown = setupAutoDone = true;   // the Classic window's rule: after the setup, "no radio at all" is not news
+                        cascade::core::diagLogf("radio setup: not opened on its own - no radio on the USB ports, and the first-time setup has been finished or closed here");
                     }
                     if (foxsdr::slintsetup::openByItself(moment)) {
                         setupAutoDone = true;

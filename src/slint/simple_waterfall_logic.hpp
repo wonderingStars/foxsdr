@@ -164,6 +164,8 @@ struct Input {
     std::vector<Known> bookmarks;      // the person's bookmarks
     std::vector<Known> fmStations;     // what the FM look has found (names filled when heard)
     std::string heardName;             // the RDS name of the station being heard, "" none
+    int source = 0;                    // which kind of source this is (a change forgets what was found on the last one)
+    bool realStations = true;          // false: the built-in test signal. Nothing heard on it is a station (the person's own bookmarks stay)
     const float* bins = nullptr;       // a NEW frame only (else null)
     std::size_t binCount = 0;
     double frameCentreHz = 0.0, frameSpanHz = 0.0;

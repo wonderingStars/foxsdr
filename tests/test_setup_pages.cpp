@@ -152,7 +152,7 @@ struct Walk {
     }
     void passSound() { if (!act("sound.yes")) { CHECK(act("next")); } }
     void passAntennas() { CHECK(act("ant.toggle", 0)); CHECK(act("next")); }
-    void passLocation() { (void)act("loc.decline"); CHECK(act("next")); }
+    void passLocation() { CHECK(act("loc.decline")); CHECK(screen() != Screen::Location); }   // the key goes on by itself
 
     // From the start to the plugins page; every page on the way is held to the rule, gone back from, and passed again.
     void toPlugins() {
@@ -177,7 +177,8 @@ struct Walk {
         CHECK(screen() == Screen::Location);
         back({Screen::Antennas});
         CHECK(act("next"));
-        (void)act("loc.decline");
+        CHECK(act("loc.decline"));
+        back({Screen::Location});
         page();
         CHECK(act("next"));
         CHECK(screen() == Screen::PluginsAsk);
@@ -408,6 +409,23 @@ void theMapsComeWhateverIsChosen() {
     }
 }
 
+// CLOSED EARLY IS KNOWN (the Classic window's Radio Setup box asks, core/setup_flow.hpp setupWasShown): the record the setup writes by itself counts, also when it was
+// closed on its first page; the record a start writes before anything is shown does not.
+void closingIsRemembered() {
+    std::printf("  closing is remembered\n");
+    for (const bool existing : {false, true}) {
+        Walk k("closed", existing, Has::NoRadio);
+        CHECK(!setupWasShown(k.dir));
+        if (!existing) {
+            CHECK(markNewProfile(k.dir));
+            CHECK(!setupWasShown(k.dir));
+        }
+        k.pump();
+        k.host->noteClosed();                             // closed on the first page, no key pressed
+        CHECK(setupWasShown(k.dir));
+    }
+}
+
 // THE OTHER PAGES: no store, two radios, the stop screen, the sheet and the place window.
 void theOtherPages() {
     std::printf("  no store, two radios, the stop screen, the sheet, the place\n");
@@ -462,6 +480,7 @@ int main() {
     nothingToInstall();
     theMapsComeWhateverIsChosen();
     theOtherPages();
+    closingIsRemembered();
     std::error_code ec;
     fs::remove_all(baseDir(), ec);
     return testSummary("test_setup_pages");

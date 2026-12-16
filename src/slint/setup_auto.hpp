@@ -78,10 +78,12 @@ struct Moment {
     bool tourMayStillCome = false; // this profile's tour card is still waiting for its moment
     bool tourSeen = false;         // a tour was on the screen in this launch: it has its own radio check
     bool done = false;             // already opened (by the person or by itself) in this launch
+    bool noRadioOnUsb = false;     // the check found not one radio on the USB ports (core/radio_setup.hpp noRadioOnUsb)
+    bool setupShown = false;       // the first-time setup has been finished or closed on this profile (core/setup_flow.hpp setupWasShown)
 };
 
 inline bool openByItself(const Moment& m) {
-    return m.foundNoRadio && !m.done && !m.otherSheetUp && !m.tourMayStillCome && !m.tourSeen && !m.memory.dontShow &&
+    return m.foundNoRadio && !(m.noRadioOnUsb && m.setupShown) && !m.done && !m.otherSheetUp && !m.tourMayStillCome && !m.tourSeen && !m.memory.dontShow &&
            m.memory.launches >= 1 && m.memory.launches <= kAutoLaunches && m.programLaunches <= kAutoLaunches;
 }
 

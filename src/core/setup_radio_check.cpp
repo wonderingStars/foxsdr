@@ -104,7 +104,7 @@ std::string hostOf(const std::string& url) {
     return h;
 }
 
-std::string key(const Candidate& c) { return c.family + "|" + std::to_string(c.vid) + ":" + std::to_string(c.pid) + "|" + (c.model.empty() ? c.name : c.model) + "|" + std::to_string(c.index); }
+std::string key(const Candidate& c) { return c.family + "|" + std::to_string(c.vid) + ":" + std::to_string(c.pid) + "|" + (c.model.empty() ? c.name : c.model) + "|" + (c.unit.empty() ? std::to_string(c.index) : c.unit); }
 
 bool isSoapyFamily(const std::string& family) { return family == rs::kFamilyUsrp || family == rs::kFamilyLime; }
 
@@ -847,6 +847,13 @@ void RadioCheck::runCheck() {
             c.vid = x.vid;
             c.pid = x.pid;
             c.installTarget = x.installTarget;
+            c.unit = x.unit;
+            for (const rs::Finding& e : found.items) {   // where it stands among its own kind, counted from the first
+                if (&e == &x) { break; }
+                if (e.family != x.family) { continue; }
+                if (e.kind == rs::Kind::Usable) { ++c.place; }
+                if (e.vid == x.vid && e.pid == x.pid) { ++c.twin; }
+            }
             onBus.insert(x.family);
             all.push_back(evalFinding(h_, inv, x, c));
         }

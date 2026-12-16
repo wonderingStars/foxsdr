@@ -146,11 +146,36 @@ struct Run {
     std::string fakeBus;        // FOXSDR_FAKE_USB_BUS (lane VM1): "vvvv:pppp[:problem],..." - the stand-in the VMware check reads instead of the bus
     bool savedMissing = false;  // the config saves an RTL-SDR whose serial is on no radio: the start-up restore scans and fails (lane VM1)
     std::string sections;       // FOXSDR_OPEN_SECTIONS: the rail's sections to open for the run
+    std::string setup;          // the first-time setup's own files, in a settings folder of this run's own: "finished", "closed", "not-now", "never-shown"
 };
+
+// The setup's saved state as the setup leaves it (core/setup_flow.cpp).
+void writeSetupState(const fs::path& dir, const std::string& state) {
+    const auto put = [&dir](const char* name, const std::string& text) { std::ofstream(dir / name, std::ios::binary) << text; };
+    const std::string head = "{\"version\":1,\"origin\":\"new-profile\",";
+    if (state == "finished") {
+        put("first-run-setup.json", head + "\"status\":\"done\",\"step\":\"done\"}\n");
+        put("setup-offered", "1\n");
+        put("first-run-done", "1\n");
+    } else if (state == "closed") {
+        put("first-run-setup.json", head + "\"status\":\"in-progress\",\"step\":\"sound\"}\n");
+    } else if (state == "not-now") {
+        put("setup-offered", "1\n");
+    } else if (state == "never-shown") {   // what a start writes for a new profile before anything is shown
+        put("first-run-setup.json", head + "\"status\":\"in-progress\"}\n");
+    }
+}
 
 Result once(const Run& r) {
     Result out;
-    const fs::path cfg = g_dir / (r.tag + ".json");
+    fs::path cfg = g_dir / (r.tag + ".json");
+    if (!r.setup.empty()) {
+        std::error_code made;
+        fs::remove_all(g_dir / r.tag, made);
+        fs::create_directories(g_dir / r.tag, made);
+        cfg = g_dir / r.tag / "config.json";
+        writeSetupState(g_dir / r.tag, r.setup);
+    }
     const fs::path census = g_dir / (r.tag + ".census");
     const fs::path diag = g_dir / (r.tag + "-diag");
     std::error_code ec;
@@ -268,6 +293,34 @@ void testTheTelevisionDriverRaisesThePage() {
     // Nothing was pressed, nothing was opened, nothing was saved as a choice.
     CHECK(!a.logs("radio setup: opening"));
     CHECK(!configSaysDontShow(a));
+}
+
+// --- after the first-time setup, "no radio at all" is not news (0.99.122) ----------
+// A person who told the setup "I don't have a radio yet" got the page at EVERY start. Once the setup has been finished or closed here, a check that finds no radio at all on
+// USB leaves the page down. A radio that is there and cannot be used still raises it.
+void testAfterTheSetupNoRadioIsNotNews() {
+    struct Row {
+        const char* setup;
+        const char* fake;
+        bool page;
+    };
+    const Row rows[] = {
+        {"finished", "none", false},          {"closed", "none", false},          {"not-now", "none", false},
+        {"never-shown", "none", true},                                                                               // behaves as before
+        {"finished", "rtl-dvbt", true},       {"closed", "rtl-nodriver", true},   {"finished", "vmware-held", true}, // a radio IS there
+    };
+    for (const Row& row : rows) {
+        std::printf("  setup %s, machine %s\n", row.setup, row.fake);
+        Run r;
+        r.tag = std::string("s-") + row.setup + "-" + row.fake;
+        r.fake = row.fake;
+        r.setup = row.setup;
+        const Result a = once(r);
+        CHECK(a.ok);
+        CHECK(a.has("radio-setup:page") == row.page);
+        CHECK(a.logs("radio setup: page raised on its own") == row.page);
+        CHECK(a.logs("radio setup: page not raised - no radio on the USB ports, and the first-time setup has been finished or closed here") == !row.page);
+    }
 }
 
 // --- every machine, raising the page or not as the table says ----------------------
@@ -453,6 +506,18 @@ void testTheSourceSectionKeyOpensThePage() {
         CHECK(k.logs("radio setup: page not raised - \"Don't show this again\" is ticked"));
         CHECK(k.has("radio-setup:page"));
         CHECK(k.has("radio-setup:finding:wrong-driver"));
+
+        // ...and for a person whose finished setup keeps it down with no radio at all.
+        Run after;
+        after.tag = "key-after-setup";
+        after.fake = "none";
+        after.setup = "finished";
+        after.script = pressAt(30, key);
+        const Result n = once(after);
+        CHECK(n.ok);
+        CHECK(n.logs("radio setup: page not raised"));
+        CHECK(n.has("radio-setup:page"));
+        CHECK(n.has("radio-setup:finding:no-device"));
     }
     setEnv("FOXSDR_CENSUS_HOLD_BANK", "");
 }
@@ -626,6 +691,7 @@ int main() {
 
     testTheTelevisionDriverRaisesThePage();
     testEveryMachine();
+    testAfterTheSetupNoRadioIsNotNews();
     testVmwareHeldIsOnThePageAndInTheLog();
     testVmwareHeldIsInTheSourceSection();
     testDontShowAgainPersistedRaisesNothing();

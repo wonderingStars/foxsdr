@@ -125,14 +125,9 @@ private:
     std::shared_ptr<cascade::core::PluginRepo> repo_;
 };
 
-// "<family>:<vid>:<pid>:<n>" is the n-th radio of that family in the engine's own list: select it.
+// "<family>:<vid>:<pid>:<n>" is setup's name for a radio it tested: select that one's row.
 void selectRadioById(EngineIo& io, const std::string& radioId) {
-    const std::size_t first = radioId.find(':');
-    const std::size_t last = radioId.rfind(':');
-    if (first == std::string::npos || last == first) { return; }
-    const std::string family = radioId.substr(0, first);
-    const int nth = std::atoi(radioId.c_str() + last + 1);
-    const std::string row = rowFor(io, family, nth);
+    const std::string row = rowForRadioId(io, radioId);
     if (row.empty()) { return; }
     FoxCommand c{};
     c.structSize = sizeof(c);
@@ -287,7 +282,12 @@ bool SetupSession::start() {
     p.finish.configPath = in.configPath;
     p.finish.storePackage = packaged;
     p.finish.saveViewChoice = in.saveViewChoice;
-    p.finish.saveUiLook = [api = in.api, s = in.session](cs::Look l) { return saveUiLookLive(api, s, l); };
+    p.finish.saveUiLook = [api = in.api, s = in.session, own = in.saveViewChoice](cs::Look l) {
+        const bool ok = saveUiLookLive(api, s, l);
+        // Classic reaches no view writer by the look's rule, yet the program's own copy of the settings must carry the word too, or its next save puts the old one back.
+        if (l == cs::Look::Classic && own) { (void)own(l); }
+        return ok;
+    };
     p.finish.setPosition = [api = in.api, s = in.session](double lat, double lon) { return setPositionLive(api, s, lat, lon); };
     p.finish.applyToEngine = [api = in.api, s = in.session](const cs::SetupOutcome& o) { return applyToEngine(api, s, o); };
     // AN EXISTING PERSON (the one offer after an update, or "run the setup again"): the setup starts from what they have, and changes only what they change
@@ -431,8 +431,14 @@ RunOutcome runAtStart(RunInputs in) {
         in.mode = cs::SetupHost::Mode::Setup;
         in.origin = cs::Origin::NewProfile;
         in.guard = guard;
+        const auto api = in.api;
+        const auto session = in.session;
+        const bool beat = in.ownHeartbeat;
         RunOutcome o = runSetup(std::move(in));
         o.firstTimeSetup = o.shown;
+        // Classic chosen: that window now. The radio the setup picked is opened first, so that it is the saved one the Classic program opens.
+        o.backToLegacy = newPersonGoesToClassic(o.setupFinished, o.finish.look);
+        if (o.backToLegacy) { EngineIo io = ioOver(api, session); io.sleepMs = [api, session, beat](int ms) { if (beat) { (void)api->heartbeat(session); } std::this_thread::sleep_for(std::chrono::milliseconds(ms)); }; waitForTheRadio(io, 9000); }
         return o;
     }
     if (guard != cs::RunGuard::Ok) { return none; }   // the sheet installs a driver: only as the ordinary user

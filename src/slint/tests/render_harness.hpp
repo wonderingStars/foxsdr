@@ -15,6 +15,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -57,6 +58,10 @@ struct Frame {
 // Installs the headless platform (the software renderer into a buffer). Once per process, BEFORE any
 // component is created; a second call is a no-op.
 void installHeadlessPlatform();
+
+// WHAT A PERSON DOES WHILE slint::run_event_loop() IS RUNNING: the headless loop calls `script` once in place of waiting for input, then returns. Empty (the default): it returns at once.
+void setEventLoopScript(std::function<void()> script);
+void pumpEvents();   // due timers, then the events queued by slint::invoke_from_event_loop
 
 // Shows the window at the given size (scale factor 1: a logical pixel is a buffer pixel), runs any pending
 // timers and animations, and paints. The window stays shown, so the next call sees the state the last one left.

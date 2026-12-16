@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -252,7 +253,10 @@ AircraftRow aircraftRowOf(const AircraftIn& in, const Home& home, cascade::core:
 // Every aircraft, nearest first; one with no distance (unplaced, or no home) goes after the placed ones, by flight name.
 std::vector<AircraftRow> aircraftListOf(const std::vector<AircraftIn>& in, const Home& home, cascade::core::access::UnitSystem units);
 // "7 aircraft near you" / "1 aircraft near you" / "No aircraft yet": the head of the face.
-std::string aircraftCountText(std::size_t placed);
+// The head over the face: every aircraft in the list, "near you" only when the person's position is set.
+std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKnown);
+// The line under the map: how to choose one, or (none has sent a position) why the map shows none.
+std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen);
 // "Farthest heard: 141 km" from the rows, "" when none has a distance.
 std::string farthestText(const std::vector<AircraftRow>& rows, cascade::core::access::UnitSystem units);
 
@@ -298,6 +302,31 @@ struct SwitchPlan {
 };
 // `toId` is the rail item pressed; `muteFiles` the module files that hold the sound muted. Changes `m` (the started list and the radio remembered).
 SwitchPlan planSwitch(Memory& m, const std::vector<slintkit::PluginRow>& rows, const std::vector<std::string>& muteFiles, const RadioIn& radio, const std::string& toId);
+// CARRYING A SWITCH OUT, in the one order that works: the pages of the activity being left are closed, the engine is TOLD so, and only then is anything stopped or handed back. (A plugin
+// handed back to AUTO while its page still counted as open was woken again at once: leaving ACARS left the radio silent for 30 s.)
+struct SwitchSteps {
+    std::function<void()> closePages;                              // empty: no page to close
+    std::function<void()> reportPages;                             // the plugin-use table, sent now
+    std::function<void(const std::vector<Act>&)> act;
+    std::function<void(const PluginOp&)> run;
+};
+void runSwitch(const SwitchPlan& plan, const SwitchSteps& steps);
+
+// THE KEYS OF A PLUGIN'S PAGE (MAIN, 16 Dec 2026: DAB was a page of instructions naming keys that were not there). What Standard shows for the plugin, pressed by the same commands: its
+// presets (the top of its page), then its own command keys (its page's plate).
+struct FaceKey {
+    std::string label;
+    bool lit = false;       // a preset the receiver is on
+    bool preset = false;    // else a command key
+    int index = 0;          // into PluginRow::presets, or into plateCommands(PluginRow::commands)
+};
+struct FaceKeys {
+    std::vector<FaceKey> keys;
+    bool askTune = false;   // the plugin may ask to move the receiver and may not yet: the question is shown beside its keys, never granted by itself
+};
+FaceKeys faceKeysOf(const slintkit::PluginRow& r, double centreHz, double tunedHz);
+// The sample rate to set when the page is opened: the one the engine says the plugin is waiting for, if the radio offers it; else 0.
+double faceRateToSet(const slintkit::PluginRow& r, const std::vector<double>& offeredHz);
 
 // THE VIEW AND THE RAIL CHOICE. Whether the Simple view is up (the saved choice) and which rail item is chosen. Switching the view never acts on the engine, so a radio that plays keeps playing.
 class Session {

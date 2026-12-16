@@ -603,6 +603,25 @@ void testTwoSticksAreToldApartInTheList() {
     CHECK(s.radios[1].radio.name == "RTL-SDR (RTL2832U)");
 }
 
+// 0.99.122: the radio the person picked is remembered by its device, so it stays picked when another of the same model is pulled out.
+void testThePickStaysWithItsDevice() {
+    Fixture f;
+    addRtl(f.w.inv, "USB\\RTL\\1", /*winusb=*/true);
+    addRtl(f.w.inv, "USB\\RTL\\2", /*winusb=*/true);
+    addRtl(f.w.inv, "USB\\RTL\\3", /*winusb=*/true);
+    f.w.inv.usb[3].description = "Blog V4L";   // the second stick
+    f.go(8);
+    CHECK(f.s().radios.size() == 3);
+    CHECK(f.rc->selectRadio(1));
+    f.w.inv.usb.erase(f.w.inv.usb.begin(), f.w.inv.usb.begin() + 3);   // the first is pulled out
+    f.rc->deviceChanged();
+    run(*f.rc, f.w, 60, 500);
+    const sc::Snapshot s = f.s();
+    CHECK(s.radios.size() == 2);
+    CHECK(s.selected >= 0 && s.selected < static_cast<int>(s.radios.size()));
+    if (s.radios.size() == 2 && s.selected >= 0) { CHECK(s.radios[static_cast<std::size_t>(s.selected)].radio.name == "RTL-SDR Blog V4L (RTL2832U)"); }
+}
+
 void testInstallForOneRowOfSeveral() {
     Fixture f;
     addRtl(f.w.inv, "USB\\RTL\\1", /*winusb=*/true);    // good
@@ -949,6 +968,7 @@ int main() {
     testSeveralRadiosAreListedTestedAndTheFirstUsableIsPreselected();
     testInstallForOneRowOfSeveral();
     testTwoSticksAreToldApartInTheList();
+    testThePickStaysWithItsDevice();
     testInstallForRefusedKeepsTheListAndSaysSo();
     testTheChoiceSurvivesARecheck();
     testWhenNoRadioIsGoodTheClosestToWorkingIsShown();

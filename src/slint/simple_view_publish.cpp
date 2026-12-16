@@ -78,7 +78,10 @@ void SimpleViewPublisher::setSimple(bool simple) {
 
 void SimpleViewPublisher::release(bool leaving) {
     kit_.faceRelease(leaving);
-    if (leaving) { shownFile_.clear(); }
+    if (leaving) {
+        shownFile_.clear();
+        rateSetFor_.clear();
+    }
 }
 
 void SimpleViewPublisher::wire() {
@@ -97,6 +100,8 @@ void SimpleViewPublisher::wire() {
     g.set_stations(chipRows_.model());
     g.set_sel_facts(factRows_.model());
     g.on_show_all([this] { setSimple(false); });
+    g.on_face_key([this](int i) { pressFaceKey(i); });
+    g.on_face_allow([this] { if (!shownFile_.empty()) { plugins_.setGrant(shownFile_, 1, true); } });   // the person's own press: the grant of the plugin's page
     g.on_pick([this](slint::SharedString id) { pick(std::string(id)); });
     g.on_search([this](slint::SharedString typed) { typed_ = std::string(typed); sigs_.erase("more"); });
     g.on_tune_typed([this](slint::SharedString typed) {
@@ -192,9 +197,13 @@ void SimpleViewPublisher::carryOut(const std::string& id) {
         if (const foxsdr::slintkit::PluginRow* row = foxsdr::slintkit::rowByFile(plugins_.lists().rows, file)) { noteRecent(memory_, row->runId.empty() ? row->file : row->runId); }
     }
     // the pages of the activity being left are closed, so a plugin left on Auto goes back to sleep
-    if (!shownFile_.empty() && shownFile_ != file) { release(true); }
-    if (hooks_.act && !plan.first.empty()) { hooks_.act(plan.first); }
-    for (const PluginOp& op : plan.ops) {
+    SwitchSteps steps;
+    if (!shownFile_.empty() && shownFile_ != file) {
+        steps.closePages = [this] { release(true); };
+        steps.reportPages = [this] { plugins_.reportPluginUse(); };
+    }
+    steps.act = hooks_.act;
+    steps.run = [this](const PluginOp& op) {
         switch (op.kind) {
             case PluginOpKind::Stop:
                 if (op.endMute) { plugins_.stopList({op.file}, true); }
@@ -203,8 +212,8 @@ void SimpleViewPublisher::carryOut(const std::string& id) {
             case PluginOpKind::RunMode: plugins_.setRunMode(op.file, op.mode); break;
             case PluginOpKind::Start: plugins_.startStop(op.file, false); break;
         }
-    }
-    if (hooks_.act && !plan.last.empty()) { hooks_.act(plan.last); }
+    };
+    runSwitch(plan, steps);
     keepMemory();
     sigs_.clear();
 }
@@ -437,14 +446,14 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
         in.push_back(std::move(a));
     }
     const std::vector<AircraftRow> rows = aircraftListOf(in, home, units);
-    std::size_t placed = 0;
-    for (const AircraftRow& r : rows) { if (r.placed) { ++placed; } }
     const AircraftRow* chosen = nullptr;
     for (const AircraftRow& r : rows) { if (!selected.empty() && r.id == selected) { chosen = &r; } }
-    std::string sig = std::to_string(placed) + "|" + farthestText(rows, units);
+    const std::string head = aircraftCountText(rows, home.known);
+    const std::string hint = aircraftHintText(rows, chosen != nullptr);
+    std::string sig = head + "|" + hint + "|" + farthestText(rows, units);   // the very words shown, so that none of them can go stale
     if (chosen != nullptr) { sig += "|" + chosen->flight + chosen->type + chosen->height + chosen->speed + chosen->distance + chosen->direction; }
     if (!changed("aircraft", sig)) { return; }
-    g.set_count_text(ss(aircraftCountText(placed)));
+    g.set_count_text(ss(head));
     g.set_farthest_text(ss(farthestText(rows, units)));
     g.set_have_selected(chosen != nullptr);
     if (chosen != nullptr) {
@@ -464,7 +473,43 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
         add(cascade::i18n::tr("Direction"), chosen->direction);
         factRows_.set(facts);
     }
-    g.set_hint_text(ss(chosen != nullptr ? std::string() : std::string(cascade::i18n::tr("Choose an aircraft in the list to see its details."))));
+    g.set_hint_text(ss(hint));
+}
+
+// THE PAGE'S KEYS and, once per opening, the rate the plugin waits for (only one the radio offers; a person's later choice is not fought)
+void SimpleViewPublisher::publishFaceKeys(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state) {
+    const FaceKeys face = faceKeysOf(row, state.centreHz, state.tunedHz);
+    std::string sig = face.askTune ? "?" : "";
+    for (const FaceKey& k : face.keys) { sig += k.label + (k.lit ? "*" : "") + (k.preset ? "p" : "c") + ";"; }
+    if (changed("face-keys", sig)) {
+        std::vector<::SimpleChip> chips;
+        for (const FaceKey& k : face.keys) {
+            ::SimpleChip c{};
+            c.label = ss(k.label);
+            c.accessible = ss(k.label);
+            c.on = k.lit;
+            chips.push_back(std::move(c));
+        }
+        auto& g = ui_.global<::SimpleView>();
+        g.set_face_keys(std::make_shared<slint::VectorModel<::SimpleChip>>(std::move(chips)));
+        g.set_face_ask(ss(face.askTune ? std::string(cascade::i18n::tr("Allow it to move the receiver")) : std::string()));
+    }
+    const double rate = faceRateToSet(row, plugins_.lists().sampleRatesHz);
+    if (rate > 0.0 && rateSetFor_ != row.file) {
+        rateSetFor_ = row.file;
+        plugins_.submit(cascade::core::cmd::makeNum(FOXAPI_OP_SET_SAMPLE_RATE, rate));
+    }
+}
+
+// A KEY OF THE PAGE, PRESSED: the same commands as on the plugin's Standard page
+void SimpleViewPublisher::pressFaceKey(int index) {
+    const foxsdr::slintkit::PluginRow* r = foxsdr::slintkit::rowByFile(plugins_.lists().rows, shownFile_);
+    if (r == nullptr) { return; }
+    const FaceKeys face = faceKeysOf(*r, state_.centreHz, state_.tunedHz);
+    if (index < 0 || index >= static_cast<int>(face.keys.size())) { return; }
+    const FaceKey k = face.keys[static_cast<std::size_t>(index)];
+    if (k.preset) { plugins_.applyPreset(r->file, r->presets[static_cast<std::size_t>(k.index)]); }
+    else { kit_.pressPlateKey(r->file, k.index); }
 }
 
 void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverState& state) {
@@ -479,6 +524,7 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
             g.set_face_running(false);
             g.set_face_can_run(false);
             g.set_face_note(ss(cascade::i18n::tr("Nothing to show at the moment.")));
+            publishFaceKeys({}, state);
         }
         return;
     }
@@ -506,6 +552,9 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
         g.set_face_can_run(key != foxsdr::slintkit::SimpleKey::None);
         g.set_face_note(ss(index < 0 ? (running ? std::string(cascade::i18n::tr("Waiting for the first results...")) : std::string(cascade::i18n::tr("Press Start to see results here."))) : std::string()));
         sigs_.erase("aircraft");
+    }
+    if (kind != FaceKind::Aircraft) {
+        publishFaceKeys(row, state);
     }
     if (kind == FaceKind::Aircraft) {
         kit_.faceFrameMap(row.file, haveHome, state.rxLatDeg, state.rxLonDeg);   // once per opening: around the receiver, or around what is heard

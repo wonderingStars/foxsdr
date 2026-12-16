@@ -310,7 +310,36 @@ void noteRecent(Memory& m, const std::string& runId) {
     if (m.recent.size() > kShortList) { m.recent.resize(kShortList); }
 }
 
+// ---- the keys of a plugin's page ----
+FaceKeys faceKeysOf(const slintkit::PluginRow& r, double centreHz, double tunedHz) {
+    FaceKeys out;
+    if (!r.loaded) { return out; }
+    for (std::size_t i = 0; i < r.presets.size(); ++i) {
+        out.keys.push_back({r.presets[i].label, slintkit::presetLit(r.presets[i], centreHz, tunedHz), true, static_cast<int>(i)});
+    }
+    if (r.stopped) { return out; }   // a stopped plugin has no keys of its own (as on its Standard page)
+    const std::vector<cascade::core::HostCommand> plate = cascade::core::plateCommands(r.commands);
+    for (std::size_t i = 0; i < plate.size(); ++i) { out.keys.push_back({plate[i].label, false, false, static_cast<int>(i)}); }
+    out.askTune = !plate.empty() && (r.caps & CASCADE_CAP_HOST_CLIENT) != 0u && !r.tuneAllowed;
+    return out;
+}
+
+double faceRateToSet(const slintkit::PluginRow& r, const std::vector<double>& offeredHz) {
+    if (!(r.wantRateHz > 0.0)) { return 0.0; }
+    for (const double hz : offeredHz) { if (std::fabs(hz - r.wantRateHz) <= 1.0) { return r.wantRateHz; } }
+    return 0.0;
+}
+
 // ---- switching ----
+void runSwitch(const SwitchPlan& plan, const SwitchSteps& steps) {
+    if (steps.closePages) {
+        steps.closePages();
+        if (steps.reportPages) { steps.reportPages(); }   // BEFORE any stop or hand-back below
+    }
+    if (steps.act && !plan.first.empty()) { steps.act(plan.first); }
+    for (const PluginOp& op : plan.ops) { if (steps.run) { steps.run(op); } }
+    if (steps.act && !plan.last.empty()) { steps.act(plan.last); }
+}
 SwitchPlan planSwitch(Memory& m, const std::vector<PluginRow>& rows, const std::vector<std::string>& muteFiles, const RadioIn& radio, const std::string& toId) {
     SwitchPlan plan;
     std::string toFile;
@@ -644,10 +673,17 @@ std::vector<AircraftRow> aircraftListOf(const std::vector<AircraftIn>& in, const
     return rows;
 }
 
-std::string aircraftCountText(std::size_t placed) {
-    if (placed == 0) { return cascade::i18n::tr("No aircraft heard so far"); }
-    if (placed == 1) { return cascade::i18n::tr("1 aircraft near you"); }
-    return cc::formatText(cascade::i18n::tr("%zu aircraft near you"), placed);
+std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKnown) {
+    const std::size_t n = rows.size();   // every aircraft in the list: one heard without a position is heard all the same
+    if (n == 0) { return cascade::i18n::tr("No aircraft heard so far"); }
+    if (n == 1) { return homeKnown ? cascade::i18n::tr("1 aircraft near you") : cascade::i18n::tr("1 aircraft heard"); }
+    return cc::formatText(homeKnown ? cascade::i18n::tr("%zu aircraft near you") : cascade::i18n::tr("%zu aircraft heard"), n);   // "near you" only with a position of the person's own
+}
+
+std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen) {
+    const bool anyPlaced = std::any_of(rows.begin(), rows.end(), [](const AircraftRow& r) { return r.placed; });
+    if (!rows.empty() && !anyPlaced) { return cascade::i18n::tr("No position received from any aircraft heard, so the map shows none."); }
+    return chosen ? std::string() : std::string(cascade::i18n::tr("Choose an aircraft in the list to see its details."));
 }
 
 std::string farthestText(const std::vector<AircraftRow>& rows, cc::access::UnitSystem units) {

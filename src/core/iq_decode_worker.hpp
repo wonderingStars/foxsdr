@@ -1,9 +1,12 @@
-// THE I/Q DECODERS' OWN THREADS (0.99.119).
+// THE DECODERS' OWN THREADS (I/Q since 0.99.119; audio-input decoders since 0.99.122, lane SF2).
 //
 // A plugin's I/Q decoder used to be called inline on the DSP thread, so the time the radio's own samples had to wait was the sum of
 // every awake decoder's process(). Now the DSP thread copies the block into a bounded queue per decoder handle (a DecodeLane) and goes
 // back to the radio; one thread per plugin (a DecodeWorker) takes the blocks out and makes the calls. A queue that is full costs THAT
 // plugin the block, and nobody else anything.
+//
+// AUDIO-INPUT DECODERS (CascadeDecoderApi, and an image decoder that takes audio) were still called inline, on the thread that also makes the
+// sound: one 200 ms process() left the speakers 200 ms without samples. They have a lane too, of mono samples (setMonoInput).
 //
 // WHAT THE PLUGIN INTERFACE PROMISED STILL HOLDS (plugin_abi.h; nothing in it changes):
 //   - process(), retune() and poll_text() of a handle are never concurrent, and neither are active() and pull() of its AUDIO_OUT:
@@ -52,9 +55,13 @@ public:
 
     DecodeLane(fault::Slot* slot, const CascadeIqDecoderApi* api, void* handle, double rateHz, double centreHz);
     DecodeLane(fault::Slot* slot, const CascadeImageDecoderApi* api, void* handle, double rateHz, double centreHz);
+    DecodeLane(fault::Slot* slot, const CascadeDecoderApi* api, void* handle, double rateHz);   // audio input: one float a frame
     DecodeLane(const DecodeLane&) = delete;
     DecodeLane& operator=(const DecodeLane&) = delete;
 
+    // An image decoder that takes audio: one float a frame, not an I/Q pair. Before the first push.
+    void setMonoInput() { inputFloats_ = 1; }
+    bool monoInput() const { return inputFloats_ == 1; }
     // The handle also answers for the plugin's AUDIO_OUT. Before the worker starts.
     void setAudio(const CascadeAudioOutApi* api);
 
@@ -74,7 +81,7 @@ public:
     // readings; takeCostNs() belongs to the log digest and must not be disturbed).
     std::uint64_t totalCostNs() const { return totalCostNs_.load(std::memory_order_relaxed); }
     // How full the queue is, 0.0 to 1.0 of what it may hold (read from the worker's thread; the number is the consumer's own view).
-    double queueFill() const { return depthFrames_ == 0 ? 0.0 : static_cast<double>(data_.size() / 2) / static_cast<double>(depthFrames_); }
+    double queueFill() const { return depthFrames_ == 0 ? 0.0 : static_cast<double>(data_.size() / inputFloats_) / static_cast<double>(depthFrames_); }
 
     // The size of the last picture taken from this handle: what a click is checked against.
     void setPictureSize(std::uint32_t width, std::uint32_t height) {
@@ -105,8 +112,10 @@ private:
     DecodeLane(fault::Slot* slot, void* handle, double rateHz, double centreHz);
 
     fault::Slot* const slot_;
-    const CascadeIqDecoderApi* iq_ = nullptr;        // exactly one of these two is set
+    const CascadeIqDecoderApi* iq_ = nullptr;        // exactly one of these three is set
     const CascadeImageDecoderApi* image_ = nullptr;
+    const CascadeDecoderApi* decoder_ = nullptr;
+    std::size_t inputFloats_ = 2;                    // floats a frame: 2 for I/Q, 1 for audio
     const CascadeAudioOutApi* audioApi_ = nullptr;
     void* const handle_;
 

@@ -57,6 +57,8 @@ export global SimpleView {
     in property <bool> face-running;                  // the plugin runs: its one key says Stop
     in property <string> face-note;                   // why nothing shows, in one line ("" none)
     in property <bool> face-can-run: true;
+    in property <[SimpleChip]> face-keys;             // the plugin's presets and command keys, as its Standard page has them ("on": the preset the receiver is on)
+    in property <string> face-ask;                    // "" none; the grant the plugin's keys need, asked as one key
     in property <string> count-text;                  // the Aircraft head
     in property <string> farthest-text;
     in property <bool> have-selected;
@@ -71,6 +73,8 @@ export global SimpleView {
     // the Radio face's spectrum strip reports the size it really has, so the host paints for it
     // the keys
     callback show-all();
+    callback face-key(int);
+    callback face-allow();
     callback pick(string);
     callback search(string);
     callback play-toggled();
@@ -602,6 +606,33 @@ component SimpleGenericFace inherits Rectangle {
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.face-note != "" && SimpleView.page-index >= 0 : Text { text: SimpleView.face-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
+        if SimpleView.face-ask != "" : HorizontalLayout {
+            alignment: start;
+            Key { height: 44px; min-w: 220px; label: SimpleView.face-ask; clicked => { SimpleView.face-allow(); } }
+        }
+        // the plugin's keys: three rows at most on screen, the rest a scroll away, so that the page under them stays
+        if SimpleView.face-keys.length > 0 : keys-box := Rectangle {
+            property <int> cols: max(1, floor((self.width + 8px) / 208px));
+            property <int> rows: ceil(SimpleView.face-keys.length / self.cols);
+            property <length> key-w: (self.width - (self.cols - 1) * 8px) / self.cols;
+            height: min(self.rows, 3) * 52px - 8px;
+            min-width: 0px;
+            Flickable {
+                viewport-height: keys-box.rows * 52px - 8px;
+                for key[i] in SimpleView.face-keys : Key {
+                    x: mod(i, keys-box.cols) * (keys-box.key-w + 8px);
+                    y: floor(i / keys-box.cols) * 52px;
+                    width: keys-box.key-w;
+                    height: 44px;
+                    shrinkable: true;
+                    label: key.label;
+                    accessible-label: key.accessible;
+                    tooltip: key.accessible;
+                    on: key.on;
+                    clicked => { SimpleView.face-key(i); }
+                }
+            }
+        }
         SimplePageHost { pages: root.pages; vertical-stretch: 1; }
     }
 }

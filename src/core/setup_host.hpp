@@ -237,6 +237,9 @@ FinishResult applyFinish(const SetupOutcome& outcome, const FinishPorts& ports);
 bool readCurrentSettings(const std::string& configPath, const std::string& pluginsDir, const std::function<bool(const std::string& view3d)>& simpleViewOn, bool handedFromClassic,
                          CurrentSettings& out);
 
+// A new person's finished setup with the Classic look: the new window hands over before it opens (setup_win_run.cpp runAtStart).
+inline bool newPersonGoesToClassic(bool finished, Look look) { return finished && look == Look::Classic; }
+
 // After the first-time setup: is a radio left in use that the station search should take? Finished with a working radio, or closed before the end with one selected.
 inline bool setupLeavesARadioPlaying(bool firstTimeSetup, bool finished, bool playing, bool leftSelected) { return firstTimeSetup && ((finished && playing) || leftSelected); }
 
@@ -322,6 +325,8 @@ private:
     unsigned fedRuns_ = 0;
     bool installPending_ = false;
     bool welcome_ = false;
+    bool lookPicked_ = false;                                  // the Look page was pressed in this run
+    void keepLookOnClose();
     bool sheetAsk_ = false;
     bool sheetFix_ = false;
     bool closed_ = false;

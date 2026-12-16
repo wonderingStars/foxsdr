@@ -295,7 +295,22 @@ void aircraft() {
     if (list.size() == 4u) { CHECK(list[0].id == "near" && list[1].id == "mid" && list[2].id == "far" && list[3].id == "N"); }
     CHECK(aircraftListOf({}, home, UnitSystem::Metric).empty());
     // the head and the farthest heard
-    CHECK(aircraftCountText(0) == "No aircraft heard so far" && aircraftCountText(1) == "1 aircraft near you" && aircraftCountText(7) == "7 aircraft near you");
+    // the head counts EVERY aircraft in the list, with a position or without one, and says "near you" only when the person's own position is set
+    {
+        AircraftRow placedRow, noPlace;
+        placedRow.placed = true;
+        const std::vector<AircraftRow> none, one{noPlace}, three{placedRow, noPlace, noPlace};
+        CHECK(aircraftCountText(none, false) == "No aircraft heard so far" && aircraftCountText(none, true) == "No aircraft heard so far");
+        CHECK(aircraftCountText(one, false) == "1 aircraft heard" && aircraftCountText(one, true) == "1 aircraft near you");
+        CHECK(aircraftCountText(three, false) == "3 aircraft heard" && aircraftCountText(three, true) == "3 aircraft near you");
+        // the line under the map says why it is empty when nothing heard has a position, chosen or not
+        const std::string choose = "Choose an aircraft in the list to see its details.";
+        const std::string unsent = "No position received from any aircraft heard, so the map shows none.";
+        CHECK(aircraftHintText(none, false) == choose);
+        CHECK(aircraftHintText(one, false) == unsent && aircraftHintText(one, true) == unsent);
+        CHECK(aircraftHintText(three, false) == choose);
+        CHECK(aircraftHintText(three, true).empty());
+    }
     const std::string far = farthestText(list, UnitSystem::Metric);
     CHECK(far.rfind("Farthest heard: ", 0) == 0 && far.find("km") != std::string::npos);
     CHECK(farthestText({}, UnitSystem::Metric).empty());
@@ -839,6 +854,105 @@ void switching() {
 
 }  // namespace
 
+// LEAVING AN ACTIVITY GIVES THE SOUND BACK AT ONCE (MAIN, 16 Dec 2026: the next page said "ACARS has the sound" for 30 s). The engine knows only what was last REPORTED to it: a plugin
+// handed back to AUTO while its page still counts as open is woken again, and ACARS takes the sound while awake.
+void leavingGivesTheSoundBack() {
+    std::vector<PluginRow> rows = fullSet(20);
+    const std::string acars = rows[2].file, adsb = rows[1].file;
+    rows[2].asleep = true;
+    rows[1].asleep = true;
+    Memory m;
+    (void)planSwitch(m, rows, {}, onFm(), railIdOf(acars));
+    rows[2].asleep = false;
+    rows[2].runMode = 1;
+    const SwitchPlan leave = planSwitch(m, rows, {acars}, onFm(), railIdOf(adsb));
+    bool pageOpen = true, engineThinksOpen = true, wokenAgain = false;
+    std::string order;
+    SwitchSteps steps;
+    steps.closePages = [&] { pageOpen = false; order += "close;"; };
+    steps.reportPages = [&] { engineThinksOpen = pageOpen; order += "report;"; };
+    steps.act = [&](const std::vector<Act>&) { order += "act;"; };
+    steps.run = [&](const PluginOp& o) {
+        order += o.kind == PluginOpKind::Stop ? (o.endMute ? "stop-sound;" : "stop;") : o.kind == PluginOpKind::Start ? "start;" : "mode;";
+        if (o.kind == PluginOpKind::RunMode && o.mode == 0 && o.file == acars && engineThinksOpen) { wokenAgain = true; }
+    };
+    runSwitch(leave, steps);
+    CHECK(!wokenAgain);
+    CHECK(order.rfind("close;report;", 0) == 0);
+    CHECK(order.find("stop-sound;mode;start;") != std::string::npos);   // the same command as the key "Stop ACARS and resume sound", then handed back
+    // a plugin the person started elsewhere (pinned before Simple came to it) is left alone
+    Memory other;
+    std::vector<PluginRow> theirs = fullSet(20);
+    theirs[2].asleep = false;
+    theirs[2].runMode = 1;
+    (void)planSwitch(other, theirs, {theirs[2].file}, onFm(), railIdOf(theirs[2].file));
+    order.clear();
+    runSwitch(planSwitch(other, theirs, {theirs[2].file}, onFm(), railIdOf(theirs[1].file)), steps);
+    CHECK(order.find("stop") == std::string::npos && order.find("mode") == std::string::npos);
+    // no page to close: nothing to report, and the steps still run
+    SwitchSteps bare;
+    int ran = 0, told = 0;
+    bare.run = [&](const PluginOp&) { ++ran; };
+    bare.reportPages = [&] { ++told; };
+    runSwitch(leave, bare);
+    CHECK(ran == 3);
+}
+
+// THE KEYS OF A PLUGIN'S PAGE: presets and command keys, the grant question, and the rate (made-up plugin)
+void pluginKeys() {
+    PluginRow r = fullSet(20)[3];
+    r.loaded = true;
+    r.stopped = false;
+    r.presets.clear();
+    r.commands.clear();
+    const FaceKeys none = faceKeysOf(r, 100e6, 100e6);
+    CHECK(none.keys.empty() && !none.askTune);   // a plugin with neither looks as it did
+    foxsdr::slintkit::Preset a;
+    a.hz = 225.648e6;
+    a.deviceCentre = true;
+    a.label = "DAB 12B";
+    foxsdr::slintkit::Preset b = a;
+    b.hz = 227.36e6;
+    b.label = "DAB 12C";
+    r.presets = {a, b};
+    cascade::core::HostCommand scan;
+    scan.id = 1;
+    scan.label = "SCAN BAND III";
+    cascade::core::HostCommand next;
+    next.id = 2;
+    next.label = "NEXT STATION";
+    r.commands = {scan, next};
+    r.caps |= CASCADE_CAP_HOST_CLIENT;
+    r.tuneAllowed = false;
+    const FaceKeys k = faceKeysOf(r, 227.36e6, 227.36e6);
+    CHECK(k.keys.size() == 4u);
+    if (k.keys.size() == 4u) {
+        CHECK(k.keys[0].preset && k.keys[0].index == 0 && k.keys[0].label == "DAB 12B" && !k.keys[0].lit);
+        CHECK(k.keys[1].preset && k.keys[1].index == 1 && k.keys[1].lit);
+        CHECK(!k.keys[2].preset && k.keys[2].index == 0 && k.keys[2].label == "SCAN BAND III");
+        CHECK(!k.keys[3].preset && k.keys[3].index == 1 && k.keys[3].label == "NEXT STATION");
+    }
+    CHECK(k.askTune);   // not granted: the question is there, and nothing is granted by asking
+    r.tuneAllowed = true;
+    CHECK(!faceKeysOf(r, 0.0, 0.0).askTune);
+    r.tuneAllowed = false;
+    r.stopped = true;   // stopped: the presets stay (pressing one starts it, as in Standard), the plugin's own keys are gone
+    const FaceKeys stopped = faceKeysOf(r, 0.0, 0.0);
+    CHECK(stopped.keys.size() == 2u && !stopped.askTune);
+    r.stopped = false;
+    r.commands.clear();
+    CHECK(!faceKeysOf(r, 0.0, 0.0).askTune);   // presets need no grant: the person presses them
+    r.caps &= ~static_cast<std::uint32_t>(CASCADE_CAP_HOST_CLIENT);
+    r.commands = {scan};
+    CHECK(!faceKeysOf(r, 0.0, 0.0).askTune);
+    // the rate
+    CHECK(faceRateToSet(r, {1.024e6, 2.048e6}) == 0.0);   // nothing waited for
+    r.wantRateHz = 2.048e6;
+    CHECK(faceRateToSet(r, {1.024e6, 2.048e6, 2.4e6}) == 2.048e6);
+    CHECK(faceRateToSet(r, {2.5e6, 10e6}) == 0.0);   // a radio without the rate is left as it is
+    CHECK(faceRateToSet(r, {}) == 0.0);
+}
+
 // WHERE THE AIRCRAFT MAP OPENS (the first "+" zooms round this centre, so it must not be the middle of the world)
 void framing() {
     const auto heardAt = [](double lat, double lon) { cascade::core::HostTrack h; h.t.latDeg = lat; h.t.lonDeg = lon; return h; };
@@ -1061,5 +1175,7 @@ int main() {
     framing();
     amBand();
     afterSoundStop();
+    leavingGivesTheSoundBack();
+    pluginKeys();
     return testSummary("test_slint_host_simple_view");
 }

@@ -77,6 +77,8 @@ private:
     void publishRail(const std::vector<RailItem>& rail);
     void publishRadio(const FoxReceiverState& state);
     void stepStation(int dir);                    // Previous / Next: through the FM list, or through WF1's AM list
+    void publishFaceKeys(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state);
+    void pressFaceKey(int index);
     void publishPlugin(const RailItem& item, const FoxReceiverState& state);
     void publishAircraft(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state);
     void feedStations(const FoxReceiverState& state);
@@ -118,6 +120,7 @@ private:
     bool resume_ = false;            // the first tick opens on what Simple left running
     std::map<std::string, std::string> sigs_;
     std::string shownFile_;          // the plugin whose page the face is drawing now ("" none)
+    std::string rateSetFor_;   // the page whose waited-for rate has been set, so that it is asked once per opening
     bool wired_ = false;
     bool wasUp_ = false;
     int face_ = 0;

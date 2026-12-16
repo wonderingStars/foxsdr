@@ -393,6 +393,8 @@ void testPinned() {
 }
 
 int main(int argc, char** argv) {
+    // These checks read a decoder's doing as soon as a block is fed: the audio decoders have their own thread since 0.99.122, so wait for it.
+    cascade::core::PluginRunner::setIqSettleForTest(true);
     if (argc < 2) {
         std::printf("usage: test_plugin_containment <fault probe module>\n");
         return 2;

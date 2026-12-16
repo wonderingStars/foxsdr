@@ -796,6 +796,7 @@ private:
     std::atomic<bool> openMirror_{false};
     std::atomic<bool> running_{false};
     std::atomic<double> sampleRateHz_{0.0};
+    std::atomic<std::size_t> usbFrameSamples_{0};  // a USB B200's samples per receive transfer (open), 0 for any other radio
     std::atomic<double> centerFrequencyHz_{0.0};
     // "No range" is lo > hi, not a separate bool — one sentinel pair instead
     // of a flag that could disagree with it. Reset to this exact pair by

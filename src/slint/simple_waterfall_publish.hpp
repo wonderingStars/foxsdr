@@ -41,6 +41,8 @@ struct Hooks {
     std::function<void(const float*, std::size_t, double centreHz, double spanHz)> feedStations;    // the FM stations found: the Simple view's own rule (simple_view_logic.hpp StationList)
     std::function<std::vector<Known>()> stations;
     std::function<void()> clearStations;
+    std::function<int()> source;                                                        // which kind of source it is: a change forgets what was found (unset: one source)
+    std::function<bool()> realStations;                                                 // false: the built-in test signal, on which nothing is a station (unset: true)
     std::function<std::string()> loadMemory;                                            // "f=94800000,a=909000" ("" none)
     std::function<void(const std::string&)> saveMemory;
     Region region;
@@ -120,6 +122,10 @@ public:
         in.bandwidthHz = s.bandwidthHz;
         in.demod = s.demodMode;
         in.reach = reach_;
+        in.source = hooks_.source ? hooks_.source() : 0;
+        in.realStations = !hooks_.realStations || hooks_.realStations();
+        const bool newSource = in.source != source_;
+        source_ = in.source;
         if ((s.rdsFlags & FOXAPI_RDS_PS_VALID) != 0u) {
             std::size_t n = 0;
             while (n < sizeof(s.rdsPs) && s.rdsPs[n] != '\0') { ++n; }
@@ -138,9 +144,11 @@ public:
                 in.binCount = info.copied;
                 in.frameCentreHz = info.centreHz;
                 in.frameSpanHz = info.spanHz;
-                if (hooks_.feedStations) { hooks_.feedStations(bins_.data(), info.copied, info.centreHz, info.spanHz); }
+                if (hooks_.feedStations && in.realStations) { hooks_.feedStations(bins_.data(), info.copied, info.centreHz, info.spanHz); }
             }
         }
+        // another source's stations are not this one's, and the test signal has none (a frame or two can arrive before the source is known)
+        if ((newSource || !in.realStations) && hooks_.clearStations) { hooks_.clearStations(); }
         if (hooks_.stations) { in.fmStations = hooks_.stations(); }
         if (hooks_.bookmarks) { in.bookmarks = hooks_.bookmarks(); }
         send(c_.tick(in, width()));
@@ -313,6 +321,7 @@ private:
     std::string marksSig_, ticksSig_, saved_;
     std::uint64_t seq_ = 0;
     int radio_ = 0;
+    int source_ = 0;       // the source kind last seen
     int ticks_ = 0;
     int frames_ = 0;
     bool shown_ = false;

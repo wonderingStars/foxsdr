@@ -479,7 +479,7 @@ export component MapPane inherits Rectangle {
                         background: row.color;
                     }
                 }
-                Text {
+                if !row.heading : Text {
                     text: row.label;
                     color: Theme.muted;
                     font-family: Theme.font-ui;
