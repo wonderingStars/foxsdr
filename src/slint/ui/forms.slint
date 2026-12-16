@@ -452,7 +452,7 @@ export component ReceiverControlCard inherits Rectangle {
         }
         for g[i] in root.stale : Rectangle {
             height: 4px + cb.height + 2px + sentence.preferred-height;
-            cb := Checkbox {
+            cb := Checkbox { follows: true;
                 x: 0px;
                 y: 4px;
                 width: parent.width;
@@ -659,7 +659,7 @@ export component RunKeys inherits Rectangle {
             tooltip: root.key-tooltip;
             clicked => { root.run-clicked(); }
         }
-        if root.mute-shown : Checkbox {
+        if root.mute-shown : Checkbox { follows: true;
             label: root.mute-text;
             checked: root.mutes;
             enabled: root.enabled;

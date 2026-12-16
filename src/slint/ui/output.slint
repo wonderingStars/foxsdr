@@ -12,8 +12,8 @@
 //                  text is Theme.fg, or Theme.chip-warn-fg (WARN) / Theme.chip-err-fg (ERROR) / Theme.dim (muted). 6 px of padding
 //                  above the first line and below the last. With no lines, `empty-text` ("Listening...") is the first line, dim.
 //                  FOLLOW: while `follow` is on, a line that arrives (the model grows) scrolls the view to the end, and so does turning
-//                  it on; scrolling up turns nothing off. `follow` is in-out: bind it two-way (`follow <=> page.follow`) or write it
-//                  back from `follow-toggled`, because the first click on the box replaces a one-way binding. A long line is cut at
+//                  it on; scrolling up turns nothing off. The box only asks (`follows`): the host writes
+//                  `follow` back from `follow-toggled`, and that moves the tick. A long line is cut at
 //                  the right edge with an ellipsis: a ListView cannot scroll sideways, so the sheet's horizontal strip is not built.
 //                  The preset row the sheet shows under the bar (the plugin's name and its preset keys) is the PresetBar's.
 //   PicturePane    the picture window's body: a status row (28 px: the status text, the Save as BMP key, the save note) over the
@@ -188,7 +188,7 @@ export component LogView inherits Rectangle {
     }
 
     // ---- the bar: 5 px above and below its 20 px of content, then the rule ----
-    follow-box := Checkbox {
+    follow-box := Checkbox { follows: true;
         x: root.pad-h;
         y: (root.bar-h - Theme.hairline - self.height) / 2;
         width: root.follow-shown ? 22px + follow-word.preferred-width + 4px : 0px;

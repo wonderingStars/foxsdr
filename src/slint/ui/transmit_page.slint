@@ -458,10 +458,10 @@ export component TransmitPage inherits Rectangle {
                 Text { text: root.model.lamp-word; color: root.model.lamp-tone == ChipTone.err ? Theme.chip-err-fg : root.model.lamp-tone == ChipTone.warn ? Theme.chip-warn-fg : Theme.faint;
                     font-size: Theme.font-body; font-weight: Theme.weight-semibold; vertical-alignment: center; }
             }
-            Checkbox { label: @tr("Allow remote transmit"); checked: root.model.remote-armed; enabled: root.model.key-enabled;
+            Checkbox { follows: true; label: @tr("Allow remote transmit"); checked: root.model.remote-armed; enabled: root.model.key-enabled;
                 tooltip: @tr("Lets the web remote's PTT key this transmitter while you are here.\nIt never latches, holds the key two seconds per press, and stops\nthe moment you untick this, close this page or the window stops.");
                 toggled(v) => { root.remote-toggled(v); } }
-            Checkbox { label: @tr("Listen while transmitting"); checked: root.model.monitor; enabled: root.model.key-enabled;
+            Checkbox { follows: true; label: @tr("Listen while transmitting"); checked: root.model.monitor; enabled: root.model.key-enabled;
                 tooltip: @tr("The Pluto is full duplex, so the receiver keeps running while\nyou transmit. This is whether you HEAR it - off by default,\nbecause a receiver on the frequency it is transmitting on is\na howl.");
                 toggled(v) => { root.monitor-toggled(v); } }
 
@@ -488,7 +488,7 @@ export component TransmitPage inherits Rectangle {
             if root.model.on-air-line != "" : NoteLine { text: root.model.on-air-line; tone: 2; }
             if root.model.refusal-line != "" : NoteLine { text: root.model.refusal-line; tone: 2; }
             if root.model.reason-line != "" : NoteLine { text: root.model.reason-line; tone: 1; }
-            Checkbox { label: @tr("DATA (flat)"); checked: root.model.data-flat;
+            Checkbox { follows: true; label: @tr("DATA (flat)"); checked: root.model.data-flat;
                 tooltip: @tr("A plugin's audio goes out as NFM with the pre-emphasis off, whatever\nmode is selected above: a data modem's tones must reach the far\nreceiver flat. Untick it to send the plugin's audio in the mode\nselected above instead. The microphone and the tone are never\naffected.");
                 toggled(v) => { root.data-flat-toggled(v); } }
 

@@ -170,7 +170,7 @@ export component GlobeBody inherits Rectangle {
                         }
                     }
                     // checkbox
-                    if c.kind == 1 : Checkbox {
+                    if c.kind == 1 : Checkbox { follows: true;
                         label: c.label;
                         checked: c.value != 0;
                         enabled: c.enabled;

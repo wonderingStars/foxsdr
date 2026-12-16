@@ -242,7 +242,7 @@ export component DemodScopeWindow inherits Rectangle {
                 LatchKey { label: "-"; enabled: !root.model.spectral && !root.model.auto-gain; accessible-label: @tr("Less gain"); clicked => { root.demod-gain(-1); } }
                 LatchKey { label: "+"; enabled: !root.model.spectral && !root.model.auto-gain; accessible-label: @tr("More gain"); clicked => { root.demod-gain(1); } }
                 VerticalLayout { alignment: center; Text { text: root.model.gain-text; font-size: Theme.font-small; font-family: Theme.font-mono; color: root.model.spectral ? Theme.disabled : Theme.digit; min-width: 84px; } }
-                VerticalLayout { alignment: center; Checkbox {
+                VerticalLayout { alignment: center; Checkbox { follows: true;
                     label: @tr("AUTO"); checked: root.model.auto-gain; enabled: !root.model.spectral;
                     tooltip: @tr("Ranges the attenuator to fit the signal, one detent at a\ntime. Turn it off to set the volts per division by hand.");
                     toggled(v) => { root.demod-auto(v); } } }
