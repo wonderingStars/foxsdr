@@ -831,6 +831,7 @@ int main(int argc, char** argv) {
     double menuHz = 0; int menuMarkerNear = -1;
     OutputRate outputRate;
     std::string simpleTrouble;     // ...and the chosen radio's own, for the Simple view (lane SV2)
+    auto simpleSource = foxsdr::simpleview::SourceKind::Radio;   // ...and whether it is a real radio at all (lane SV2)
     std::string dropSentence;      // the "samples are being dropped" sentence of the first radio that has an episode ("" none): core/drop_warning.hpp, fact.radio.<n>.dropNote (lane KM1)
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
     std::string faultSentence;   // (lane HL1) a stopped HPSDR stream's sentence, for the status bar
@@ -1153,6 +1154,8 @@ int main(int argc, char** argv) {
     foxsdr::simpleview::Hooks simpleHooks;
     simpleHooks.band = cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry());
     simpleHooks.radioTrouble = [&] { return simpleTrouble; };
+    simpleHooks.source = [&] { return simpleSource; };
+    simpleHooks.setupRadio = [&] { ui->invoke_menu_activated(612); };   // "Run the first-time setup again": it opens at the radio page
     simpleHooks.act = [&](const std::vector<foxsdr::simpleview::Act>& acts) {
         using K = foxsdr::simpleview::ActKind;
         for (const foxsdr::simpleview::Act& a : acts) {
@@ -4193,6 +4196,7 @@ int main(int argc, char** argv) {
             const int nRadios = world.fact("fact.radio.count", rc) ? std::max(1, std::atoi(rc.c_str())) : 1;
             dropSentence = cascade::core::dropwarn::firstSentence(static_cast<unsigned>(nRadios), [&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
             simpleTrouble = foxsdr::simpleview::radioTroubleLine(static_cast<int>(radios.selected) + 1, [&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
+            simpleSource = foxsdr::simpleview::sourceOf(static_cast<int>(radios.selected) + 1, [&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         {   // the MUTE lamp's key (lane FS2): its own state, and a sentence naming the saved key that does the same

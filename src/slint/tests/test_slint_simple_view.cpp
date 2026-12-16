@@ -610,5 +610,70 @@ int main() {
         }
     }
 
+    // ------------------------------------------------------------ 11. NO REAL RADIO (the built-in test signal): every face says so and offers the setup; no station is offered
+    {
+        int setups = 0;
+        G.on_setup_radio([&] { ++setups; });
+        G.set_radio_note(ss(""));
+        G.set_sound_stop_label(ss(""));
+        G.set_radio_trouble(ss(""));
+        G.set_rail(rail(true, false, false));
+        G.set_stations_title(ss("Stations found near you"));
+        G.set_stations_note(ss("Listening for stations."));
+        G.set_stations(modelOf(std::vector<SimpleChip>{}));
+        const std::string said = "No radio is in use. What you see and hear is FoxSDR's own test signal, not a real station.";
+        G.set_source_note(ss(said));
+        G.set_source_key(ss("Set up a radio"));
+        G.set_search_shown(false);
+        G.set_steps_shown(false);
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 900.f}}) {
+            for (const int face : {0, 1, 2}) {
+                G.set_face(face);
+                G.set_page_index(face == 2 ? 1 : 0);
+                Frame f = show(w, h);
+                f.savePng(shotDir() + "simple-test-signal-face" + std::to_string(face) + "-" + std::to_string(static_cast<int>(w)) + ".png");
+                const auto line = box(said, Role::Text);
+                CHECKV(line && line->x0 >= 248.f && line->x1 <= w + 0.5f && line->y1 <= h, "face %d at %.0f: the test-signal line is %s", face, w, line ? "off the window" : "missing");
+                const auto key = box("Set up a radio");
+                CHECKV(key && key->x1 <= w + 0.5f && key->y1 <= h && key->h() >= 40.f, "face %d at %.0f: no usable 'Set up a radio' key", face, w);
+                if (key && face == 0 && w < 1100.f) { clickOn(*key); CHECKV(setups == 1, "setup-radio %d", setups); }
+            }
+            G.set_face(0);
+            (void)show(w, h);
+            CHECKV(!box("Look for stations again").has_value() && !box("Previous station").has_value() && !box("Next station").has_value(), "station keys on the test signal at %.0f", w);
+            CHECKV(find("Stations found near you", Role::Text).empty() && find("Listening for stations.", Role::Text).empty(), "'near you' stands over the test signal at %.0f", w);
+            CHECKV(box("Quieter").has_value() && box("Louder").has_value() && box("Play").has_value(), "Play or the volume went with the station keys at %.0f", w);
+        }
+        // a recording or the sound card: said, no setup key; the keys that step stay
+        G.set_source_note(ss("This is a recording played from a file, not a live radio."));
+        G.set_source_key(ss(""));
+        G.set_steps_shown(true);
+        (void)show();
+        CHECKV(!find("This is a recording played from a file, not a live radio.", Role::Text).empty() && find("Set up a radio").empty(), "the recording line or its missing key");
+        CHECKV(box("Previous station").has_value() && !box("Look for stations again").has_value(), "a recording: step keys stay, the search goes");
+        // a real radio: nothing of it
+        G.set_source_note(ss(""));
+        G.set_search_shown(true);
+        (void)show();
+        CHECKV(find("This is a recording played from a file, not a live radio.", Role::Text).empty(), "the line stayed with a real radio");
+        CHECKV(box("Look for stations again").has_value() && !find("Stations found near you", Role::Text).empty(), "a real radio lost the station search");
+    }
+
+    // ------------------------------------------------------------ 12. the place strip names what it asks for before it says what it does with it
+    {
+        G.set_face(1);
+        G.set_page_index(0);
+        G.set_place_title(ss("Where you are"));
+        G.set_place_body(ss("It stays on this PC."));
+        G.set_place_key(ss("Tell FoxSDR where you are"));
+        (void)show();
+        const auto head = box("Where you are", Role::Text);
+        const auto body = box("It stays on this PC.", Role::Text);
+        CHECKV(head && body && head->y1 <= body->y0 + 0.5f, "no heading above the place sentence (%d %d)", head ? 1 : 0, body ? 1 : 0);
+        G.set_place_body(ss(""));
+        (void)show();
+        CHECKV(find("Where you are", Role::Text).empty(), "the heading stays without the strip");
+    }
+
     return testSummary("test_slint_simple_view");
 }
