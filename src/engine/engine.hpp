@@ -2279,6 +2279,7 @@ private:
         double offsetHz = 0.0;
         int mode = 0;
         double bandwidthHz = 0.0;
+        double rateHz = 0.0;       // the source's sample rate: put back where the retune itself changed it (not part of sameTune)
     };
     struct RetuneOffer {
         bool have = false;
@@ -2286,6 +2287,7 @@ private:
         std::size_t slot = 0;      // the radio
         TunedState before, after;
         std::string what;          // what it was retuned for: the plugin, the mode or the band
+        bool returning = false;    // GO BACK was pressed and the radio has not answered the old rate: the tune follows it; a hand on the tune drops it
     };
     RetuneOffer retuneOffer_;
     std::uint64_t retuneOfferVersion_ = 1;   // (the facts' fingerprint)
@@ -2296,6 +2298,7 @@ private:
     static bool isHandTuneCommand(const FoxCommand& c);
     static bool sameTune(const TunedState& a, const TunedState& b);
     FoxCommandResult retuneUndoOp(FoxCommandResult res);
+    void putTuneBack(const TunedState& to);                              // the scoped radio's mode, passband and tune, at whatever rate it now has
     bool& nrEnabled_ = receivers_[0]->nrEnabled_;
     float& nrStrength_ = receivers_[0]->nrStrength_;
     bool& notchEnabled_ = receivers_[0]->notchEnabled_;

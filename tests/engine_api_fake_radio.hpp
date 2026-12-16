@@ -85,6 +85,15 @@ inline std::atomic<double>& fakeRadioLandsAt() {
     return n;
 }
 // CF3: how long the fake driver takes over a gain write (a slow driver other than the SDRplay one).
+// A rate the radio refuses, and one it takes its time over (test_engine_api_retune_undo).
+inline std::atomic<bool>& fakeRadioRefusesRate() {
+    static std::atomic<bool> v{false};
+    return v;
+}
+inline std::atomic<int>& fakeRadioRateDelayMs() {
+    static std::atomic<int> v{0};
+    return v;
+}
 inline std::atomic<int>& fakeRadioGainDelayMs() {
     static std::atomic<int> n{0};
     return n;
@@ -173,6 +182,8 @@ public:
     double sampleRateHz() const override { return rate_; }
     bool setSampleRateHz(double hz) override {
         fakeRadioCalls().note("setSampleRateHz");
+        if (const int delay = fakeRadioRateDelayMs().load(); delay > 0) { std::this_thread::sleep_for(std::chrono::milliseconds(delay)); }
+        if (fakeRadioRefusesRate().load()) { return false; }
         const auto& r = rates();
         rate_ = *std::min_element(r.begin(), r.end(),
                                   [hz](double a, double b) { return std::fabs(a - hz) < std::fabs(b - hz); });
