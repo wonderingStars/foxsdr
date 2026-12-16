@@ -1,0 +1,13 @@
+#! frames=200 bank=1 sections=1:0 appfile=markers.json:markers-three.json FOXSDR_LANGUAGE=de
+# gaps1-markers-de: the Markers window in German. "Abstimmen" and "Lesezeichen" are wider than the classic keys column, and the fixed column put the remove key past
+# the sheet's edge at every window size (fix122 PI1 drive). Every key of a row is on the sheet, and the remove key removes. Close is the second one (the title bar's is the first).
+10 state count.freqMarkers == 3
++1 click "Markierungen"
++8 state markers.shown == 1
++1 expect "Abstimmen"#3 enabled equals "true"
++1 expect "Lesezeichen"#3 enabled equals "true"
++1 expect "Diese Markierung entfernen"#3 enabled equals "true"
++1 click "Diese Markierung entfernen"#2
++6 state count.freqMarkers == 2
++1 click "Schließen"#2
++4 state markers.shown == 0
