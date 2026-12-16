@@ -1578,6 +1578,7 @@ bool SoapySource::open(const std::string& args) {
                 autoGain_ = false;
                 freqCorrectionSupported_ = o.freqCorrectionSupported;
                 driverKey_ = driverKeyFromArgs(args);
+                usbB2xx_.store(driverKey_ == "uhd" && o.label.rfind("B2", 0) == 0, std::memory_order_relaxed);
             }
             {
                 std::lock_guard<std::mutex> lk(errorMutex_);
@@ -1808,6 +1809,7 @@ void SoapySource::clearDeviceInfo() noexcept {
     autoGain_ = false;
     freqCorrectionSupported_ = false;
     driverKey_ = "soapy";
+    usbB2xx_.store(false, std::memory_order_relaxed);
 }
 
 void SoapySource::abandonDeviceLocked() noexcept {

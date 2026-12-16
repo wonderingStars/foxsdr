@@ -191,11 +191,35 @@ public:
     std::string error() const override { return std::string(); }
 };
 
+// A radio that is nothing but its kind (RateSupply): section 14d reads which line the engine holds its share against.
+class KindSource final : public cascade::source::IqSource {
+public:
+    explicit KindSource(cascade::source::RateSupply k) : kind_(k) {}
+    bool start() override { return true; }
+    void stop() override {}
+    bool running() const override { return true; }
+    bool selfPaced() const override { return true; }
+    double sampleRateHz() const override { return 2000000.0; }
+    cascade::source::RateSupply rateSupply() const override { return kind_; }
+    bool setSampleRateHz(double) override { return false; }
+    double centerFrequencyHz() const override { return 100.0e6; }
+    bool setCenterFrequencyHz(double) override { return true; }
+    std::size_t read(std::complex<float>*, std::size_t) override { return 0; }
+    const char* name() const override { return "Kind test source"; }
+    const char* lastError() const override { return ""; }
+
+private:
+    cascade::source::RateSupply kind_;
+};
+
 }  // namespace
 
 namespace cascade::gui {
 
 struct AppWindowTestAccess {
+    static void useSource(AppWindow& a, cascade::source::RateSupply k) {
+        passseam::on(th::engine(a), [&] { th::engine(a).pipeline_.setSource(std::make_unique<KindSource>(k)); });
+    }
     // EVERY READ AND WRITE OF THE ENGINE GOES THROUGH THE SEAM (tests/pass_seam.hpp), as tests/test_converter_app_paths.cpp does.
     static cascade::sink::AudioOut& audio(AppWindow& a) { return th::engine(a).pipeline_.audio(); }
     static void closeMinute(AppWindow& a, double sourceShare = -1.0) {
@@ -1100,6 +1124,29 @@ int main() {
         CHECK(Access::leadNow(app) == 120);
         CHECK(logLinesAfter(kMark, "audio: buffer kept at 120 ms - 3 of the 3 starved callbacks came with receiver stops") == 1);
         CHECK(logLinesAfter(kMark, "came with receiver stops") == 1);
+    }
+
+    // --- 14d. THE LINE DEPENDS ON WHAT THE SOURCE IS (0.99.122, lane SF2) -----------------------------------------------------------------
+    // A USB 2 B200 at 10 MS/s delivers 61%: over the 0.6 line, so it was not called short, the buffer rose to 960 ms and a report said this
+    // computer fell behind. A USB radio whose unit is shown is held to 0.85; every other radio keeps 0.6.
+    {
+        th::TestWindow app;
+        cascade::sink::AudioOut& out = Access::audio(app);
+        out.close();
+        Access::useSource(app, cascade::source::RateSupply::UsbRadio);
+        starve(out, 5);
+        Access::closeMinute(app, 0.61);
+        CHECK(Access::leadNow(app) == 120);
+        CHECK(Access::healthNote(app).find("61%") != std::string::npos);
+        starve(out, 5);
+        Access::closeMinute(app, 0.90);                                   // over the line: judged as before
+        CHECK(Access::leadNow(app) == 240);
+        CHECK(Access::healthNote(app).empty());
+        Access::useSource(app, cascade::source::RateSupply::Radio);
+        starve(out, 5);
+        Access::closeMinute(app, 0.61);
+        CHECK(Access::leadNow(app) == 480);
+        CHECK(Access::healthNote(app).empty());
     }
 
     std::error_code gone;

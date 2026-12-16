@@ -50,6 +50,7 @@ struct AppWindowTestAccess {
     static void pollDspMinute(Engine& e) { e.pollDspMinute(); }
     static void noteStop(Engine& e) { ++e.rx().receiverStops_; }
     static void setKind(Engine& e, const std::string& kind) { e.rx().sourceKind_ = kind; }
+    static double share(Engine& e, double elapsedS) { return e.audioMinuteSourceShare(elapsedS); }
     static void arm(Engine& e) { e.armDropWarn(); }   // what pollDspMinute does the moment the minute clock arms
 };
 }  // namespace cascade::gui
@@ -98,7 +99,12 @@ public:
     void stop() override {}
     bool running() const override { return true; }
     bool selfPaced() const override { return true; }
-    double sampleRateHz() const override { return 2000000.0; }
+    double sampleRateHz() const override { return rateHz_; }
+    cascade::source::RateSupply rateSupply() const override { return kind_; }
+    void describe(cascade::source::RateSupply k, double rateHz) {
+        kind_ = k;
+        rateHz_ = rateHz;
+    }
     bool setSampleRateHz(double) override { return false; }
     double centerFrequencyHz() const override { return 100.0e6; }
     bool setCenterFrequencyHz(double) override { return true; }
@@ -125,6 +131,8 @@ private:
     std::mutex m_;
     std::uint64_t budget_ = 0;
     std::atomic<std::uint64_t> delivered_{0};
+    cascade::source::RateSupply kind_ = cascade::source::RateSupply::Radio;   // set before the source is installed
+    double rateHz_ = 2000000.0;
 };
 
 template <typename Pred>
@@ -159,12 +167,13 @@ struct Rig {
     Engine eng;
     BudgetSource* src = nullptr;
     std::unique_ptr<testing::Session> session;
-    Rig() {
+    explicit Rig(cascade::source::RateSupply kind = cascade::source::RateSupply::Radio, double rateHz = 2000000.0) {
         eng.configureApi(kHooks);
         eng.initialise();
         eng.controlPass();
         session = std::make_unique<testing::Session>(api(), eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
         auto owned = std::make_unique<BudgetSource>();
+        owned->describe(kind, rateHz);
         src = owned.get();
         Access::pipeline(eng).setSource(std::move(owned));
         Access::pipeline(eng).start();
@@ -295,6 +304,21 @@ int main() {
         CHECK_EQ(r.note(), std::string("1 saver radio"));
         CHECK(logCount("advice=saver source=radio") >= 1);
         cascade::core::setBatterySaverForTest(0);
+    }
+
+    using cascade::source::RateSupply;
+    constexpr double kRate = 20000.0;   // a slow stand-in: a minute is 1.2 million samples
+    {   // I: THE SOUND'S MINUTE judges a radio's share and nothing else's
+        for (const RateSupply kind : {RateSupply::NotARadio, RateSupply::Radio, RateSupply::UsbRadio}) {
+            Rig r(kind, kRate);
+            (void)Access::share(r.eng, 60.0);   // the marks
+            r.src->grant(r.ring() / 2);
+            CHECK(waitFor([&] { return r.src->delivered() >= r.ring() / 2; }));
+            const double s = Access::share(r.eng, 60.0);
+            if (kind == RateSupply::NotARadio) { CHECK(s < 0.0); }
+            else { CHECK(s >= 0.0); }
+            CHECK(Access::share(r.eng, 90.0) < 0.0);   // longer than a minute (a PC that slept): not judged
+        }
     }
 
     std::error_code ec;

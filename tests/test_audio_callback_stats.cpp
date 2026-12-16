@@ -14,6 +14,21 @@
 #include <thread>
 #include <vector>
 
+#include "source/airspy_source.hpp"
+#include "source/airspyhf_source.hpp"
+#include "source/fobos_source.hpp"
+#include "source/hackrf_source.hpp"
+#include "source/hydrasdr_source.hpp"
+#include "source/iq_file_source.hpp"
+#include "source/mirisdr_source.hpp"
+#include "source/pluto_source.hpp"
+#include "source/raw_iq_net_source.hpp"
+#include "source/rtl_tcp_source.hpp"
+#include "source/rtlsdr_source.hpp"
+#include "source/rx888_source.hpp"
+#include "source/sdrplay_source.hpp"
+#include "source/siggen_source.hpp"
+#include "source/soapy_source.hpp"
 #include "sink/audio_out.hpp"
 #include "test_check.hpp"
 
@@ -78,6 +93,42 @@ int main() {
         CHECK(!sourceShareShort(1.40));    // a backlog catching up
         CHECK(!sourceShareShort(0.0 - 1.0));   // "not judged" is a negative share
         CHECK(sourceShareShort(0.0));      // a radio that delivered nothing in a minute it was running
+    }
+
+    // --- THE LINE FOR A USB RADIO WHOSE UNIT IS SHOWN (0.99.122, lane SF2): 0.85, exclusive ----------------------------
+    {
+        using cascade::sink::kSourceShareShortBelowUsb;
+        using cascade::sink::sourceShareShort;
+        CHECK(sourceShareShort(0.61, kSourceShareShortBelowUsb));     // a B200 on USB 2 at 10 MS/s
+        CHECK(sourceShareShort(0.84, kSourceShareShortBelowUsb));
+        CHECK(!sourceShareShort(0.85, kSourceShareShortBelowUsb));
+        CHECK(!sourceShareShort(0.99, kSourceShareShortBelowUsb));
+        CHECK(!sourceShareShort(0.0 - 1.0, kSourceShareShortBelowUsb));
+        CHECK(!sourceShareShort(0.61));                                // every other radio keeps 0.6
+    }
+
+    // --- WHAT EACH SOURCE CLASS IS (source::RateSupply): a class added to the USB list must show its unit --------------
+    {
+        using cascade::source::RateSupply;
+        const auto kind = [](const cascade::source::IqSource& s) { return s.rateSupply(); };
+        // slow by design: never called short
+        CHECK(kind(cascade::source::SigGenSource(2.0e6)) == RateSupply::NotARadio);
+        CHECK(kind(cascade::source::IqFileSource()) == RateSupply::NotARadio);
+        CHECK(kind(cascade::source::RawIqNetSource()) == RateSupply::NotARadio);
+        // USB radios whose converter turns a fixed number of bytes into one counted sample at the programmed rate
+        CHECK(kind(cascade::source::RtlSdrSource()) == RateSupply::UsbRadio);
+        CHECK(kind(cascade::source::HackRfSource()) == RateSupply::UsbRadio);
+        CHECK(kind(cascade::source::AirspySource()) == RateSupply::UsbRadio);
+        CHECK(kind(cascade::source::AirspyHfSource()) == RateSupply::UsbRadio);
+        CHECK(kind(cascade::source::Rx888Source()) == RateSupply::UsbRadio);
+        CHECK(kind(cascade::source::MiriSdrSource()) == RateSupply::UsbRadio);
+        // not shown, or across a network: the 0.6 line
+        CHECK(kind(cascade::source::HydraSdrSource()) == RateSupply::Radio);
+        CHECK(kind(cascade::source::SoapySource()) == RateSupply::Radio);
+        CHECK(kind(cascade::source::PlutoSource()) == RateSupply::Radio);
+        CHECK(kind(cascade::source::RtlTcpSource()) == RateSupply::Radio);
+        CHECK(kind(cascade::source::SdrPlaySource()) == RateSupply::Radio);
+        CHECK(kind(cascade::source::FobosSource()) == RateSupply::Radio);
     }
 
     return testSummary("test_audio_callback_stats");

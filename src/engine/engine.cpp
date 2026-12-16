@@ -848,7 +848,8 @@ void Engine::pumpDiagContext() {
 // 30.72 MS/s delivered 2-7% of its rate, an RX888 at 8 MS/s 37%, the DSP thread idle - the sound starved because the radio's samples were not
 // coming, and the buffer was raised and "this computer fell behind" said anyway. Returns delivered / (rate x elapsed), or -1 when the minute
 // cannot be judged: the receiver was not running at both ends, it was stopped or its plugins rescanned (the restart is the application's own
-// pause), the rate was changed or the source switched, or the minute is short. The marks are advanced every time, judged or not.
+// pause), the rate was changed or the source switched, the minute is short or far too long (a PC that slept), or the source is not a radio
+// (source::RateSupply::NotARadio: a replay, a generator, a stream another program paces). The marks are advanced every time, judged or not.
 double Engine::audioMinuteSourceShare(double elapsedS) {
     const bool runningNow = rx().pipeline_.running();
     const std::uint64_t readNow = rx().pipeline_.sourceSamplesRead();
@@ -859,8 +860,9 @@ double Engine::audioMinuteSourceShare(double elapsedS) {
     const bool rescanned = pluginScans_ != rx().audioRescansAtLogStart_;
     rx().audioReadAtLogStart_ = readNow;
     rx().audioRunningAtLogStart_ = runningNow;
-    if (!runningNow || !wasRunning || stopped || rescanned || elapsedS < 45.0 ||
-        (events & (cascade::core::kMinuteEventRate | cascade::core::kMinuteEventSwitch)) != 0u) {
+    if (!runningNow || !wasRunning || stopped || rescanned || elapsedS < 45.0 || elapsedS > 65.0 ||
+        (events & (cascade::core::kMinuteEventRate | cascade::core::kMinuteEventSwitch)) != 0u ||
+        rx().pipeline_.activeSource().rateSupply() == cascade::source::RateSupply::NotARadio) {
         return -1.0;
     }
     const double sourceRate = rx().pipeline_.activeSource().sampleRateHz();
@@ -947,7 +949,10 @@ void Engine::closeAudioMinute(std::size_t ringFramesNow, double sourceShare) {
     const std::uint64_t discounted = stopsThisMinute + opensThisMinute;
     // A RADIO THAT SENT UNDER 0.6 OF ITS RATE (0.99.121; sink::sourceShareShort): the starved callbacks are the radio's, so they are no reason to
     // deepen the buffer - it raises nothing, files nothing, and the Sinks panel says so. The count is still the digest's and still ends a quiet run.
-    const bool radioShort = cascade::sink::sourceShareShort(sourceShare);
+    // Under 0.6 of its rate, or under 0.85 for a USB radio whose unit is shown (source::RateSupply).
+    const bool radioShort = cascade::sink::sourceShareShort(
+        sourceShare, rx().pipeline_.activeSource().rateSupply() == cascade::source::RateSupply::UsbRadio ? cascade::sink::kSourceShareShortBelowUsb
+                                                                                                         : cascade::sink::kSourceShareShortBelow);
     const std::uint64_t starvedBeyondStops = radioShort ? 0u : (starved > discounted ? starved - discounted : 0);
 
     // THE BUFFER THAT DEEPENS ITSELF (0.99.73) AND EASES BACK (0.99.83). The
