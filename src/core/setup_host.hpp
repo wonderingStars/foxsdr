@@ -220,6 +220,9 @@ FinishResult applyFinish(const SetupOutcome& outcome, const FinishPorts& ports);
 bool readCurrentSettings(const std::string& configPath, const std::string& pluginsDir, const std::function<bool(const std::string& view3d)>& simpleViewOn, bool handedFromClassic,
                          CurrentSettings& out);
 
+// After the first-time setup: is a radio left in use that the station search should take? Finished with a working radio, or closed before the end with one selected.
+inline bool setupLeavesARadioPlaying(bool firstTimeSetup, bool finished, bool playing, bool leftSelected) { return firstTimeSetup && ((finished && playing) || leftSelected); }
+
 // ---- the host --------------------------------------------------------------------------------------------------------------------------------------------------------------------
 class SetupHost {
 public:

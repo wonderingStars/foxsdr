@@ -25,10 +25,12 @@ bool shouldStart(bool firstRun, bool bounded, bool optedIn, bool savedRadioKept,
     return !bounded || optedIn;
 }
 
+bool playsTheRadioThereIs(const Startup& s) { return s.setupPlays || (s.owed && !s.newProfile && (s.savedRadioKept || s.radioOpen)); }
+
 bool runsHere(const Startup& s) {
     if (s.optIn != nullptr && s.optIn[0] == '0') { return false; }
-    const bool firstRun = s.newProfile || (s.bounded && !s.settingsLoaded);
-    return shouldStart(firstRun, s.bounded || s.testRun, s.optIn != nullptr && s.optIn[0] == '1', !s.setupPlays && s.savedRadioKept, !s.setupPlays && s.radioOpen);
+    const bool firstRun = s.newProfile || s.owed || (s.bounded && !s.settingsLoaded);
+    return shouldStart(firstRun, s.bounded || s.testRun, s.optIn != nullptr && s.optIn[0] == '1', !playsTheRadioThereIs(s) && s.savedRadioKept, !playsTheRadioThereIs(s) && s.radioOpen);
 }
 
 Band fmBandFor(std::string_view isoCountry) {

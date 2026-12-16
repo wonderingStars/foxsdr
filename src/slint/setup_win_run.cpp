@@ -252,7 +252,7 @@ struct SetupSession::Impl {
             restoreSavedSource(io, *saved, 9000);
         } else if (!out.setupFinished) {   // closed early: the check let go of the radio it tested; the one that works is selected again, so the person is not left on the signal generator
             const std::string id = host->chosenRadioId();   // (empty for an existing person)
-            if (!id.empty()) { EngineIo io = ioOver(in.api, in.session); selectRadioById(io, id); }
+            if (!id.empty()) { EngineIo io = ioOver(in.api, in.session); selectRadioById(io, id); out.radioLeftSelected = true; }
         }
         if (!out.setupFinished) { host->noteClosed(); }   // the offer to an existing person is made once: closed counts
         else { EngineIo io = ioOver(in.api, in.session); askForStreetMaps(io); }   // finished in a running program: the street maps are fetched now

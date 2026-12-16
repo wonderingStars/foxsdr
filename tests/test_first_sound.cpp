@@ -17,6 +17,7 @@
 #include "core/app_commands.hpp"
 #include "core/first_sound.hpp"
 #include "core/first_sound_host.hpp"
+#include "core/setup_flow.hpp"
 #include "core/signal_judge.hpp"
 #include "test_check.hpp"
 
@@ -1057,6 +1058,7 @@ struct FakeDesk {
     // the Source list: rows 0-2 are the generator, the file and the sound card; then what is listed
     std::vector<std::pair<std::string, std::string>> rows;   // detail (driver:...), the whole id
     std::vector<FoxCommand> sent;
+    std::uint64_t picks = 0;   // sources chosen (fact.source.picks)
     fsn::FirstSoundHost::Io io() {
         fsn::FirstSoundHost::Io out;
         out.readList = [this](std::uint32_t list, std::uint32_t index, FoxListItem* item) -> std::int32_t {
@@ -1068,6 +1070,7 @@ struct FakeDesk {
             return static_cast<std::int32_t>(index) + 1;
         };
         out.fact = [this](const std::string& key, std::string& value) {
+            if (key == "fact.source.picks") { value = std::to_string(picks); return true; }
             const std::string prefix = "fact.source.id.";
             if (key.rfind(prefix, 0) != 0) { return false; }
             const std::size_t id = static_cast<std::size_t>(std::stoul(key.substr(prefix.size())));
@@ -1303,6 +1306,120 @@ void testTheHostPlaysTheSecondRadioWhenItIsTheOpenOne() {
 
 }  // namespace
 
+// ANSWERED ONCE, WHENEVER THAT IS (0.99.122): a new person who did not get as far as an answer at the first start gets the search at a later one. The files are
+// the ones a first start writes; the later start reads them.
+void testTheSearchIsOwedUntilItIsAnswered() {
+    namespace cs = cascade::core::setup;
+    namespace fs = std::filesystem;
+#ifdef _WIN32
+    _putenv_s("FOXSDR_FIRST_SOUND", "1");
+#else
+    setenv("FOXSDR_FIRST_SOUND", "1", 1);
+#endif
+    const auto profile = [](const char* name) {
+        const fs::path dir = fs::temp_directory_path() / "foxsdr-owed" / (std::string(name) + "-" + std::to_string(std::random_device{}()));
+        fs::create_directories(dir);
+        return dir;
+    };
+    const auto later = [](bool radioOpen) {   // a later start: there is a settings file now
+        fsn::Startup s;
+        s.settingsLoaded = true;
+        s.radioOpen = radioOpen;
+        return s;
+    };
+    FoxReceiverState open{};
+    open.structSize = sizeof(open);
+    open.flags = FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_RUNNING;
+    open.sampleRateHz = 2.048e6;
+    open.centreHz = open.tunedHz = 100.0e6;
+
+    // closed before the end with no radio there, then finished at the next start
+    const fs::path a = profile("finish-later");
+    CHECK(cs::markNewProfile(a));
+    FakeDesk none;
+    {
+        fsn::Startup first;
+        first.newProfile = true;
+        first.setupRan = true;
+        const auto h = fsn::startFirstSound(first, (a / "config.json").string(), none.io());
+        CHECK(h != nullptr);
+        FoxReceiverState dark{};
+        dark.structSize = sizeof(dark);
+        for (int i = 0; h && i < 600; ++i) { h->tick(dark, 10.0 + i * 0.1); }
+        CHECK(h && h->finished() && h->result() == fsn::Result::NoRadio);
+    }
+    CHECK(cs::firstSoundOwed(a));                                  // no radio there is no answer
+    FakeDesk desk;
+    {
+        fsn::Startup s = later(true);
+        s.setupRan = s.setupPlays = true;
+        const auto h = fsn::startFirstSound(s, (a / "config.json").string(), desk.io());
+        CHECK(h != nullptr);
+        for (int i = 0; h && i < 1200 && !h->finished(); ++i) { h->tick(open, 100.0 + i * 0.1); }
+        CHECK(h && h->finished() && h->result() == fsn::Result::NoStation);   // no frames from this desk: the search ran to its "no station"
+    }
+    CHECK(!cs::firstSoundOwed(a));                                 // that is an answer
+    CHECK(fsn::startFirstSound(later(true), (a / "config.json").string(), desk.io()) == nullptr);
+
+    // closed twice, the second time with a working radio left in use: it is that radio that is searched, and nothing else is opened
+    const fs::path b = profile("closed-twice");
+    CHECK(cs::markNewProfile(b));
+    FakeDesk two;
+    two.rows = {{"rtlsdr:serial=1", "rtlsdr:serial=1"}, {"rtlsdr:serial=2", "rtlsdr:serial=2"}};
+    {
+        fsn::Startup s = later(true);   // the radio the first start left is restored
+        const auto h = fsn::startFirstSound(s, (b / "config.json").string(), two.io());
+        CHECK(h != nullptr);
+        for (int i = 0; h && i < 30; ++i) { h->tick(open, 10.0 + i * 0.1); }
+        CHECK(opened(two).empty());
+        CHECK(!two.sent.empty());
+    }
+    // ...and the program was closed during that search: still owed
+    CHECK(cs::firstSoundOwed(b));
+    CHECK(fsn::startFirstSound(later(false), (b / "config.json").string(), two.io()) != nullptr);
+
+    // the person tunes by hand: theirs, for good
+    const fs::path c = profile("their-hand");
+    CHECK(cs::markNewProfile(c));
+    {
+        fsn::Startup first;
+        first.newProfile = true;
+        first.radioOpen = false;
+        FakeDesk d;
+        const auto h = fsn::startFirstSound(first, (c / "config.json").string(), d.io());
+        FoxReceiverState dark{};
+        dark.structSize = sizeof(dark);
+        dark.tunedHz = 100.0e6;
+        for (int i = 0; h && i < 600; ++i) { h->tick(dark, 10.0 + i * 0.1); }   // ended with no radio
+        CHECK(cs::firstSoundOwed(c));
+        d.picks = 1;                                               // then they pick a source themselves
+        for (int i = 0; h && i < 10; ++i) { h->tick(dark, 80.0 + i * 0.1); }
+    }
+    CHECK(!cs::firstSoundOwed(c));
+    {
+        fsn::Startup s = later(true);
+        s.setupRan = s.setupPlays = true;
+        FakeDesk d;
+        CHECK(fsn::startFirstSound(s, (c / "config.json").string(), d.io()) == nullptr);   // finished the setup at the second start: no search
+    }
+
+    // an existing person: settings and no note of a new profile. Never.
+    const fs::path e = profile("existing");
+    {
+        std::ofstream(e / "config.json") << "{}";
+        fsn::Startup s = later(true);
+        s.setupRan = s.setupPlays = true;
+        FakeDesk d;
+        CHECK(fsn::startFirstSound(s, (e / "config.json").string(), d.io()) == nullptr);
+        CHECK(!fs::exists(e / cs::kSetupFile));
+    }
+#ifdef _WIN32
+    _putenv_s("FOXSDR_FIRST_SOUND", "");
+#else
+    unsetenv("FOXSDR_FIRST_SOUND");
+#endif
+}
+
 int main(int argc, char** argv) {
     testWhenItRuns();
     testBandRadioAndRates();
@@ -1311,6 +1428,7 @@ int main(int argc, char** argv) {
     testTheWholeRunPlaysTheStrongestStation();
     testAfterTheSetupTheChosenRadioIsPlayed();
     testTheHostPlaysTheSecondRadioWhenItIsTheOpenOne();
+    testTheSearchIsOwedUntilItIsAnswered();
     testNoStationSaysSo();
     testARefusedRateFallsBack();
     testNoRadioDoesNothing();

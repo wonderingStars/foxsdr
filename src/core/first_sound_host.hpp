@@ -40,6 +40,8 @@ public:
     void lookAgain() { controller_.lookAgain(); }
     void playTheOpenRadio() { controller_.playTheOpenRadio(); }
     void countPicksFromNow() { controller_.countPicksFromNow(); }
+    // The settings folder: where the answer is noted, when the search was owed there (setup_flow.hpp).
+    void rememberAnswerIn(const std::string& settingsDir) { answerDir_ = settingsDir; }
     bool countsPicksFromNow() const { return controller_.countsPicksFromNow(); }
 
     bool finished() const { return controller_.finished(); }
@@ -76,6 +78,12 @@ private:
     std::FILE* traceBin_ = nullptr;
     std::string line_;
     bool ended_ = false;
+    void answered();
+    std::string answerDir_;
+    bool watching_ = false;         // ended with no answer: watching for the person's own hand
+    std::uint64_t picks_ = 0;       // sources chosen, as last read
+    std::uint32_t device_ = 0;      // the radio's open flags when the dial was last noted...
+    double leftHz_ = 0.0;           // ...and where the dial was
     double endedS_ = 0.0;
     double settledHz_ = 0.0;   // where the dial came to rest under the line
 };

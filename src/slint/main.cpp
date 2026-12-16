@@ -454,7 +454,7 @@ int main(int argc, char** argv) {
     if (boot.frames < 0 && !bounded.bounded() && !configPath.empty()) {
         const foxsdr::setupwin::RunOutcome r = foxsdr::setupwin::runAtStart(setupInputs());
         setupOffered = r.firstTimeSetup;
-        setupPlays = r.firstTimeSetup && r.setupFinished && r.finish.playing;
+        setupPlays = cascade::core::setup::setupLeavesARadioPlaying(r.firstTimeSetup, r.setupFinished, r.finish.playing, r.radioLeftSelected);
         if (r.backToLegacy && cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {   // a Legacy person, offered setup once, goes back to their window
             cascade::core::handover::Request back;
             back.from = cascade::core::handover::Window::New;

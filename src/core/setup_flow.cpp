@@ -354,7 +354,19 @@ bool markNewProfile(const fs::path& dir) {
     if (fs::exists(dir / kSetupFile, ec)) { return true; }
     fs::create_directories(dir, ec);
     // No "step": nothing has been shown yet, so SetupFlow::open() starts at the first page rather than "resuming".
-    return writeAtomic(dir / kSetupFile, "{\"version\":1,\"status\":\"in-progress\",\"origin\":\"new-profile\"}\n");
+    return writeAtomic(dir / kSetupFile, "{\"version\":1,\"status\":\"in-progress\",\"origin\":\"new-profile\",\"firstSound\":\"owed\"}\n");
+}
+
+bool firstSoundOwed(const fs::path& dir) {
+    json j;
+    return readAnswers(dir, j) && jget<std::string>(j, "firstSound", "") == "owed";
+}
+
+bool markFirstSoundAnswered(const fs::path& dir) {
+    json j;
+    if (!readAnswers(dir, j) || jget<std::string>(j, "firstSound", "") != "owed") { return false; }
+    j["firstSound"] = "answered";
+    return writeAtomic(dir / kSetupFile, j.dump(2, ' ', false, json::error_handler_t::replace));
 }
 
 SetupNeed setupNeed(const fs::path& dir) {
@@ -890,6 +902,8 @@ void SetupFlow::save() {
     j["plugins"] = {{"choice", choiceWord(pluginChoice_)}, {"ticked", ticked_}, {"installDone", installDone_}, {"installed", installReport_.installed}, {"failed", installReport_.failed}};
     j["look"] = lookWord(look_);
     j["privacy"] = {{"usageReports", usageReports_}, {"seen", privacySeen_}};
+    json had;   // the first-sound note is not the flow's: it is carried over as it is
+    if (readAnswers(settingsDir_, had) && had.contains("firstSound")) { j["firstSound"] = had["firstSound"]; }
     lastSaveOk_ = writeAtomic(answersPath(), j.dump(2, ' ', false, json::error_handler_t::replace));   // like every dump() in this tree: a stray byte in a typed town becomes U+FFFD, never an exception
 }
 
