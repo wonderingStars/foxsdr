@@ -192,10 +192,12 @@ int main() {
         CHECK(setupNeed(dir) == SetupNeed::Resume);
         cascade::core::AppConfig cfg = configOf(dir);
         CHECK(!cfg.telemetryEnabled && cfg.telemetryChoiceUnread && cfg.telemetryInstallId.empty());
+        CHECK(cfg.mainView == "receiver");   // (0.99.122) Classic, whenever it is first opened, shows the receiver: the new window has written it down
         expect("the same person's second start", personStartOf(path, (scratch / "diag").string()), true, false);
         CHECK(setupNeed(dir) == SetupNeed::Resume);                                    // closed without finishing: asked again
         cfg = configOf(dir);
         CHECK(!cfg.telemetryEnabled && cfg.telemetryInstallId.empty());                // ...and still nothing
+        CHECK(cfg.mainView == "receiver");
     }
     {   // a person who updated: their choice stands, and the restore writes no setup record for them
         using cascade::core::setup::SetupNeed;
@@ -207,6 +209,7 @@ int main() {
         CHECK(cascade::core::setup::setupNeed(dir) == SetupNeed::Update);
         CHECK(!fs::exists(dir / cascade::core::setup::kSetupFile));
         CHECK(configOf(dir).telemetryEnabled && !configOf(dir).telemetryInstallId.empty());
+        CHECK(configOf(dir).mainView == "patch");   // an existing profile is left as it was
     }
     {   // a bounded or tool run of an empty folder asks nobody anything, so it writes no setup record
         const fs::path dir = scratch / "tool";

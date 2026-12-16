@@ -254,10 +254,13 @@ EngineService::Restored EngineService::restore() {
             }
             // THE START-UP STATE, then the receiver's half from it (the window's applyConfig, in its order).
             cascade::core::AppConfig startup = cascade::core::startupState(cfg);
-            // A NEW PROFILE'S PLUGIN MENUS (core/plugin_menus.hpp) are written down now: at the next start there is a settings file, and an unwritten choice would read as
+            // A NEW PROFILE'S PLUGIN MENUS (core/plugin_menus.hpp) and the face Classic opens on are written down now: at the next start there is a settings file, and an unwritten choice would read as
             // an existing profile's. (The same question as out.newProfile below, asked before anything can write.)
             if (report.firstRun && !engine_.consentSecondCopy() && cascade::core::sys::firstRunNeeded(std::filesystem::path(settingsDirOf(options_.configPath)))) {
                 startup.pluginMenus = cascade::core::pluginMenusWord(cascade::core::kPluginMenusForNewProfile);
+                // AND CLASSIC OPENS ON THE RECEIVER, whenever it is first opened (0.99.122). Its own rule (gui/classic_first_start.hpp) asks whether the profile is new at
+                // ITS start, and by then the new window has run the setup and written this file, where an unwritten face reads "patch". So a new profile writes it down.
+                startup.mainView = "receiver";
             }
             engine_.setWebCertFolder(settingsDirOf(options_.configPath));   // engine lane E1: the web page's own HTTPS certificate is kept beside the settings
             engine_.applyConfig(startup);
