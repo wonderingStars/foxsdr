@@ -8,6 +8,7 @@
 #include "core/plugin_abi.h"
 #include "test_check.hpp"
 #include "simple_view_names.hpp"
+#include "simple_squelch.hpp"
 
 #include <algorithm>
 #include <fstream>
@@ -1156,6 +1157,74 @@ void bothTrackListsAreRead() {
     CHECK(src.find("for (const cascade::core::HostTrack& tr : unplaced) { add(tr); }") != std::string::npos);
 }
 
+// SIMPLE'S SQUELCH IS OPEN (0.99.122): Simple has no squelch control, so it must not be silenced by one.
+void squelchIsOpen() {
+    using namespace foxsdr::simplesquelch;
+    const auto is = [](const std::vector<Send>& got, const std::vector<Send>& want) {
+        if (got.size() != want.size()) { return false; }
+        for (std::size_t i = 0; i < got.size(); ++i) { if (got[i].what != want[i].what || got[i].radio != want[i].radio || got[i].db != want[i].db) { return false; } }
+        return true;
+    };
+    const auto reads = [](Now n) { return [n](int) { return std::optional<Now>(n); }; };
+    {   // a high threshold is opened, and given back on leaving
+        Keeper k;
+        CHECK(is(k.open(1, {0.0, false}), {{What::Threshold, 1, -200.0}}));
+        k.saw(1, {-200.0, false});
+        CHECK(k.holds());
+        CHECK(is(k.leave(reads({-200.0, false})), {{What::Threshold, 1, 0.0}}));
+        CHECK(!k.holds());
+        CHECK(is(k.leave(reads({-200.0, false})), {}));
+    }
+    {   // open already: nothing is sent and nothing is kept
+        Keeper k;
+        CHECK(is(k.open(1, {-200.0, false}), {}));
+        CHECK(!k.holds());
+    }
+    {   // AUTO on: off first, then open (even when its threshold happens to read open); AUTO comes back on leaving, after the threshold
+        Keeper k;
+        CHECK(is(k.open(1, {-60.0, true}), {{What::AutoOff, 1}, {What::Threshold, 1, -200.0}}));
+        // the next trigger arrives before the radio has taken it: what is kept stays what the session came with
+        CHECK(is(k.open(1, {-60.0, false}), {{What::Threshold, 1, -200.0}}));
+        k.saw(1, {-200.0, false});
+        CHECK(is(k.leave(reads({-200.0, false})), {{What::Threshold, 1, -60.0}, {What::AutoOn, 1}}));
+        CHECK(is(k.open(1, {-200.0, true}), {{What::AutoOff, 1}, {What::Threshold, 1, -200.0}}));
+        k.saw(1, {-200.0, false});
+        CHECK(is(k.leave(reads({-200.0, false})), {{What::AutoOn, 1}}));
+    }
+    {   // somebody else set it since (a knob, a web page): theirs stays
+        Keeper k;
+        k.open(1, {0.0, false});
+        k.saw(1, {-200.0, false});
+        CHECK(is(k.leave(reads({-40.0, false})), {}));
+        k.open(1, {0.0, false});
+        k.saw(1, {-200.0, false});
+        CHECK(is(k.leave(reads({-200.0, true})), {}));
+        // ...and if a station is then picked in Simple, their value is the one given back
+        k.open(1, {0.0, false});
+        k.saw(1, {-200.0, false});
+        CHECK(is(k.open(1, {-40.0, false}), {{What::Threshold, 1, -200.0}}));
+        k.saw(1, {-200.0, false});
+        CHECK(is(k.leave(reads({-200.0, false})), {{What::Threshold, 1, -40.0}}));
+    }
+    {   // a second radio: each is opened and each given back; one that is gone is left alone
+        Keeper k;
+        k.open(1, {0.0, false});
+        k.open(2, {-60.0, false});
+        k.saw(1, {-200.0, false});
+        k.saw(2, {-200.0, false});
+        CHECK(is(k.leave([](int r) { return r == 2 ? std::optional<Now>(Now{-200.0, false}) : std::nullopt; }), {{What::Threshold, 2, -60.0}}));
+    }
+    {   // when it acts: on starting to play, and on another radio - not again while the same radio plays (a knob stays the person's hand)
+        Keeper k;
+        CHECK(!k.newlyPlaying(false, 1));
+        CHECK(k.newlyPlaying(true, 1));
+        CHECK(!k.newlyPlaying(true, 1));
+        CHECK(k.newlyPlaying(true, 2));
+        CHECK(!k.newlyPlaying(false, 2));
+        CHECK(k.newlyPlaying(true, 2));
+    }
+}
+
 int main() {
     bothTrackListsAreRead();
     savedEntry();
@@ -1192,5 +1261,6 @@ int main() {
     afterSoundStop();
     leavingGivesTheSoundBack();
     pluginKeys();
+    squelchIsOpen();
     return testSummary("test_slint_host_simple_view");
 }
