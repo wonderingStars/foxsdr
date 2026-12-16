@@ -86,6 +86,7 @@ struct Started {
     std::string runId;
     int modeBefore = 0;          // the run mode found: 0 AUTO, 2 STOPPED (1, pinned by the person, is never recorded)
     bool wasRunning = false;     // it was already being fed: it is handed back its mode, not stopped
+    bool hadSound = false;       // ...and it already held the sound. One that did not, and does when it is left, is stopped: awake is not the same as playing
 };
 // Remembered on this PC only (the config key "simpleMemory"); nothing of it is sent.
 struct Memory {

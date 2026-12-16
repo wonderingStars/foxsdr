@@ -69,11 +69,13 @@ void rail() {
     // with nothing installed the rail is the radio alone
     CHECK(railOf({}).size() == 1u);
     CHECK(railOf({})[0].id == kRadioId);
-    // a plugin that is being run says so (its one key reads Stop)
+    // a plugin the person STARTED says so (Start pins it); one the engine only woke for a moment (on Auto) does not
     std::vector<PluginRow> rows = bench();
     rows[1].fed = true;
     rows[1].stopped = false;
     rows[1].asleep = false;
+    CHECK(!railOf(rows)[1].running);      // awake on Auto: a manual tune wakes five audio decoders for 30 s, and they filled the short list
+    rows[1].runMode = 1;
     const std::vector<RailItem> r2 = railOf(rows);
     CHECK(r2[1].running);
     CHECK(!r2[2].running || rows[0].stopped == false);
@@ -444,7 +446,8 @@ void shortList() {
     CHECK(byRunId(s, "ais-decoder") != nullptr);
     // the chosen one, the running ones and the recent ones are on it, whatever their names
     std::vector<PluginRow> rows = fullSet(60);
-    rows[40].asleep = false;   // running
+    rows[40].asleep = false;   // running: started by the person
+    rows[40].runMode = 1;
     const std::string runningId = rows[40].runId, chosenId = rows[50].runId, recentId = rows[55].runId;
     const std::vector<RailItem> all2 = railOf(rows);
     const std::vector<RailItem> s2 = shortRailOf(all2, railIdOf(rows[50].file), {recentId});
@@ -528,6 +531,44 @@ std::string opsText(const SwitchPlan& p) {
         out += ";";
     }
     return out;
+}
+
+// DECODERS THE ENGINE ONLY WOKE (seen on the real program: every manual tune wakes the audio decoders for 30 s) push nothing off the short list
+void wokenDoNotCrowd() {
+    std::vector<PluginRow> rows = fullSet(60);
+    for (const std::size_t i : {10u, 11u, 12u, 13u, 14u, 15u, 16u}) { rows[i].asleep = false; }
+    const std::vector<RailItem> s = shortRailOf(railOf(rows), kRadioId, {});
+    CHECK(byRunId(s, "adsb-decoder") != nullptr && byRunId(s, "ais-decoder") != nullptr);
+    for (const std::size_t i : {10u, 11u, 12u, 13u, 14u, 15u, 16u}) {
+        const RailItem* it = byRunId(s, rows[i].runId);
+        CHECK(it == nullptr || !it->running);
+    }
+}
+
+// A PLUGIN PUT AWAY A MOMENT AGO IS STILL AWAKE: chosen again it is not one the person had playing, so leaving it must stop it (it kept the sound, on the real program)
+void chosenAgainWhileAwake() {
+    std::vector<PluginRow> rows = fullSet(8);
+    const std::string acars = rows[2].file;
+    RadioIn onAcars = onFm();
+    onAcars.tunedHz = 131.725e6;
+    onAcars.demod = 0;
+    rows[2].asleep = false;                                       // awake, holding nothing
+    Memory m;
+    (void)planSwitch(m, rows, {}, onFm(), railIdOf(acars));
+    rows[2].runMode = 1;
+    SwitchPlan p = planSwitch(m, rows, {acars}, onAcars, kRadioId);
+    CHECK(opsText(p) == "stop " + acars + " unmute;mode " + acars + " 0;");
+    bool tuned = false;
+    for (const Act& a : p.last) { tuned = tuned || (a.kind == ActKind::Tune && a.value == 98.4e6); }
+    CHECK(tuned);
+    // ...one that already HELD the sound when it was chosen was the person's: it keeps it, and the page says so
+    rows[2].runMode = 0;
+    m = Memory{};
+    (void)planSwitch(m, rows, {acars}, onAcars, railIdOf(acars));
+    Memory again = memoryOf(memoryText(m));                        // and that survives a restart
+    rows[2].runMode = 1;
+    p = planSwitch(again, rows, {acars}, onAcars, kRadioId);
+    CHECK(opsText(p) == "mode " + acars + " 0;");
 }
 
 void switching() {
@@ -812,6 +853,8 @@ int main() {
     shortNames();
     memory();
     switching();
+    wokenDoNotCrowd();
+    chosenAgainWhileAwake();
     lookingAround();
     meter();
     meterOnNarrowCaptures();
