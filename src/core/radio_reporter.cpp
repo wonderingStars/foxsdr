@@ -679,6 +679,7 @@ struct Reporter::Impl {
         recoveryAttempt.clear();
         streamToday.clear();
         firstSeen.clear();
+        onceSaid.clear();
         failAdmitted = 0;
         journalAdmitted = 0;
         urgent = false;
@@ -710,6 +711,7 @@ struct Reporter::Impl {
     int failAdmitted = 0;
     int journalAdmitted = 0;
     std::set<std::string> firstSeen;                 // "key|class" and "key|kind|word"
+    std::set<std::string> onceSaid;                  // "key|once|version": the notes said once (Event::once); not cleared by the day's roll-over
     std::map<std::string, long long> dropped;        // per radio key, not yet said on a sent event
     std::map<std::string, long long> streamToday;    // per radio key
     long long refusedTotal = 0;
@@ -766,6 +768,7 @@ struct Reporter::Impl {
         j["failAdmitted"] = failAdmitted;
         j["journalAdmitted"] = journalAdmitted;
         j["firstSeen"] = json(firstSeen);
+        j["once"] = json(onceSaid);
         j["dropped"] = json(dropped);
         j["streamToday"] = json(streamToday);
         j["refused"] = refusedTotal;
@@ -820,6 +823,7 @@ struct Reporter::Impl {
             journalAdmitted = 0;
             refusedTotal = 0;
             firstSeen.clear();
+            onceSaid.clear();
             dropped.clear();
             streamToday.clear();
             held.clear();
@@ -839,6 +843,9 @@ struct Reporter::Impl {
         stateId = j.value("id", std::string());
         if (j.contains("firstSeen") && j["firstSeen"].is_array()) {
             for (const json& x : j["firstSeen"]) { if (x.is_string()) { firstSeen.insert(x.get<std::string>()); } }
+        }
+        if (j.contains("once") && j["once"].is_array()) {
+            for (const json& x : j["once"]) { if (x.is_string()) { onceSaid.insert(x.get<std::string>()); } }
         }
         if (j.contains("dropped") && j["dropped"].is_object()) {
             for (auto it = j["dropped"].begin(); it != j["dropped"].end(); ++it) { if (it.value().is_number()) { dropped[it.key()] = it.value().get<long long>(); } }
@@ -1601,6 +1608,15 @@ struct Reporter::Impl {
             saveState();
             return;
         }
+        // A NOTE SAID ONCE (Event::once): said before by this version about this radio, nothing is queued. The mark is written with the day's state by boundedAdmit; one
+        // an earlier version left is replaced.
+        if (!ev.once.empty()) {
+            const std::string prefix = p.key + "|" + ev.once + "|";
+            const std::string mark = prefix + id.version;
+            if (onceSaid.count(mark) != 0) { return; }
+            for (auto it = onceSaid.lower_bound(prefix); it != onceSaid.end() && it->compare(0, prefix.size(), prefix) == 0;) { it = onceSaid.erase(it); }
+            onceSaid.insert(mark);
+        }
         boundedAdmit(std::move(p), fieldKey(ev.radio.key, ev.kind, word), /*isFail=*/false);
         if (sighting) { seenLocked(ev.radio.key, t); }   // after its radio_found, so the two are queued in that order
     }
@@ -1669,6 +1685,7 @@ void Reporter::configure(const Options& options) {
     s.seq = 0;
     s.held.clear();
     s.firstSeen.clear();
+    s.onceSaid.clear();
     s.dropped.clear();
     s.streamToday.clear();
     s.failAttempt.clear();
@@ -1708,13 +1725,13 @@ void Reporter::configure(const Options& options) {
     bool heldLoaded = !s.held.empty();
     // A STATE FILE THAT WAS NOT WRITTEN FOR THIS INSTALL ID IS NOT TRUSTED (review 73, minor 8; brief 79): 0.99.114 wrote none, and after OFF then ON the id is a new one. What it held back
     // cannot be shown to belong to a period in which Usage reporting was on, so it is dropped here and the file is rewritten without it.
-    if (hadState && s.stateId != s.id.installId && (heldLoaded || !s.dropped.empty() || !s.streamToday.empty() || !s.firstSeen.empty() || s.failAdmitted != 0 || s.journalAdmitted != 0)) {
+    if (hadState && s.stateId != s.id.installId && (heldLoaded || !s.dropped.empty() || !s.streamToday.empty() || !s.firstSeen.empty() || !s.onceSaid.empty() || s.failAdmitted != 0 || s.journalAdmitted != 0)) {
         s.forgetFailureMemory();
         heldLoaded = true;
     }
     // A START WITH USAGE REPORTING OFF forgets what the state file held back (a failure the daily bound kept, the counts said on the next event): it was written while Usage reporting was on
     // (review 73, should-fix 1). The file is rewritten below without it.
-    if (s.id.installId.empty() && (heldLoaded || !s.dropped.empty() || !s.streamToday.empty() || !s.firstSeen.empty() || s.failAdmitted != 0 || s.journalAdmitted != 0)) {
+    if (s.id.installId.empty() && (heldLoaded || !s.dropped.empty() || !s.streamToday.empty() || !s.firstSeen.empty() || !s.onceSaid.empty() || s.failAdmitted != 0 || s.journalAdmitted != 0)) {
         s.forgetFailureMemory();
         heldLoaded = true;
     }
