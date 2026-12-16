@@ -1880,7 +1880,7 @@
   "FoxSDR talks to the RFspace SDR-IQ through this driver; once it is installed the SDR-IQ can be chosen as a radio.": "FoxSDR はこのドライバーを通じて RFspace SDR-IQ と通信します。インストールすると、SDR-IQ をラジオとして選択できるようになります。",
   "FoxSDR tests the radio again by itself when the service runs.": "サービスが実行されると、FoxSDR が自動的にラジオをもう一度テストします。",
   "FoxSDR update available from the Microsoft Store": "Microsoft Store から FoxSDR の更新が利用可能です",
-  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.": "FoxSDR はこれを使って、各航空機までの距離を計算します。この PC に保存され、どこにも送信されません。",
+  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.": "FoxSDR はこれを使って、各航空機までの距離を計算します。この PC に保存されます。街路地図は OpenStreetMap から取得します。そのサーバーには、お使いのインターネットアドレスと地図に表示している範囲がわかります。",
   "FoxSDR was ended from outside (Task Manager, taskkill, a log-off or a shutdown) while it was working normally, which is not a fault in FoxSDR, so this report stays on this machine and is not sent.": "FoxSDR は正常に動作している最中に外部から終了されました (タスクマネージャー、taskkill、サインアウト、シャットダウンなど)。これは FoxSDR の不具合ではないため、このレポートはこのコンピューターに残り、送信されません。",
   "FoxSDR will install the driver for you": "FoxSDR がドライバーをインストールします",
   "FoxSDR will open without the setup. You can run it again from the menu.": "FoxSDR はセットアップなしで開きます。メニューからもう一度実行できます。",

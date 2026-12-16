@@ -1880,7 +1880,7 @@
   "FoxSDR talks to the RFspace SDR-IQ through this driver; once it is installed the SDR-IQ can be chosen as a radio.": "FoxSDR suhtleb RFspace SDR-IQ-ga selle draiveri kaudu; kui see on paigaldatud, saab SDR-IQ valida raadioks.",
   "FoxSDR tests the radio again by itself when the service runs.": "FoxSDR testib raadiot uuesti iseenesest, kui teenus töötab.",
   "FoxSDR update available from the Microsoft Store": "FoxSDR uuendus on saadaval Microsoft Store'is",
-  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.": "FoxSDR kasutab seda, et arvutada, kui kaugel iga õhusõiduk on. See hoitakse sellel arvutil ja seda ei saadeta kunagi kuhugi.",
+  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.": "FoxSDR kasutab seda, et arvutada, kui kaugel iga õhusõiduk on. See hoitakse sellel arvutil. Tänavakaardid tulevad OpenStreetMapist, mille server näeb teie internetiaadressi ja seda, millist piirkonda kaart näitab.",
   "FoxSDR was ended from outside (Task Manager, taskkill, a log-off or a shutdown) while it was working normally, which is not a fault in FoxSDR, so this report stays on this machine and is not sent.": "FoxSDR lõpetati väljastpoolt (tegumihaldur, taskkill, väljalogimine või väljalülitamine), kui see töötas normaalselt, mis ei ole FoxSDR-i viga, seega jääb see aruanne sellesse arvutisse ja seda ei saadeta.",
   "FoxSDR will install the driver for you": "FoxSDR paigaldab draiveri sinu eest",
   "FoxSDR will open without the setup. You can run it again from the menu.": "FoxSDR avaneb ilma seadistuseta. Saad selle menüüst uuesti käivitada.",

@@ -1880,7 +1880,7 @@
   "FoxSDR talks to the RFspace SDR-IQ through this driver; once it is installed the SDR-IQ can be chosen as a radio.": "FoxSDR giao tiếp với RFspace SDR-IQ qua trình điều khiển này; sau khi cài đặt, có thể chọn SDR-IQ làm radio.",
   "FoxSDR tests the radio again by itself when the service runs.": "FoxSDR tự kiểm tra lại radio khi dịch vụ chạy.",
   "FoxSDR update available from the Microsoft Store": "Có bản cập nhật FoxSDR từ Microsoft Store",
-  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.": "FoxSDR dùng nó để tính mỗi máy bay ở xa bao nhiêu. Nó được giữ trên PC này và không bao giờ gửi đi đâu cả.",
+  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.": "FoxSDR dùng nó để tính mỗi máy bay ở xa bao nhiêu. Nó được giữ trên PC này. Bản đồ đường phố lấy từ OpenStreetMap, máy chủ của họ thấy địa chỉ internet của bạn và khu vực mà bản đồ đang hiển thị.",
   "FoxSDR was ended from outside (Task Manager, taskkill, a log-off or a shutdown) while it was working normally, which is not a fault in FoxSDR, so this report stays on this machine and is not sent.": "FoxSDR bị kết thúc từ bên ngoài (Task Manager, taskkill, đăng xuất hoặc tắt máy) khi đang hoạt động bình thường, đây không phải lỗi của FoxSDR, nên báo cáo này vẫn ở trên máy tính này và không được gửi.",
   "FoxSDR will install the driver for you": "FoxSDR sẽ cài trình điều khiển cho bạn",
   "FoxSDR will open without the setup. You can run it again from the menu.": "FoxSDR sẽ mở mà không có phần thiết lập. Bạn có thể chạy lại từ menu.",

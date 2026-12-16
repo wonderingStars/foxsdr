@@ -27,7 +27,7 @@ slint::SharedString ss(const std::string& s, std::source_location loc = std::sou
 static_assert(kDemodWfm == FOXAPI_DEMOD_WFM, "the logic's WFM number is the engine's");
 
 // THE LOCATION SENTENCE (a DRAFT for the owner's reading; one constant, so changing it is one edit and the translators see one key). It says what the position is for and that it stays here.
-constexpr const char* kPlaceBodyDraft = FOX_TR_NOOP("FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.");
+constexpr const char* kPlaceBodyDraft = FOX_TR_NOOP("FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.");
 
 }  // namespace
 

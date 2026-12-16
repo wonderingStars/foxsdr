@@ -195,7 +195,7 @@ void shoot(const slint::ComponentHandle<MainWindow>& ui, const std::string& lang
         G.set_face_running(true);
         G.set_count_text(ss(tr("No aircraft yet")));
         G.set_hint_text(ss(tr("Choose an aircraft in the list to see its details.")));
-        G.set_place_body(ss(tr("FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.")));
+        G.set_place_body(ss(tr("FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.")));
         G.set_place_key(ss(tr("Tell FoxSDR where you are")));
     }
     if (face == "generic") {

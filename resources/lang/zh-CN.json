@@ -1880,7 +1880,7 @@
   "FoxSDR talks to the RFspace SDR-IQ through this driver; once it is installed the SDR-IQ can be chosen as a radio.": "FoxSDR 通过此驱动程序与 RFspace SDR-IQ 通信；安装后即可将 SDR-IQ 选为电台。",
   "FoxSDR tests the radio again by itself when the service runs.": "服务运行后，FoxSDR 会自动再次测试 SDR。",
   "FoxSDR update available from the Microsoft Store": "Microsoft Store 中有可用的 FoxSDR 更新",
-  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.": "FoxSDR 用它来计算每架飞机有多远。它保存在这台电脑上，绝不会发送到任何地方。",
+  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.": "FoxSDR 用它来计算每架飞机有多远。它保存在这台电脑上。街道地图来自 OpenStreetMap，其服务器能看到你的互联网地址以及地图显示的区域。",
   "FoxSDR was ended from outside (Task Manager, taskkill, a log-off or a shutdown) while it was working normally, which is not a fault in FoxSDR, so this report stays on this machine and is not sent.": "FoxSDR 在正常运行时被从外部结束（任务管理器、taskkill、注销或关机），这不是 FoxSDR 的故障，因此这份报告会保留在这台电脑上，不会发送。",
   "FoxSDR will install the driver for you": "FoxSDR 会为您安装驱动程序",
   "FoxSDR will open without the setup. You can run it again from the menu.": "FoxSDR 将不经设置直接打开。您可以从菜单中再次运行设置。",

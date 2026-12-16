@@ -1880,7 +1880,7 @@
   "FoxSDR talks to the RFspace SDR-IQ through this driver; once it is installed the SDR-IQ can be chosen as a radio.": "FoxSDR komunicira s RFspace SDR-IQ-om putem ovog upravljačkog programa; kad se instalira, SDR-IQ se može odabrati kao radio.",
   "FoxSDR tests the radio again by itself when the service runs.": "FoxSDR sam ponovno testira radio kad usluga proradi.",
   "FoxSDR update available from the Microsoft Store": "Dostupno je ažuriranje FoxSDR-a iz Microsoft Storea",
-  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.": "FoxSDR to koristi da izračuna koliko je svaki zrakoplov udaljen. Čuva se na ovom računalu i nikamo se ne šalje.",
+  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.": "FoxSDR to koristi da izračuna koliko je svaki zrakoplov udaljen. Čuva se na ovom računalu. Karte ulica dolaze s OpenStreetMapa, čiji poslužitelj vidi vašu internetsku adresu i koje područje karta prikazuje.",
   "FoxSDR was ended from outside (Task Manager, taskkill, a log-off or a shutdown) while it was working normally, which is not a fault in FoxSDR, so this report stays on this machine and is not sent.": "FoxSDR je zatvoren izvana (Upravitelj zadataka, taskkill, odjava ili gašenje) dok je radio normalno, što nije greška FoxSDR-a, pa ovo izvješće ostaje na ovom računalu i ne šalje se.",
   "FoxSDR will install the driver for you": "FoxSDR će instalirati upravljački program umjesto vas",
   "FoxSDR will open without the setup. You can run it again from the menu.": "FoxSDR će se otvoriti bez postavljanja. Možete ga ponovno pokrenuti iz izbornika.",

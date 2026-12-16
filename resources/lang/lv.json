@@ -1880,7 +1880,7 @@
   "FoxSDR talks to the RFspace SDR-IQ through this driver; once it is installed the SDR-IQ can be chosen as a radio.": "FoxSDR sazinās ar RFspace SDR-IQ, izmantojot šo draiveri; kad tas ir instalēts, SDR-IQ var izvēlēties kā radio.",
   "FoxSDR tests the radio again by itself when the service runs.": "FoxSDR pats vēlreiz pārbaudīs radio, kad pakalpojums darbosies.",
   "FoxSDR update available from the Microsoft Store": "Pieejams FoxSDR atjauninājums no Microsoft Store",
-  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.": "FoxSDR to izmanto, lai aprēķinātu, cik tālu atrodas katrs gaisa kuģis. Tas tiek glabāts šajā datorā un nekad netiek nekur sūtīts.",
+  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.": "FoxSDR to izmanto, lai aprēķinātu, cik tālu atrodas katrs gaisa kuģis. Tas tiek glabāts šajā datorā. Ielu kartes nāk no OpenStreetMap, kuras serveris redz jūsu interneta adresi un to, kuru apgabalu rāda karte.",
   "FoxSDR was ended from outside (Task Manager, taskkill, a log-off or a shutdown) while it was working normally, which is not a fault in FoxSDR, so this report stays on this machine and is not sent.": "FoxSDR tika beigta no ārpuses (uzdevumu pārvaldnieks, taskkill, izrakstīšanās vai izslēgšana), kamēr tā darbojās normāli, kas nav FoxSDR kļūda, tāpēc šis ziņojums paliek šajā datorā un netiek sūtīts.",
   "FoxSDR will install the driver for you": "FoxSDR instalēs draiveri jūsu vietā",
   "FoxSDR will open without the setup. You can run it again from the menu.": "FoxSDR atvērsies bez iestatīšanas. Varēsiet to palaist vēlreiz no izvēlnes.",

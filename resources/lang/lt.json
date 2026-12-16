@@ -1880,7 +1880,7 @@
   "FoxSDR talks to the RFspace SDR-IQ through this driver; once it is installed the SDR-IQ can be chosen as a radio.": "FoxSDR su RFspace SDR-IQ bendrauja per šią tvarkyklę; ją įdiegus, SDR-IQ galima pasirinkti kaip radiją.",
   "FoxSDR tests the radio again by itself when the service runs.": "FoxSDR dar kartą patikrins radiją savaime, kai paslauga veiks.",
   "FoxSDR update available from the Microsoft Store": "Galimas FoxSDR naujinys iš Microsoft Store",
-  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.": "FoxSDR tai naudoja, kad apskaičiuotų, kaip toli yra kiekvienas orlaivis. Tai laikoma šiame kompiuteryje ir niekada niekur nesiunčiama.",
+  "FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.": "FoxSDR tai naudoja, kad apskaičiuotų, kaip toli yra kiekvienas orlaivis. Tai laikoma šiame kompiuteryje. Gatvių žemėlapiai gaunami iš „OpenStreetMap“, kurios serveris mato jūsų interneto adresą ir kurią vietovę rodo žemėlapis.",
   "FoxSDR was ended from outside (Task Manager, taskkill, a log-off or a shutdown) while it was working normally, which is not a fault in FoxSDR, so this report stays on this machine and is not sent.": "FoxSDR buvo užbaigta iš išorės (užduočių tvarkytuvė, taskkill, atsijungimas arba išjungimas), kai veikė normaliai, o tai nėra FoxSDR klaida, todėl ši ataskaita lieka šiame kompiuteryje ir nesiunčiama.",
   "FoxSDR will install the driver for you": "FoxSDR įdiegs tvarkyklę už jus",
   "FoxSDR will open without the setup. You can run it again from the menu.": "FoxSDR atsidarys be nustatymo. Galėsite jį paleisti dar kartą iš meniu.",
