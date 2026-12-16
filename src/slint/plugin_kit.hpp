@@ -162,6 +162,8 @@ public:
     void startStop(const std::string& file, bool stop);
     void setPluginRadio(const std::string& file, int radio, bool start);   // FOXAPI_OP_PLUGIN_RADIO: put a decoder on a radio (start: also start it / clear its stop)
     void stopList(const std::vector<std::string>& files, bool endMute);
+    // Tells the engine which plugins the window shows now (sent on change; each tick does it too). A switch in the Simple view calls it between closing a page and handing the plugin back.
+    void reportPluginUse();
     void applyPreset(const std::string& file, const Preset& p);        // FOXAPI_OP_PLUGIN_PRESET or FOXAPP_OP_USER_PRESET_APPLY
     void forgetPreset(const std::string& file, const Preset& p);       // FOXAPP_OP_USER_PRESET_FORGET_AT
     void savePreset(const std::string& file);                          // FOXAPI_OP_USER_PRESET_SAVE
@@ -193,7 +195,6 @@ private:
     void handFrontEnd(const std::string& tunerFace);
     void serveWebTiles();
     void sendTrackInfoLines();
-    void reportPluginUse();
     void pollEvents();
     void pollResults();
     bool fillTrackFeed(cascade::core::TrackFeed& out);

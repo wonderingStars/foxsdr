@@ -839,6 +839,50 @@ void switching() {
 
 }  // namespace
 
+// LEAVING AN ACTIVITY GIVES THE SOUND BACK AT ONCE (MAIN, 16 Dec 2026: the next page said "ACARS has the sound" for 30 s). The engine knows only what was last REPORTED to it: a plugin
+// handed back to AUTO while its page still counts as open is woken again, and ACARS takes the sound while awake.
+void leavingGivesTheSoundBack() {
+    std::vector<PluginRow> rows = fullSet(20);
+    const std::string acars = rows[2].file, adsb = rows[1].file;
+    rows[2].asleep = true;
+    rows[1].asleep = true;
+    Memory m;
+    (void)planSwitch(m, rows, {}, onFm(), railIdOf(acars));
+    rows[2].asleep = false;
+    rows[2].runMode = 1;
+    const SwitchPlan leave = planSwitch(m, rows, {acars}, onFm(), railIdOf(adsb));
+    bool pageOpen = true, engineThinksOpen = true, wokenAgain = false;
+    std::string order;
+    SwitchSteps steps;
+    steps.closePages = [&] { pageOpen = false; order += "close;"; };
+    steps.reportPages = [&] { engineThinksOpen = pageOpen; order += "report;"; };
+    steps.act = [&](const std::vector<Act>&) { order += "act;"; };
+    steps.run = [&](const PluginOp& o) {
+        order += o.kind == PluginOpKind::Stop ? (o.endMute ? "stop-sound;" : "stop;") : o.kind == PluginOpKind::Start ? "start;" : "mode;";
+        if (o.kind == PluginOpKind::RunMode && o.mode == 0 && o.file == acars && engineThinksOpen) { wokenAgain = true; }
+    };
+    runSwitch(leave, steps);
+    CHECK(!wokenAgain);
+    CHECK(order.rfind("close;report;", 0) == 0);
+    CHECK(order.find("stop-sound;mode;start;") != std::string::npos);   // the same command as the key "Stop ACARS and resume sound", then handed back
+    // a plugin the person started elsewhere (pinned before Simple came to it) is left alone
+    Memory other;
+    std::vector<PluginRow> theirs = fullSet(20);
+    theirs[2].asleep = false;
+    theirs[2].runMode = 1;
+    (void)planSwitch(other, theirs, {theirs[2].file}, onFm(), railIdOf(theirs[2].file));
+    order.clear();
+    runSwitch(planSwitch(other, theirs, {theirs[2].file}, onFm(), railIdOf(theirs[1].file)), steps);
+    CHECK(order.find("stop") == std::string::npos && order.find("mode") == std::string::npos);
+    // no page to close: nothing to report, and the steps still run
+    SwitchSteps bare;
+    int ran = 0, told = 0;
+    bare.run = [&](const PluginOp&) { ++ran; };
+    bare.reportPages = [&] { ++told; };
+    runSwitch(leave, bare);
+    CHECK(ran == 3);
+}
+
 // WHERE THE AIRCRAFT MAP OPENS (the first "+" zooms round this centre, so it must not be the middle of the world)
 void framing() {
     const auto heardAt = [](double lat, double lon) { cascade::core::HostTrack h; h.t.latDeg = lat; h.t.lonDeg = lon; return h; };
@@ -1061,5 +1105,6 @@ int main() {
     framing();
     amBand();
     afterSoundStop();
+    leavingGivesTheSoundBack();
     return testSummary("test_slint_host_simple_view");
 }

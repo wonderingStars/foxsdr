@@ -311,6 +311,15 @@ void noteRecent(Memory& m, const std::string& runId) {
 }
 
 // ---- switching ----
+void runSwitch(const SwitchPlan& plan, const SwitchSteps& steps) {
+    if (steps.closePages) {
+        steps.closePages();
+        if (steps.reportPages) { steps.reportPages(); }   // BEFORE any stop or hand-back below
+    }
+    if (steps.act && !plan.first.empty()) { steps.act(plan.first); }
+    for (const PluginOp& op : plan.ops) { if (steps.run) { steps.run(op); } }
+    if (steps.act && !plan.last.empty()) { steps.act(plan.last); }
+}
 SwitchPlan planSwitch(Memory& m, const std::vector<PluginRow>& rows, const std::vector<std::string>& muteFiles, const RadioIn& radio, const std::string& toId) {
     SwitchPlan plan;
     std::string toFile;

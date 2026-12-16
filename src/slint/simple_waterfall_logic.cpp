@@ -472,7 +472,7 @@ std::vector<Known> Controller::knownNow(BandKind b) const {
         }
         out.push_back(k);
     };
-    if (b == BandKind::Fm) {
+    if (b == BandKind::Fm && in_.realStations) {
         for (Known k : in_.fmStations) {
             const auto it = names_.find(std::llround(k.hz / kFmStepHz));
             if (it != names_.end()) { k.name = it->second; }
@@ -580,9 +580,14 @@ void Controller::rebuild(double widthPx) {
 std::vector<Act> Controller::tick(const Input& in, double widthPx) {
     const bool changedRadio = in.radio != in_.radio;
     const bool newReach = in.reach.hasRange != in_.reach.hasRange || in.reach.rangeLoHz != in_.reach.rangeLoHz || in.reach.directChoice != in_.reach.directChoice;
+    const bool changedSource = in.source != in_.source || in.realStations != in_.realStations;
     const float* bins = in.bins;
     in_ = in;
     in_.bins = nullptr;
+    // what was found on one source is not the next one's; and THE TEST SIGNAL IS NOT STATIONS: nothing found on it is marked, keyed or kept
+    if (changedSource || !in.realStations) { am_.clear(); }
+    if (changedSource) { names_.clear(); }
+    if (!in.realStations) { in_.fmStations.clear(); }
     if (changedRadio) {
         view_ = View();
         am_.clear();
@@ -604,7 +609,7 @@ std::vector<Act> Controller::tick(const Input& in, double widthPx) {
         seek_ = BandKind::None;
         amRefused_ = false;
     }
-    if (bins != nullptr && in.running) { am_.addFrame(bins, in.binCount, in.frameCentreHz, in.frameSpanHz, region_); }
+    if (bins != nullptr && in.running && in.realStations) { am_.addFrame(bins, in.binCount, in.frameCentreHz, in.frameSpanHz, region_); }
     // the band's last frequency: what has been listened to for a while
     const BandKind heard = bandAt(in.tunedHz, region_);
     if (std::fabs(in.tunedHz - steadyHz_) > kSameHz) {
@@ -615,7 +620,7 @@ std::vector<Act> Controller::tick(const Input& in, double widthPx) {
         if (heard == BandKind::Am && in.demod == kDemodAm) { lastAm_ = in.tunedHz; }
     }
     // a station's own name, learnt once it has been listened to long enough to be this channel's and not the last one's
-    if (!in.heardName.empty() && in.running && heard == BandKind::Fm && in.nowS - askedAt_ >= kAskedForS && in.nowS - steadySince_ >= 1.0) {
+    if (!in.heardName.empty() && in.running && in.realStations && heard == BandKind::Fm && in.nowS - askedAt_ >= kAskedForS && in.nowS - steadySince_ >= 1.0) {
         names_[std::llround(in.tunedHz / kFmStepHz)] = in.heardName;
     }
 

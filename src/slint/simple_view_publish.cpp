@@ -192,9 +192,13 @@ void SimpleViewPublisher::carryOut(const std::string& id) {
         if (const foxsdr::slintkit::PluginRow* row = foxsdr::slintkit::rowByFile(plugins_.lists().rows, file)) { noteRecent(memory_, row->runId.empty() ? row->file : row->runId); }
     }
     // the pages of the activity being left are closed, so a plugin left on Auto goes back to sleep
-    if (!shownFile_.empty() && shownFile_ != file) { release(true); }
-    if (hooks_.act && !plan.first.empty()) { hooks_.act(plan.first); }
-    for (const PluginOp& op : plan.ops) {
+    SwitchSteps steps;
+    if (!shownFile_.empty() && shownFile_ != file) {
+        steps.closePages = [this] { release(true); };
+        steps.reportPages = [this] { plugins_.reportPluginUse(); };
+    }
+    steps.act = hooks_.act;
+    steps.run = [this](const PluginOp& op) {
         switch (op.kind) {
             case PluginOpKind::Stop:
                 if (op.endMute) { plugins_.stopList({op.file}, true); }
@@ -203,8 +207,8 @@ void SimpleViewPublisher::carryOut(const std::string& id) {
             case PluginOpKind::RunMode: plugins_.setRunMode(op.file, op.mode); break;
             case PluginOpKind::Start: plugins_.startStop(op.file, false); break;
         }
-    }
-    if (hooks_.act && !plan.last.empty()) { hooks_.act(plan.last); }
+    };
+    runSwitch(plan, steps);
     keepMemory();
     sigs_.clear();
 }
