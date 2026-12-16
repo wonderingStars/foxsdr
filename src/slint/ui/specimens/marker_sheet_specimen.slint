@@ -1,0 +1,19 @@
+// The Markers sheet alone over a window of a chosen width (tests/test_slint_marker_sheet.cpp): the three keys of a row are measured against the same keys given all the room they want.
+import { MarkersSheet, MarkersModel, MarkerRow } from "../tools_bank.slint";
+import { Key } from "../keys.slint";
+import { Theme } from "../theme.slint";
+export { MarkersModel, MarkerRow }
+
+export component MarkerSheetSpecimen inherits Window {
+    width: 1600px;
+    height: 700px;
+    background: Theme.bg;
+    in property <length> win-w: 1024px;
+    in property <MarkersModel> model;
+    out property <length> ref-tune-w: ref-tune.preferred-width;
+    out property <length> ref-mark-w: ref-mark.preferred-width;
+
+    MarkersSheet { x: 0px; y: 0px; width: root.win-w; height: 400px; model: root.model; }
+    ref-tune := Key { x: 10px; y: 600px; xs: true; label: @tr("Tune"); }
+    ref-mark := Key { x: 300px; y: 600px; xs: true; label: @tr("Bookmark"); }
+}

@@ -44,7 +44,7 @@ function(foxsdr_slint_ui_test name slint_file)
     set_property(TARGET ${name} PROPERTY SLINT_EMBED_RESOURCES embed-files)   # fonts and icons inside the test binary, as in the product
     # The TRANSMIT page's test finds its controls by their accessible labels through the element tree (as the window's scripted input does), which is empty unless the
     # compiler emitted the element debug info (src/slint/CMakeLists.txt says why the variable is handed over).
-    if(name STREQUAL "test_slint_spectrum" OR name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer" OR name STREQUAL "test_slint_longlist" OR name STREQUAL "test_slint_kpanel" OR name STREQUAL "test_slint_simple_view" OR name STREQUAL "test_slint_simple_waterfall")
+    if(name STREQUAL "test_slint_spectrum" OR name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer" OR name STREQUAL "test_slint_longlist" OR name STREQUAL "test_slint_kpanel" OR name STREQUAL "test_slint_simple_view" OR name STREQUAL "test_slint_simple_waterfall" OR name STREQUAL "test_slint_marker_sheet")
         set(SLINT_COMPILER_ENV_VARS SLINT_EMIT_DEBUG_INFO=1)
     endif()
     slint_target_sources(${name} "${slint_file}")
@@ -813,8 +813,8 @@ foreach(src ${_foxsdr_slint_test_sources})
     else()
         message(STATUS "foxsdr-slint tests: ${name} has no specimens/${family}_specimen.slint yet - not registered")
     endif()
-    # The map page's toolbar is measured in German too (0.99.122): the product's own bundled translations, built as for the object faces above.
-    if(name STREQUAL "test_slint_map_page" AND TARGET ${name})
+    # The map page's toolbar and the Markers sheet's keys are measured in other languages too (0.99.122): the product's own bundled translations, built as for the object faces above.
+    if((name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_marker_sheet") AND TARGET ${name})
         find_package(Python3 QUIET COMPONENTS Interpreter)
         if(Python3_Interpreter_FOUND)
             set(mp_po_dir "${CMAKE_CURRENT_BINARY_DIR}/translations-map-page")
