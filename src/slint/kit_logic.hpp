@@ -21,6 +21,7 @@
 #include <deque>
 #include <map>
 #include <set>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -275,6 +276,14 @@ struct MapPage {
 struct HeldMapView { std::string plugin; double centreLat = 20.0, centreLon = 0.0, spanDeg = 180.0; };
 void holdMapView(HeldMapView& held, MapPage& pg);
 bool keepMapView(HeldMapView& held, MapPage& pg);
+// THE SIMPLE VIEW'S FRAMING IN ONE OPENING (0.99.122), ticked while the face shows a plugin's map. `frame` sets the page's view round the receiver or what is heard and says false while
+// there is neither. The view is remembered from the first tick, so Stop and Start put it back. A map is framed once; one the person moved or zoomed while there was nothing to frame it
+// round is theirs and is left. Leaving the page: a new FaceMapView.
+struct FaceMapView {
+    std::string settled;        // the plugin whose view this opening has settled: framed, or the person's own
+    HeldMapView held, opened;   // the view as it is, and as this opening first saw it
+};
+void tickFaceMapView(FaceMapView& face, MapPage& pg, const std::function<bool(MapPage&)>& frame);
 void syncMapPages(std::vector<MapPage>& pages, const std::vector<std::string>& trackPluginNames, const std::vector<PluginRow>& rows);
 MapPage* findMapPage(std::vector<MapPage>& pages, const std::string& plugin);
 // A drag on the map (window gaps lane 4, rows 372, 1719 to 1721): true when it moves the map; false when a target is followed - the map stays on it and the page asks "Stop following?" (the classic's rule).
