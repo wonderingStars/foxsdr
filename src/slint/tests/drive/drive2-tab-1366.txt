@@ -39,6 +39,6 @@ state focus.place contains "WFM"
 +2 key tab
 state focus.place == "auto:Squelch"
 +2 key space
-+6 state squelchDb == -200
++6 state fact.squelch.auto == 1
 +2 key space
-+6 state squelchDb == -85
++6 state fact.squelch.auto == 0

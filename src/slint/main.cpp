@@ -2396,7 +2396,13 @@ int main(int argc, char** argv) {
         if (toolsBank.models().airband.listening && toolsBank.models().airband.here) { ui->global<ToolsEvents>().invoke_airband_squelch(v); return; }   // while the Airband monitor listens ON THE SELECTED RADIO the dial is the monitor's squelch (the classic deck's rule; AB1, 0.99.121: a monitor on another radio leaves this radio's dial its own)
         setSquelch(squelchDbFromNorm(v));
     });
-    ui->on_squelch_auto_clicked([&] { setSquelch(squelchAuto(state.squelchDb) ? -85.0 : -200.0); });
+    // AUTO is the engine's automatic squelch, on and off, as the classic deck's key is (app_window_deck.cpp): never a threshold of its own.
+    // Until 0.99.121 it sent "open" (-200) or -85 dB and lit itself for "open". Lit and asked from the engine's own word for the selected radio.
+    ui->on_squelch_auto_clicked([&] {
+        std::string lit;
+        const bool on = world.fact("fact.squelch.auto", lit) && lit == "1";
+        submit(cmd::makeInt(FOXAPP_OP_SET_SQUELCH_AUTO, on ? 0 : 1));
+    });
     ui->on_volume_changed([&](float v) { setVolume(v); });
     ui->on_gain_changed([&](float v) {
         if (!lists.haveGain) { return; }
@@ -4378,7 +4384,9 @@ int main(int argc, char** argv) {
                                     : std::string(cascade::i18n::tr("No radio is open - choose one in the Source section"))));
         }
         ui->set_gain_text(ss(gainTxt));
-        const bool sqAuto = squelchAuto(state.squelchDb);
+        const bool sqOpen = squelchAuto(state.squelchDb);   // fully open (-200), which is not the automatic squelch
+        std::string sqFact;
+        const bool sqAuto = world.fact("fact.squelch.auto", sqFact) && sqFact == "1";
         ui->set_squelch_auto(sqAuto);
         {
             const auto& air = toolsBank.models().airband;
@@ -4389,8 +4397,8 @@ int main(int argc, char** argv) {
                 ui->set_squelch_hint(ss(""));
             } else {
                 ui->set_squelch_norm(static_cast<float>(squelchNorm(state.squelchDb)));
-                ui->set_squelch_text(ss(sqAuto ? std::string("open") : wholeDbText(state.squelchDb)));
-                ui->set_squelch_hint(ss(std::string(sqAuto ? cascade::i18n::tr("Automatic: follows the noise floor") : cascade::i18n::tr("Manual threshold"))));
+                ui->set_squelch_text(ss(sqOpen ? std::string("open") : wholeDbText(state.squelchDb)));
+                ui->set_squelch_hint(ss(std::string(sqAuto ? cascade::i18n::tr("Automatic: follows the noise floor") : sqOpen ? "" : cascade::i18n::tr("Manual threshold"))));
             }
         }
         ui->set_squelch_auto_tooltip(ss(sqAuto ? cascade::i18n::tr("Automatic squelch - sits 8 dB above the measured noise floor") : cascade::i18n::tr("Automatic squelch - follows the noise floor so weak carriers open it and noise does not")));
@@ -5260,6 +5268,9 @@ int main(int argc, char** argv) {
         if (name == "setup.autoChecked") { out = signalBank.autoSetupStarted() ? "1" : "0"; return std::string(); }
         if (name == "setup.sheet") { out = ui->get_radio_setup().shown ? "1" : "0"; return std::string(); }   // is the Radio setup page up
         if (name == "squelchDb") { out = fmt("%.6f", state.squelchDb); return std::string(); }
+        if (name == "squelch.lit") { out = ui->get_squelch_auto() ? "1" : "0"; return std::string(); }   // the AUTO key and the two readouts, as shown
+        if (name == "squelch.text") { out = std::string(ui->get_squelch_text()); return std::string(); }
+        if (name == "squelch.hint") { out = std::string(ui->get_squelch_hint()); return std::string(); }
         if (name == "volume") { out = fmt("%.6f", state.volume); return std::string(); }
         if (name == "dbMin") { out = fmt("%.6f", state.dbMin); return std::string(); }
         if (name == "dbMax") { out = fmt("%.6f", state.dbMax); return std::string(); }

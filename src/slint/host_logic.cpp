@@ -246,7 +246,8 @@ ViewWindow panBy(ViewWindow v, double fullCentre, double fullSpan, double dFrac)
 
 // ---- dials ----
 double squelchNorm(double db) { return squelchAuto(db) ? 0.0 : std::clamp((db + 120.0) / 120.0, 0.0, 1.0); }
-double squelchDbFromNorm(double norm) { return -120.0 + 120.0 * std::clamp(norm, 0.0, 1.0); }
+// The left end of the dial is fully open (-200, "open"): the one way to it now that the AUTO key is the automatic squelch.
+double squelchDbFromNorm(double norm) { return norm <= 0.0 ? -200.0 : -120.0 + 120.0 * std::min(norm, 1.0); }
 bool squelchAuto(double db) { return db <= -199.0; }
 double levelNorm(double db) { return std::clamp((db + 60.0) / 60.0, 0.0, 1.0); }
 std::string levelText(double db, bool haveAudio) {
