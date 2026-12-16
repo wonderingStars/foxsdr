@@ -304,6 +304,24 @@ int runSimpleChecks() {
         CHECKV(buttons(ui, tr("Next station")) == 1, "the Radio page does not come back when the sound does");
     }
 
+    // THE TITLE BAR'S MENU (found by UT1): the brand is exposed as a button, so its accessible action (a screen reader, the keyboard, the input script's `click`) opens the menu, in both views.
+    // About FoxSDR, with the attribution the licence requires, is reached from there.
+    {
+        static int opened = 0;
+        ui->set_version(ss("9.9.9"));
+        ui->on_brand_clicked([] { ++opened; });
+        for (const bool simple : {false, true}) {
+            ui->global<SimpleView>().set_active(simple);
+            frame(1280, 800);
+            opened = 0;
+            const auto brand = Eh::find_by_accessible_label(ui, "FoxSDR 9.9.9 menu");
+            CHECKV(brand.size() == 1, "%s view: %zu brand buttons", simple ? "Simple" : "Standard", brand.size());
+            for (const auto& e : brand) { e.invoke_accessible_default_action(); }
+            frame(1280, 800);
+            CHECKV(opened == 1, "%s view: the brand's accessible action opens nothing (%d calls)", simple ? "Simple" : "Standard", opened);
+        }
+    }
+
     simplePictures(ui);
     return testSummary("test_slint_main_simple");
 }
