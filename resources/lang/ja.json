@@ -3655,6 +3655,7 @@
   "Radio %d: %s": "SDR %d: %s",
   "Radio %d: tuned to %s, %s.": "ラジオ %d：%s、%s に同調しています。",
   "Radio (1 to 8)": "ラジオ (1～8)",
+  "Radio (listening)": "ラジオ",
   "Radio drivers were not checked": "ラジオのドライバーは確認されませんでした",
   "Radio extras": "受信機の追加機能",
   "Radio for network streams and control": "ネットワークストリームと制御に使うラジオ",

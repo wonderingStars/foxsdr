@@ -827,6 +827,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<foxsdr::slintchannels::ChannelsPublisher> channelsp;   // lane CH1: the "Channels" control (made below, once the window's pieces exist)
     double menuHz = 0; int menuMarkerNear = -1;
     OutputRate outputRate;
+    std::string simpleTrouble;     // ...and the chosen radio's own, for the Simple view (lane SV2)
     std::string dropSentence;      // the "samples are being dropped" sentence of the first radio that has an episode ("" none): core/drop_warning.hpp, fact.radio.<n>.dropNote (lane KM1)
     std::string standInSentence;   // the receiver's error line while the signal generator stands in for a radio that did not open ("" otherwise): hw-findings item 4; read a few times a second
     std::string faultSentence;   // (lane HL1) a stopped HPSDR stream's sentence, for the status bar
@@ -1148,6 +1149,7 @@ int main(int argc, char** argv) {
     std::unique_ptr<foxsdr::simpleview::SimpleViewPublisher> simpleBank;   // (made below; the hooks that reach it run only after it exists)
     foxsdr::simpleview::Hooks simpleHooks;
     simpleHooks.band = cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry());
+    simpleHooks.radioTrouble = [&] { return simpleTrouble; };
     simpleHooks.act = [&](const std::vector<foxsdr::simpleview::Act>& acts) {
         using K = foxsdr::simpleview::ActKind;
         for (const foxsdr::simpleview::Act& a : acts) {
@@ -4164,6 +4166,7 @@ int main(int argc, char** argv) {
             std::string rc;
             const int nRadios = world.fact("fact.radio.count", rc) ? std::max(1, std::atoi(rc.c_str())) : 1;
             dropSentence = cascade::core::dropwarn::firstSentence(static_cast<unsigned>(nRadios), [&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
+            simpleTrouble = foxsdr::simpleview::radioTroubleLine(static_cast<int>(radios.selected) + 1, [&](const std::string& key, std::string& out) { return world.fact(key.c_str(), out); });
         }
         ui->set_failed((state.flags & FOXAPI_RX_FAULTED) != 0 || !standInSentence.empty());
         {   // the MUTE lamp's key (lane FS2): its own state, and a sentence naming the saved key that does the same

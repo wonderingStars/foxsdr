@@ -3655,6 +3655,7 @@
   "Radio %d: %s": "라디오 %d: %s",
   "Radio %d: tuned to %s, %s.": "라디오 %d: %s, %s에 맞춰져 있습니다.",
   "Radio (1 to 8)": "라디오 (1~8)",
+  "Radio (listening)": "라디오",
   "Radio drivers were not checked": "라디오 드라이버를 확인하지 않았습니다",
   "Radio extras": "라디오 추가 기능",
   "Radio for network streams and control": "네트워크 스트림 및 제어용 라디오",

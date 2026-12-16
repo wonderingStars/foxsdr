@@ -3655,6 +3655,7 @@
   "Radio %d: %s": "SDR %d: %s",
   "Radio %d: tuned to %s, %s.": "Radijas %d: suderintas į %s, %s.",
   "Radio (1 to 8)": "Radijas (nuo 1 iki 8)",
+  "Radio (listening)": "Radijas",
   "Radio drivers were not checked": "Radijo tvarkyklės netikrintos",
   "Radio extras": "Radijo priedai",
   "Radio for network streams and control": "Radijas tinklo srautams ir valdymui",

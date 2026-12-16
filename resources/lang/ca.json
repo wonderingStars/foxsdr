@@ -3655,6 +3655,7 @@
   "Radio %d: %s": "Ràdio %d: %s",
   "Radio %d: tuned to %s, %s.": "Ràdio %d: sintonitzada a %s, %s.",
   "Radio (1 to 8)": "Ràdio (1 a 8)",
+  "Radio (listening)": "Ràdio",
   "Radio drivers were not checked": "No s'han comprovat els controladors de ràdio",
   "Radio extras": "Extres de la ràdio",
   "Radio for network streams and control": "Ràdio per a fluxos de xarxa i control",

@@ -545,6 +545,31 @@ int main() {
         }
     }
 
+    // ------------------------------------------------------------ 9b. the chosen radio is losing signal: its sentence on the Radio page, gone when there is none, and the keys stay on the window
+    {
+        const char* said[] = {"FoxSDR is losing part of the signal: the radio's samples are not all arriving. Lower the sample rate, or try another USB port.",
+                              "FoxSDR verliert einen Teil des Signals: Nicht alle Samples des SDR kommen an. Verringern Sie die Abtastrate oder versuchen Sie einen anderen USB-Anschluss."};
+        G.set_face(0);
+        G.set_radio_note(ss(""));
+        G.set_sound_stop_label(ss(""));
+        G.set_freq_note(ss(""));
+        for (int i = 0; i < 2; ++i) {
+            G.set_radio_trouble(ss(said[i]));
+            Frame bad = show(1024.f, 700.f);
+            bad.savePng(shotDir() + (i == 0 ? "simple-radio-losing-signal-en-1024x700.png" : "simple-radio-losing-signal-de-sentence-1024x700.png"));
+            const auto line = box(said[i], Role::Text);   // plain text: the lookup leaves it out unless asked
+            CHECKV(line && line->x0 >= 248.f && line->x1 <= 1024.5f && line->y1 <= 700.f, "the losing-signal sentence is not wholly on the page (%d)", i);
+            const auto look = box("Look for stations again");
+            const auto next = box("Next station");
+            CHECKV(look && look->y1 <= 700.f && next, "with the losing-signal sentence a station key is off the window (%d)", i);
+        }
+        G.set_radio_trouble(ss(""));
+        (void)show(1024.f, 700.f);
+        CHECKV(find(said[1], Role::Text).empty(), "the losing-signal sentence stayed after it went");
+        G.set_radio_note(ss("ACARS decoder for aircraft messages has the sound, so the radio is silent."));   // as step 9 left it: step 10 reads it
+        G.set_sound_stop_label(ss("Stop ACARS decoder and resume sound"));
+    }
+
     // ------------------------------------------------------------ 10. the aircraft and plugin faces at the three sizes, with a long title and the sound note: the keys of their heads stay on the window
     {
         G.set_freq_note(ss(""));

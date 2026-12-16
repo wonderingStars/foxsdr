@@ -95,7 +95,7 @@ std::vector<RailItem> railOf(const std::vector<PluginRow>& rows) {
     std::vector<RailItem> out;
     RailItem radio;
     radio.id = kRadioId;
-    radio.label = cascade::i18n::tr("Radio");
+    radio.label = everydayRadio();
     radio.kind = FaceKind::Radio;
     out.push_back(std::move(radio));
     std::vector<RailItem> plugins;
@@ -111,6 +111,8 @@ std::vector<RailItem> railOf(const std::vector<PluginRow>& rows) {
         it.file = r.file;
         // "running" is a plugin the person STARTED (Start pins it, run mode 1). One merely awake on Auto is not in use: a manual tune wakes the audio decoders for 30 s
         it.running = r.runMode == 1 && slintkit::simpleKey(r) == slintkit::SimpleKey::Stop && cascade::core::pluginCapsHaveLifecycle(r.caps);
+        // a tool has no signal of its own to show or sound (uploaders, effects, calculators): the short list is for what a person listens to or watches
+        it.tool = (r.caps & (CASCADE_CAP_DECODER | CASCADE_CAP_IQ_DECODER | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_TRACK_SOURCE | CASCADE_CAP_AUDIO_OUT)) == 0u;
         plugins.push_back(std::move(it));
     }
     // two keys never read the same: plugins whose short names collide keep their whole names
@@ -158,13 +160,14 @@ std::vector<RailItem> shortRailOf(const std::vector<RailItem>& all, const std::s
     }
     std::vector<std::size_t> take;
     const auto add = [&](std::size_t i) { if (take.size() < kShortList && std::find(take.begin(), take.end(), i) == take.end()) { take.push_back(i); } };
-    if (plugins.size() <= kShortList) {
-        for (std::size_t i = 0; i < plugins.size(); ++i) { add(i); }
+    const auto listed = [&](std::size_t i) { return !plugins[i].tool; };
+    if (static_cast<std::size_t>(std::count_if(plugins.begin(), plugins.end(), [](const RailItem& it) { return !it.tool; })) <= kShortList) {
+        for (std::size_t i = 0; i < plugins.size(); ++i) { if (listed(i) || plugins[i].id == chosen) { add(i); } }
     } else {
         for (std::size_t i = 0; i < plugins.size(); ++i) { if (plugins[i].id == chosen) { add(i); } }
-        for (std::size_t i = 0; i < plugins.size(); ++i) { if (plugins[i].running) { add(i); } }
+        for (std::size_t i = 0; i < plugins.size(); ++i) { if (plugins[i].running && listed(i)) { add(i); } }
         for (const std::string& id : recent) {
-            for (std::size_t i = 0; i < plugins.size(); ++i) { if (plugins[i].runId == id) { add(i); } }
+            for (std::size_t i = 0; i < plugins.size(); ++i) { if (plugins[i].runId == id && listed(i)) { add(i); } }
         }
         for (int rank = 0; rank < kBeginners; ++rank) {
             for (std::size_t i = 0; i < plugins.size(); ++i) { if (beginnerRank(plugins[i].runId) == rank) { add(i); } }
@@ -332,6 +335,18 @@ SwitchPlan planSwitch(Memory& m, const std::vector<PluginRow>& rows, const std::
 std::string railChoiceAfter(const std::vector<RailItem>& rail, const std::string& chosen) {
     for (const RailItem& it : rail) { if (it.id == chosen) { return chosen; } }
     return kRadioId;
+}
+
+std::string everydayRadio() {
+    const char* const key = FOX_TR_NOOP("Radio (listening)");   // its own key; English shows "Radio"
+    const std::string said = cascade::i18n::tr(key);
+    return said == key ? std::string("Radio") : said;
+}
+
+bool soundNoteWanted(const std::string& chosenRailId, const std::vector<std::string>& muteFiles) {
+    std::string file;
+    if (!isPluginId(chosenRailId, &file) || muteFiles.empty()) { return true; }
+    return std::any_of(muteFiles.begin(), muteFiles.end(), [&](const std::string& f) { return f != file; });
 }
 
 bool faceNeedsPlace(FaceKind k, Section s) {

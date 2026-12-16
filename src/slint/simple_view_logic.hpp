@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "core/access_units.hpp"
+#include "core/drop_warning.hpp"
 #include "core/first_sound.hpp"
 #include "kit_logic.hpp"
 #include "plugin_menus_logic.hpp"
@@ -46,6 +47,7 @@ struct RailItem {
     std::string full;      // the plugin's whole name: the key's tooltip, and what a search also matches
     std::string runId;     // the file without its version; "" for the radio
     bool running = false;  // the plugin is being fed (its one key says Stop)
+    bool tool = false;     // it gives a person nothing to listen to or watch (an uploader, an effect, a calculator): under "More", not on the short list
 };
 
 inline constexpr const char* kRadioId = "radio";
@@ -82,6 +84,22 @@ std::vector<RailItem> searchRail(const std::vector<RailItem>& all, const std::st
 // ---------------------------------------------------------------------------------------------------------------------------------
 // SWITCHING (lane SV2): choosing one thing stops what SIMPLE ITSELF started before and puts the radio back. What the person started or kept running is never stopped here.
 // ---------------------------------------------------------------------------------------------------------------------------------
+// THE RADIO A PERSON LISTENS TO, in their word. "Radio" alone means the device elsewhere (German "SDR"), so Simple has a key of its own.
+std::string everydayRadio();
+
+// THE SOUND NOTE ("X has the sound, so the radio is silent") is for somewhere else: not on the page of the activity that itself holds it (just chosen, with Stop beside it)
+bool soundNoteWanted(const std::string& chosenRailId, const std::vector<std::string>& muteFiles);
+
+// THE CHOSEN RADIO IS LOSING SIGNAL: the sentence Standard's receiver chip shows (core/drop_warning.hpp), for radio number `chosen` only, "" when it has no episode.
+// `fact(key, out)` is true when the engine has that fact.
+template <class FactFn>
+std::string radioTroubleLine(int chosen, FactFn&& fact) {
+    std::string value;
+    if (!fact("fact.radio." + std::to_string(chosen) + ".dropNote", value)) { return std::string(); }
+    const cascade::core::dropwarn::Parsed p = cascade::core::dropwarn::parseFact(value);
+    return p.active ? cascade::core::dropwarn::sentence(p.advice, p.signalGenerator) : std::string();
+}
+
 struct Started {
     std::string runId;
     int modeBefore = 0;          // the run mode found: 0 AUTO, 2 STOPPED (1, pinned by the person, is never recorded)

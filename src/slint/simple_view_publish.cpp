@@ -224,7 +224,7 @@ std::vector<KnownStation> SimpleViewPublisher::knownStations() const {
 
 void SimpleViewPublisher::publishNote(const FoxReceiverState& state) {
     std::string note, key;
-    if (cascade::gui::pluginMuteDown(state)) {
+    if (cascade::gui::pluginMuteDown(state) && soundNoteWanted(session_.chosen(), muteFiles())) {
         note = cascade::core::formatText(cascade::i18n::tr("%s has the sound, so the radio is silent."), state.audioMutedBy);
         if (!muteFiles().empty()) { key = cascade::core::formatText(cascade::i18n::tr("Stop %s and resume sound"), state.audioMutedBy); }
     }
@@ -323,6 +323,8 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         if (lookNote_.empty() && !listed.empty()) { lookNote_ = cascade::core::formatText(cascade::i18n::tr("Stations found: %d"), static_cast<int>(listed.size())); }
     }
     std::string sig = lookNote_ + "|" + std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
+    const std::string trouble = hooks_.radioTrouble ? hooks_.radioTrouble() : std::string();
+    sig += "|" + trouble;
     if (band_.am) {
         sig += "|am";
         for (const BandStation& b : band_.stations) { sig += "|" + kiloText(b.hz) + b.name; }
@@ -331,10 +333,11 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     }
     if (!changed("radio", sig)) { return; }
     g.set_face(0);
-    g.set_title(ss(cascade::i18n::tr("Radio")));
+    g.set_title(ss(everydayRadio()));
     g.set_playing(playing);
     g.set_radio_line(ss(playing ? cascade::i18n::tr("Playing") : cascade::i18n::tr("Stopped")));
     g.set_freq_note(ss(freqNote_));
+    g.set_radio_trouble(ss(trouble));
     g.set_freq_value(ss(f.value));
     g.set_freq_unit(ss(f.unit));
     g.set_signal_bars(bars);

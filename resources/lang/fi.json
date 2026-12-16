@@ -3655,6 +3655,7 @@
   "Radio %d: %s": "Radio %d: %s",
   "Radio %d: tuned to %s, %s.": "Radio %d: viritetty taajuudelle %s, %s.",
   "Radio (1 to 8)": "Radio (1–8)",
+  "Radio (listening)": "Radio",
   "Radio drivers were not checked": "Radioajureita ei tarkistettu",
   "Radio extras": "Radion lisät",
   "Radio for network streams and control": "Radio verkkovirtoja ja ohjausta varten",

@@ -3655,6 +3655,7 @@
   "Radio %d: %s": "Radio %d: %s",
   "Radio %d: tuned to %s, %s.": "Radio %d: đã dò đến %s, %s.",
   "Radio (1 to 8)": "Radio (1 đến 8)",
+  "Radio (listening)": "Radio",
   "Radio drivers were not checked": "Trình điều khiển radio chưa được kiểm tra",
   "Radio extras": "Tiện ích radio",
   "Radio for network streams and control": "Radio cho luồng mạng và điều khiển",

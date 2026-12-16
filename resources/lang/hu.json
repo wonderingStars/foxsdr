@@ -3655,6 +3655,7 @@
   "Radio %d: %s": "%d. rádió: %s",
   "Radio %d: tuned to %s, %s.": "%d. rádió: %s-re hangolva, %s.",
   "Radio (1 to 8)": "Rádió (1–8)",
+  "Radio (listening)": "Rádió",
   "Radio drivers were not checked": "A rádió-illesztőprogramokat nem ellenőrizte",
   "Radio extras": "Rádió extrák",
   "Radio for network streams and control": "Hálózati adatfolyamok és vezérlés rádiója",
