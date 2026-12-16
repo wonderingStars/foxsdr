@@ -434,49 +434,65 @@ export component SpectrumView inherits Rectangle {
     }
 
     // THE HEADER STOPS SHORT OF THE PEAK BLOCK (German at 1024 wide drew "SPITZENWERTE HALTEN" over "SPITZE IM DURCHLASS"): the block's two lines are measured here, unseen, and the header's
-    // texts give way (the caveat first has the room to) with an ellipsis.
+    // texts give way (see the header row below).
     peak-caption-measure := Text { visible: false; text: root.peak-caption.to-uppercase(); font-family: Theme.font-ui; font-size: Theme.font-tiny; font-weight: Theme.weight-semibold; letter-spacing: Theme.font-tiny * 0.08; accessible-role: none; }
     peak-figure-measure := Text { visible: false; text: root.peak-text; font-family: Theme.font-mono; font-size: Theme.font-readout; font-weight: Theme.weight-semibold; accessible-role: none; }
     peak-age-measure := Text { visible: false; text: root.peak-age; font-family: Theme.font-ui; font-size: Theme.font-cap; accessible-role: none; }
     private property <length> peak-room: root.show-peak && (root.peak-text != "" || root.peak-age != "") ? Math.max(peak-caption-measure.preferred-width, peak-figure-measure.preferred-width + 6px + peak-age-measure.preferred-width) + 14px : 0px;
 
-    // the header row at (52, 14): caption, caveat, trace-mode label
+    // the header row at (52, 14): caption, caveat, trace-mode label. Short of room, the caveat (the middle note) goes first, whole; then the curve's name is cut short with an ellipsis,
+    // and only when it would be left with less than 60 px is the caption cut too. Every text has its own width, so none can be drawn over the peak reading.
+    caption-measure := Text { visible: false; text: root.caption.to-uppercase(); font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-semibold; letter-spacing: Theme.cap-spacing; accessible-role: none; }
+    caveat-measure := Text { visible: false; text: root.caveat; font-family: Theme.font-ui; font-size: Theme.font-cap; accessible-role: none; }
+    mode-measure := Text { visible: false; text: root.trace-mode-label.to-uppercase(); font-family: Theme.font-ui; font-size: Theme.font-tiny; font-weight: Theme.weight-semibold; letter-spacing: Theme.font-tiny * 0.08; accessible-role: none; }
+    private property <bool> mode-shown: root.trace-mode != TraceMode.normal && root.trace-mode-label != "";
+    private property <length> head-room: Math.max(0px, root.width - 52px - 16px - root.peak-room);
+    private property <length> caption-w: root.caption == "" ? 0px : Math.min(caption-measure.preferred-width, Math.max(0px, root.head-room - (root.mode-shown ? Math.min(mode-measure.preferred-width, 60px) + 14px : 0px)));
+    private property <length> after-caption: root.caption-w > 0px ? root.caption-w + 14px : 0px;
+    private property <bool> caveat-shown: root.caveat != "" && root.after-caption + caveat-measure.preferred-width + (root.mode-shown ? 14px + mode-measure.preferred-width : 0px) <= root.head-room;
+    private property <length> mode-x: root.caveat-shown ? root.after-caption + caveat-measure.preferred-width + 14px : root.after-caption;
+    private property <length> mode-w: Math.max(0px, Math.min(mode-measure.preferred-width, root.head-room - root.mode-x));
     header := Rectangle {
         x: 52px;
         y: 14px;
         visible: !root.compact;
-        width: root.compact ? 0px : Math.max(0px, Math.min(header-row.preferred-width, root.width - 52px - 16px - root.peak-room));
+        width: root.compact ? 0px : root.mode-shown ? root.mode-x + root.mode-w : root.caveat-shown ? root.after-caption + caveat-measure.preferred-width : root.caption-w;
         height: 14px;
-        header-row := HorizontalLayout {
-            spacing: 14px;
-            alignment: start;
-            if root.caption != "" : Text {
-                text: root.caption.to-uppercase();
-                vertical-alignment: center;
-                font-family: Theme.font-ui;
-                font-size: Theme.font-cap;
-                font-weight: Theme.weight-semibold;
-                letter-spacing: Theme.cap-spacing;
-                color: Theme.fg-soft;
-            }
-            if root.caveat != "" : Text {
-                text: root.caveat;
-                overflow: elide;
-                horizontal-stretch: 1;
-                vertical-alignment: center;
-                font-family: Theme.font-ui;
-                font-size: Theme.font-cap;
-                color: Theme.dim;
-            }
-            if root.trace-mode != TraceMode.normal && root.trace-mode-label != "" : Text {
-                text: root.trace-mode-label.to-uppercase();
-                vertical-alignment: center;
-                font-family: Theme.font-ui;
-                font-size: Theme.font-tiny;
-                font-weight: Theme.weight-semibold;
-                letter-spacing: Theme.font-tiny * 0.08;
-                color: root.trace-mode == TraceMode.peak-hold ? Theme.trace-peak : Theme.trace-average;
-            }
+        if root.caption != "" : caption-text := Text {
+            x: 0px;
+            width: root.caption-w;
+            height: parent.height;
+            overflow: elide;
+            text: root.caption.to-uppercase();
+            vertical-alignment: center;
+            font-family: Theme.font-ui;
+            font-size: Theme.font-cap;
+            font-weight: Theme.weight-semibold;
+            letter-spacing: Theme.cap-spacing;
+            color: Theme.fg-soft;
+        }
+        if root.caveat-shown : caveat-text := Text {
+            x: root.after-caption;
+            width: caveat-measure.preferred-width;
+            height: parent.height;
+            text: root.caveat;
+            vertical-alignment: center;
+            font-family: Theme.font-ui;
+            font-size: Theme.font-cap;
+            color: Theme.dim;
+        }
+        if root.mode-shown : mode-text := Text {
+            x: root.mode-x;
+            width: root.mode-w;
+            height: parent.height;
+            overflow: elide;
+            text: root.trace-mode-label.to-uppercase();
+            vertical-alignment: center;
+            font-family: Theme.font-ui;
+            font-size: Theme.font-tiny;
+            font-weight: Theme.weight-semibold;
+            letter-spacing: Theme.font-tiny * 0.08;
+            color: root.trace-mode == TraceMode.peak-hold ? Theme.trace-peak : Theme.trace-average;
         }
     }
 
@@ -513,10 +529,10 @@ export component SpectrumView inherits Rectangle {
         y: 12px;
         width: root.width - 16px;
         height: 34px;
-        Text {
-            x: 0px;
+        peak-cap-text := Text {
+            x: parent.width - self.width;
             y: 0px;
-            width: parent.width;
+            width: self.preferred-width;
             height: 12px;
             text: root.peak-caption.to-uppercase();
             horizontal-alignment: right;
@@ -534,7 +550,7 @@ export component SpectrumView inherits Rectangle {
             height: 22px;
             spacing: 6px;
             alignment: end;
-            Text {
+            peak-figure-text := Text {
                 text: root.peak-text;
                 vertical-alignment: bottom;
                 font-family: Theme.font-mono;

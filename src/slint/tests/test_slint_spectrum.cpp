@@ -8,11 +8,15 @@
 #include "test_check.hpp"
 
 #include "spectrum_specimen.h"
+#include "core/i18n.hpp"
+#define SLINT_FEATURE_EXPERIMENTAL 1
+#include <slint-testing.h>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -957,6 +961,83 @@ int main() {
             if (back.px[i].r != f.px[i].r || back.px[i].g != f.px[i].g || back.px[i].b != f.px[i].b) { ++differing; }
         }
         CHECK_EQ(differing, 0);
+    }
+
+    // ======================================================================================================
+    // THE HEADER GIVES WAY TO THE PEAK READING in every language the program carries, at the pane widths of a 1024 and a 1600 wide window (MAIN, 16 Dec 2026: German at 1024 printed
+    // "SPITZENWERTE HALTEN" over "SPITZE IM DURCHLASS"). The middle note goes first, then the curve's name is cut short.
+    {
+        using cascade::i18n::tr;
+        const auto boxOf = [&](const char* id, float& left, float& right) {
+            const auto v = slint::testing::ElementHandle::find_by_element_id(ui, id);
+            if (v.size() != 1) { return false; }
+            const auto p = v[0].absolute_position();
+            left = p.x;
+            right = p.x + v[0].size().width;
+            return true;
+        };
+        int touched = 0, curveLost = 0, noteNeedless = 0, noteCut = 0, inkOver = 0;
+        std::string worst;
+        for (const cascade::i18n::Language& lang : cascade::i18n::languages()) {
+            cascade::i18n::setLanguage(lang.code);
+            const std::string caption = std::string(tr("Spectrum")) + " \xC2\xB7 1024 bin";
+            ui->set_caption(slint::SharedString(caption));
+            ui->set_caveat(slint::SharedString(tr("average of the last frames, not the audio")));
+            ui->set_peak_caption(slint::SharedString(tr("PEAK IN PASSBAND")));
+            ui->set_peak_text("-120.4 dBFS");
+            ui->set_peak_age(slint::SharedString(tr("now")));
+            for (const char* mode : {"Peak hold", "Average", "Persistence", "Min hold"}) {
+                ui->set_trace_mode_label(slint::SharedString(tr(mode)));
+                float noteWhole = 0.0f;
+                for (const int w : {1240, 664, 420}) {   // wide first: it says how long the whole note is. 420: a pane too narrow for both
+                    ui->set_win_width(static_cast<float>(w));
+                    Frame hf = render(ui, static_cast<std::uint32_t>(w), kH);
+                    CHECK_EQ(hf.width, w);
+                    if (const char* shots = std::getenv("FOXSDR_SLINT_SHOTS"); shots != nullptr && lang.code == "de" && std::string(mode) == "Peak hold") {
+                        hf.savePng(std::string(shots) + "caption-de-" + std::to_string(w) + ".png");
+                    }
+                    float peakLeft = 1e9f, l = 0.0f, r = 0.0f;
+                    CHECK(boxOf("SpectrumView::peak-cap-text", l, r));
+                    peakLeft = std::min(peakLeft, l);
+                    CHECK(boxOf("SpectrumView::peak-figure-text", l, r));
+                    peakLeft = std::min(peakLeft, l);
+                    // words that do not elide are drawn past their box, so the ink is looked at too: no PEAK HOLD orange where the reading's first line is
+                    if (std::string(mode) == "Peak hold") {
+                        bool ink = false;
+                        for (int x = static_cast<int>(peakLeft) - 6; x < w && !ink; ++x) {
+                            for (int y = 14; y < 24 && !ink; ++y) { ink = hf.near(x, y, kPeakHold); }
+                        }
+                        if (ink) {
+                            ++inkOver;
+                            if (worst.empty()) { worst = lang.code + " " + std::to_string(w) + ": the curve's name is drawn past " + std::to_string(peakLeft); }
+                        }
+                    }
+                    for (const char* id : {"SpectrumView::caption-text", "SpectrumView::caveat-text", "SpectrumView::mode-text"}) {
+                        if (boxOf(id, l, r) && r > peakLeft - 6.0f) {
+                            ++touched;
+                            if (worst.empty()) { worst = lang.code + " " + std::to_string(w) + " " + mode + " " + id + " ends " + std::to_string(r) + ", the reading starts " + std::to_string(peakLeft); }
+                        }
+                    }
+                    if (boxOf("SpectrumView::caveat-text", l, r)) {   // the note is whole or it is gone, never a stump
+                        if (w == 1240) { noteWhole = r - l; }
+                        else if (r - l < noteWhole - 1.0f) { ++noteCut; }
+                    }
+                    const bool has = boxOf("SpectrumView::mode-text", l, r);
+                    if (!has || r - l < 14.0f) {   // the curve's name is still there (two CJK characters are 18 px)
+                        ++curveLost;
+                        if (curveLost == 1) { std::printf("  lost: %s %d %s box %s %.0f-%.0f, reading at %.0f\n", lang.code.c_str(), w, mode, has ? "there" : "none", l, r, peakLeft); }
+                    }
+                    if (w == 1240 && !boxOf("SpectrumView::caveat-text", l, r)) { ++noteNeedless; }   // wide: nothing is dropped
+                }
+            }
+        }
+        cascade::i18n::setLanguage("en");
+        CHECK_EQ(touched, 0);
+        CHECK_EQ(inkOver, 0);
+        if (!worst.empty()) { std::printf("  -> first: %s\n", worst.c_str()); }
+        CHECK_EQ(curveLost, 0);
+        CHECK_EQ(noteNeedless, 0);
+        CHECK_EQ(noteCut, 0);
     }
 
     return testSummary("test_slint_spectrum");
