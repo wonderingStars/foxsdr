@@ -442,9 +442,12 @@ export component MapPane inherits Rectangle {
     for g in root.grid-labels : HaloText { x: g.x * root.width - self.width / 2; y: g.y * root.height - self.height / 2; text: g.text; ink: Theme.accent-soft; text-size: Theme.font-hint; max-w: 80px; }
 
     // ================= the legend, top right =================
+    // on a map too narrow for both, the legend goes UNDER the chart's name box instead of over it (0.99.122, UT1 11)
+    private property <length> chart-w: 0px;
+    private property <length> chart-h: 0px;
     if root.legend.length > 0 : Rectangle {
         x: root.width - self.width - 10px;
-        y: 10px;
+        y: root.chart-lines.length > 0 && root.chart-w + self.width + 26px > root.width ? 10px + root.chart-h + 6px : 10px;
         width: legend-rows.preferred-width;
         height: legend-rows.preferred-height;
         background: Theme.wf-key-bg;
@@ -495,6 +498,9 @@ export component MapPane inherits Rectangle {
     // ================= the chart's name, top left, and the key to the marks, bottom right (the satellites window) =================
     if root.chart-lines.length > 0 : Rectangle {
         x: 10px; y: 10px; width: chart-col.preferred-width; height: chart-col.preferred-height;
+        init => { root.chart-w = self.width; root.chart-h = self.height; }
+        changed width => { root.chart-w = self.width; }
+        changed height => { root.chart-h = self.height; }
         background: Theme.wf-key-bg; border-width: Theme.hairline; border-color: Theme.line; border-radius: Theme.radius-panel;
         chart-col := VerticalLayout { padding: 7px; spacing: 3px;
             for l in root.chart-lines : Text { text: l; color: Theme.muted; font-family: Theme.font-ui; font-size: Theme.font-tiny; font-weight: Theme.weight-semibold; letter-spacing: 0.4px; }

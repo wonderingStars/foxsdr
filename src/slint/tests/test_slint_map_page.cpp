@@ -353,5 +353,41 @@ int main() {
         CHECKV(m2 && std::fabs(m2->x1 - (tx + ui->get_torn_w() - 1.f)) <= 2.f && std::fabs(m2->y1 - (ty + ui->get_torn_h() - 1.f)) <= 2.f, "torn %.0f: after the edges the map ends at (%.0f, %.0f)", tw, m2 ? m2->x1 : -1.f, m2 ? m2->y1 : -1.f);
         CHECKV(m2 && evN > 0 && std::fabs(evW - m2->w()) <= 1.f && std::fabs(evH - m2->h()) <= 1.f, "torn %.0f: the kit was told the pane is %.0f x %.0f (it is %.0f x %.0f)", tw, evW, evH, m2 ? m2->w() : -1.f, m2 ? m2->h() : -1.f);
     }
+    // THE LEGEND AND THE CHART'S NAME ON A NARROW MAP (0.99.122, UT1 11): the satellites' altitude legend was drawn over the box that names the chart. The legend's title is written once, the two
+    // never overlap, and on a wide map the legend stays where it was, 10 px from the top.
+    {
+        PageTab t = makePage();
+        t.map.chart_lines = modelOf(std::vector<slint::SharedString>{ss("EQUIRECTANGULAR - WGS 84"), ss("NATURAL EARTH 1:110m COASTLINE")});
+        LegendRow head{}, row{};
+        head.label = ss("ORBITAL ALTITUDE - km");
+        head.heading = true;
+        row.label = ss("850-1200 km");
+        t.map.legend = modelOf(std::vector<LegendRow>{head, row, row, row, row, row});
+        ui->set_page(t);
+        ui->set_torn_mode(true);   // the specimen's window that really resizes the page
+        float wideTop = -1.f, narrowest = 1.0e9f;
+        for (const float pw : {1500.f, 900.f, 760.f, 680.f, 620.f, 560.f}) {
+            ui->set_torn_w(pw);
+            ui->set_torn_h(700.f);
+            render(ui, 1600, 1600);
+            settle(milliseconds(30));
+            render(ui, 1600, 1600);
+            if (pw == 560.f) { render(ui, 1600, 1600).savePng(shotDir() + "map-legend-narrow.png"); }
+            const auto title = find("ORBITAL ALTITUDE - km", Role::Text);
+            CHECKV(title.size() == 1, "%.0f wide: the legend's title is written %zu times", pw, title.size());
+            const auto legend = box("Legend", Role::List);
+            const auto chart = box("NATURAL EARTH 1:110m COASTLINE", Role::Text);
+            CHECKV(legend && chart, "%.0f wide: the legend or the chart's name was not found", pw);
+            if (!legend || !chart) { continue; }
+            const bool apart = chart->x1 + 7.f <= legend->x0 || legend->x1 <= chart->x0 - 7.f || chart->y1 + 7.f <= legend->y0 || legend->y1 <= chart->y0 - 7.f;
+            CHECKV(apart, "%.0f wide: the legend (%.0f..%.0f, from y %.0f) is over the chart's name (%.0f..%.0f, to y %.0f)", pw, legend->x0, legend->x1, legend->y0, chart->x0, chart->x1, chart->y1);
+            { const auto mm = mapBox(); if (mm) { narrowest = std::min(narrowest, mm->w()); std::printf("  legend: page %.0f, map %.0f wide, legend %.0f..%.0f from y %.0f, chart's name %.0f..%.0f to y %.0f\n", pw, mm->w(), legend->x0, legend->x1, legend->y0, chart->x0, chart->x1, chart->y1); } }
+            const auto m = mapBox();
+            if (pw == 1500.f && m) { wideTop = legend->y0 - m->y0; }
+        }
+        CHECKV(std::fabs(wideTop - 10.f) <= 1.5f, "on a wide map the legend starts %.1f px down, not 10", wideTop);
+        CHECKV(narrowest < 320.f, "the narrowest map tried was %.0f wide: the case was not reached", narrowest);
+        ui->set_torn_mode(false);
+    }
     return testSummary("test_slint_map_page");
 }
