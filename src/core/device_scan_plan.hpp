@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/i18n.hpp"  // FOX_TR_NOOP only
@@ -218,6 +219,30 @@ inline bool isUsbB200Args(const std::string& args) {
 }
 
 }  // namespace detail
+
+// LARGER USB RECEIVE TRANSFERS FOR A USB B200 (SF3, 0.99.122). UHD gives a B2xx 16 receive transfers of 8176 bytes unless it is told otherwise (b200_impl.cpp at
+// v4.8.0.0). `recv_frame_size` is a UHD TRANSPORT DEVICE ARGUMENT (the B200's constructor reads it from what Device::make is given, not from the stream): the bytes
+// in each transfer, at most 16360. Measured on a B200 on USB 2 at 10 MS/s, 16360 alone took the share of samples delivered from about 50% to about 65% on a busy
+// PC and from about 61% to about 81% on a quiet one.
+// The COUNT of transfers (`num_recv_frames`) is deliberately left at UHD's 16. Raising it to 256, as SDRangel's plugin does, added next to no speed there, and
+// closing a B200 can already crash inside UHD (its USB transport waits 10 ms per cancelled transfer and then frees them all); more in flight is the worse case.
+// Only a row that is positively a USB B200 is given the key, and one the person typed is left exactly as it is.
+inline std::string withUsbB200Buffers(const std::string& args) {
+    if (!detail::isUsbB200Args(args)) { return args; }
+    bool present = false;
+    detail::argOf(args, "recv_frame_size", &present);
+    return present ? args : args + ",recv_frame_size=16360";
+}
+
+// THE READ'S WAIT ON A USB B200 (SF3, 0.99.122). One receive transfer of `frameSamples` samples arrives every frameSamples/rate seconds, so a wait shorter than that
+// reports a "timeout" on a healthy stream (812 a minute at 62.5 kS/s with 16360-byte transfers, counted in the minute's stream health line). The wait is half as long
+// again as that interval, never under `floorUs` and never over 100 ms: the longest a stop or a retune may wait behind one read. 0 frames = not such a radio.
+inline long usbB200ReadWaitUs(std::size_t frameSamples, double rateHz, long floorUs) {
+    if (frameSamples == 0 || !(rateHz > 0.0)) { return floorUs; }
+    const double us = 1.5e6 * static_cast<double>(frameSamples) / rateHz;
+    const long wait = static_cast<long>(us < 100000.0 ? us : 100000.0);
+    return wait > floorUs ? wait : floorUs;
+}
 
 // The SoapySDR modules whose discovery probe could open a radio of this
 // family. `known` is false for a family this table does not cover - and then
