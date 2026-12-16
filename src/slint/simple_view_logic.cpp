@@ -378,9 +378,12 @@ std::optional<double> channelSnrDb(const float* binsDb, std::size_t n, double ce
         if (count < 2 || !(sum > 0.0)) { return std::nullopt; }
         return sum / static_cast<double>(count);
     };
-    const std::optional<double> channel = meanOf(tunedHz - half, tunedHz + half);
     const double usable = 0.4 * spanHz;                  // of the capture either side of its centre: the filters roll off beyond it
-    const double side = std::min(half, usable / 4.0);    // half a window; a narrow capture gets narrower ones
+    // there must be room for the channel three times over, or what is left to compare with may be all station (240 kS/s and FM)
+    if (6.0 * half > 2.0 * usable) { return std::nullopt; }
+    const std::optional<double> channel = meanOf(tunedHz - half, tunedHz + half);
+    // narrow windows, so the gaps between neighbouring stations count; wide enough that noise alone does not read low
+    const double side = std::max(8.0 * binHz, spanHz / 200.0);
     std::vector<double> windows;
     for (double lo = centreHz - usable; lo + 2.0 * side <= centreHz + usable + 1.0; lo += side) {
         if (const std::optional<double> m = meanOf(lo, lo + 2.0 * side)) { windows.push_back(*m); }
@@ -389,6 +392,16 @@ std::optional<double> channelSnrDb(const float* binsDb, std::size_t n, double ce
     const std::size_t k = windows.size() / 5;
     std::nth_element(windows.begin(), windows.begin() + static_cast<std::ptrdiff_t>(k), windows.end());
     return 10.0 * std::log10(*channel / windows[k]);
+}
+
+int signalBars(double sMeter01, bool playing) {
+    if (!playing || !std::isfinite(sMeter01)) { return 0; }
+    return static_cast<int>(std::lround(std::clamp(sMeter01, 0.0, 1.0) * kSignalBars));
+}
+
+int meterBars(const std::optional<double>& snrDb, double sMeter01, bool playing) {
+    if (!playing) { return 0; }
+    return snrDb ? signalBarsAbove(*snrDb, true) : std::max(1, signalBars(sMeter01, true));
 }
 
 int signalBarsAbove(double snrDb, bool playing) {

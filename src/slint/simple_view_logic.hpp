@@ -112,9 +112,12 @@ FrequencyText frequencyText(double hz);
 
 inline constexpr int kSignalBars = 8;
 // THE METER SHOWS HOW FAR THE TUNED CHANNEL STANDS ABOVE THE NOISE, not how loud the capture is (it read 6 of 8 on an empty channel). The noise is the 20th percentile
-// of channel-wide windows across the usable middle of the capture, so noise alone reads about 0 dB however the frames are averaged. nullopt: the frame does not hold the channel.
+// of narrow windows across the usable middle of the capture, so noise alone reads about 0 dB however the frames are averaged. nullopt: the frame does not hold the channel, or is too narrow to hold noise beside it.
 std::optional<double> channelSnrDb(const float* binsDb, std::size_t n, double centreHz, double spanHz, double tunedHz, double widthHz);
+int signalBars(double sMeter01, bool playing);       // the level as the engine measures it, 0..8: only for a capture that cannot tell its noise
 int signalBarsAbove(double snrDb, bool playing);     // 0..8; 0 when nothing plays or the channel is at the noise
+// What the Radio page shows: the channel over the noise, or, when the capture cannot tell (no snrDb), the level as the engine measures it, never flat on what is playing.
+int meterBars(const std::optional<double>& snrDb, double sMeter01, bool playing);
 inline constexpr int kVolumeSteps = 10;
 int volumeStepsOf(double volume01);                  // 0..10, nearest
 double volumeAfter(double volume01, int stepDelta);  // the volume one tenth up or down, clamped; never above 1 or below 0

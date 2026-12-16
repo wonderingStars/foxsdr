@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <optional>
 #include <string>
@@ -621,6 +622,41 @@ std::vector<float> air(unsigned seed, double centre, double span, double atHz = 
     return bins;
 }
 
+// a channel filled by stations 40 dB over the noise, several of them
+std::vector<float> stationsOnAir(unsigned seed, double centre, double span, std::initializer_list<double> at, double halfWidthHz = 75e3) {
+    std::vector<float> all = air(seed, centre, span);
+    for (const double hz : at) {
+        const std::vector<float> one = air(seed, centre, span, hz, 40.0, halfWidthHz);
+        for (std::size_t i = 0; i < all.size(); ++i) { all[i] = std::max(all[i], one[i]); }
+    }
+    return all;
+}
+
+// A CAPTURE HARDLY WIDER THAN THE CHANNEL (240 kS/s and below) HAS NO NOISE TO COMPARE WITH: a station that plays must not read as nothing
+void meterOnNarrowCaptures() {
+    const double c = 95.5e6;
+    const auto shown = [&](const std::vector<float>& f, double span, double tuned, double width, double level) {
+        return meterBars(channelSnrDb(f.data(), f.size(), c, span, tuned, width), level, true);
+    };
+    for (const double span : {192e3, 240e3, 250e3}) {
+        const std::vector<float> full = stationsOnAir(5, c, span, {c}, 0.5 * span);
+        CHECKV(!channelSnrDb(full.data(), full.size(), c, span, c, 180e3), "a %.0f kHz capture claims to know its noise", span / 1e3);
+        const int bars = shown(full, span, c, 180e3, 0.75);
+        CHECKV(bars == signalBars(0.75, true), "a strong FM station filling %.0f kHz reads %d bars", span / 1e3, bars);
+        const int offCentre = shown(full, span, c + 60e3, 180e3, 0.75);      // the channel reaches past the capture
+        CHECKV(offCentre == signalBars(0.75, true), "the same, tuned off centre, reads %d bars", offCentre);
+    }
+    const std::vector<float> three = stationsOnAir(5, c, 1.0e6, {95.25e6, 95.5e6, 95.75e6});
+    const int crowded = shown(three, 1.0e6, c, 180e3, 0.75);
+    CHECKV(crowded >= 6, "a strong station between two others in 1 MHz reads %d bars", crowded);
+    const std::vector<float> am = stationsOnAir(5, 1.0e6, 192e3, {1.0e6 + 30e3}, 4e3);
+    const std::optional<double> amSnr = channelSnrDb(am.data(), am.size(), 1.0e6, 192e3, 1.0e6 + 30e3, 8e3);
+    CHECKV(amSnr && signalBarsAbove(*amSnr, true) >= 6, "an AM station in 192 kHz reads %.1f dB", amSnr ? *amSnr : -999.0);
+    CHECK(meterBars(std::nullopt, 0.75, false) == 0);
+    CHECK(meterBars(std::nullopt, 0.0, true) == 1);                             // playing is never flat
+    CHECK(meterBars(std::optional<double>(0.0), 0.75, true) == 0);              // a known empty channel is
+}
+
 // THE SIGNAL METER (WF1's picture: six bars of eight on an empty channel)
 void meter() {
     const double c = 95.5e6, span = 2.048e6, tuned = 95.8e6, wide = 180e3;
@@ -736,6 +772,7 @@ int main() {
     switching();
     lookingAround();
     meter();
+    meterOnNarrowCaptures();
     edges();
     afterSoundStop();
     return testSummary("test_slint_host_simple_view");

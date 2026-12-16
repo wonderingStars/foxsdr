@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -84,7 +85,8 @@ private:
     Session session_;
     StationList stations_;
     std::vector<float> bins_;
-    double meterSnrDb_ = 0.0, meterHz_ = 0.0;   // the signal meter: how far the channel at meterHz_ stands above the noise
+    std::optional<double> meterSnrDb_;          // the signal meter: how far the channel at meterHz_ stands above the noise; empty when the capture cannot tell
+    double meterHz_ = 0.0;
     std::uint64_t spectrumSeq_ = 0;
     FoxReceiverState state_{};
     std::vector<RailItem> rail_;     // every activity

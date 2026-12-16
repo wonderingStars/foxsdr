@@ -278,11 +278,11 @@ void SimpleViewPublisher::feedStations(const FoxReceiverState& state) {
     // the meter: the tuned channel over the noise of this frame, eased over a few frames and started afresh on another channel
     const double width = state.bandwidthHz > 0.0 ? state.bandwidthHz : 180e3;
     if (const std::optional<double> snr = channelSnrDb(bins_.data(), info.copied, info.centreHz, info.spanHz, state.tunedHz, width)) {
-        const bool same = std::fabs(state.tunedHz - meterHz_) < 10e3;
-        meterSnrDb_ = same ? meterSnrDb_ + 0.3 * (*snr - meterSnrDb_) : *snr;
+        const bool same = meterSnrDb_ && std::fabs(state.tunedHz - meterHz_) < 10e3;
+        meterSnrDb_ = same ? *meterSnrDb_ + 0.3 * (*snr - *meterSnrDb_) : *snr;
         meterHz_ = state.tunedHz;
     } else {
-        meterSnrDb_ = 0.0;
+        meterSnrDb_.reset();
     }
 }
 
@@ -291,7 +291,7 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     feedStations(state);
     const bool playing = (state.flags & FOXAPI_RX_RUNNING) != 0u;
     const FrequencyText f = frequencyText(state.tunedHz);
-    const int bars = signalBarsAbove(std::fabs(state.tunedHz - meterHz_) < 10e3 ? meterSnrDb_ : 0.0, playing);
+    const int bars = meterBars(meterSnrDb_, state.sMeter, playing);
     const int vol = volumeStepsOf(state.volume);
     const std::vector<Station> listed = stations_.listed();
     const int on = stationOn(listed, state.tunedHz);
