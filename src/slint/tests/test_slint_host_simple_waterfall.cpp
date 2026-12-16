@@ -768,6 +768,53 @@ void stationsOfTheAmBand() {
     CHECKV(c.onAm() && c.amStations().size() == 3, "%zu", c.amStations().size());
 }
 
+// THE TEST SIGNAL IS NOT STATIONS (MAIN, 16 Dec 2026: the picture found and labelled the test signal's lines, on FM and on AM).
+void nothingOnATestSignalIsAStation() {
+    Controller c(regionFor("GB"));
+    Radio r(94.8e6);
+    r.in.reach = rangeOf(500000.0, 1766.0e6, -1);
+    r.in.fmStations = {Known{94.0e6, 30.0, "", false}, Known{95.3e6, 25.0, "Radio Two", false}};
+    r.in.bookmarks = {Known{94.8e6, 0.0, "Home", true}};
+    r.run(c, 0.5);
+    r.in.tunedHz = 94.2e6;
+    r.in.heardName = "Kerrang";
+    r.run(c, 3.0);   // a real radio: the found ones, the one it heard the name of, and the person's own
+    r.in.heardName = "";
+    r.in.tunedHz = 94.8e6;
+    r.run(c, 0.5);
+    CHECKV(c.view().marks.size() == 4, "%zu marks on a real radio", c.view().marks.size());
+    r.in.source = 1;   // the test signal
+    r.in.realStations = false;
+    r.run(c, 0.5);
+    // a click lands on the channel clicked, never on a station that is not there; the person's own bookmark still takes it
+    r.apply(c.click(fracFor(c, 95.29e6), kW));
+    CHECKV(std::fabs(r.in.tunedHz - 95.3e6) < 1.0 && c.view().marks.size() == 1, "clicked: %.0f", r.in.tunedHz);
+    r.in.tunedHz = 94.8e6;
+    r.run(c, 2.0);
+    CHECKV(c.view().marks.size() == 1 && c.view().marks[0].label == "Home", "%zu marks on the test signal (FM)", c.view().marks.size());
+    r.air = {{810000.0, -40.0f}, {909000.0, -35.0f}, {1089000.0, -20.0f}};
+    r.apply(c.chooseBand(BandKind::Am));
+    r.run(c, 5.0);
+    CHECK(c.onAm());
+    CHECKV(c.amStations().empty(), "%zu AM station keys from the test signal", c.amStations().size());
+    CHECKV(c.view().marks.empty(), "%zu marks on the test signal (AM)", c.view().marks.size());
+    r.in.source = 0;   // and a real radio again: what is on the air is found as before, and nothing from before the change comes back
+    r.in.realStations = true;
+    r.in.fmStations.clear();   // (the publisher clears its own list on the change)
+    r.run(c, 5.0);
+    CHECKV(c.amStations().size() == 3, "%zu AM stations on a real radio", c.amStations().size());
+    r.apply(c.chooseBand(BandKind::Fm));
+    r.in.tunedHz = 94.8e6;
+    r.run(c, 1.0);
+    CHECKV(c.view().marks.size() == 1, "%zu marks: a name heard before the source changed came back", c.view().marks.size());
+    // another real source (a recording): what was found on the radio is not the recording's
+    r.in.source = 2;
+    r.air.clear();
+    r.apply(c.chooseBand(BandKind::Am));
+    r.run(c, 0.2);
+    CHECKV(c.amStations().empty(), "%zu AM stations carried over to another source", c.amStations().size());
+}
+
 // twelve keys at most: the strongest, still lowest first
 void twelveAmKeysAtMost() {
     Controller c(regionFor("GB"));
@@ -889,6 +936,7 @@ int main() {
     theStationsOnThePicture();
     amStationsAreFound();
     stationsOfTheAmBand();
+    nothingOnATestSignalIsAStation();
     twelveAmKeysAtMost();
     whatIsRemembered();
     oneLineOfThePicture();

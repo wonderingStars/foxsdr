@@ -657,6 +657,23 @@ int main() {
         (void)show();
         CHECKV(find("This is a recording played from a file, not a live radio.", Role::Text).empty(), "the line stayed with a real radio");
         CHECKV(box("Look for stations again").has_value() && !find("Stations found near you", Role::Text).empty(), "a real radio lost the station search");
+        // ...and with AM chosen on the waterfall: the test signal has no station key of any kind; a real radio keeps Previous / Next, and the FM search has no key on AM
+        auto& swf = ui->global<SimpleWaterfallModel>();
+        swf.set_lit(2);
+        G.set_source_note(ss(said));
+        G.set_source_key(ss("Set up a radio"));
+        G.set_search_shown(false);
+        G.set_steps_shown(false);
+        (void)show();
+        CHECKV(!box("Look for stations again").has_value() && !box("Previous station").has_value() && !box("Next station").has_value(), "station keys on the test signal with AM chosen");
+        CHECKV(find("Stations found near you", Role::Text).empty() && box("Set up a radio").has_value(), "the test signal with AM chosen: 'near you', or no setup key");
+        G.set_source_note(ss(""));
+        G.set_source_key(ss(""));
+        G.set_search_shown(true);
+        G.set_steps_shown(true);
+        (void)show();
+        CHECKV(box("Previous station").has_value() && !box("Look for stations again").has_value(), "a real radio on AM: the step keys, and no FM search");
+        swf.set_lit(0);
     }
 
     // ------------------------------------------------------------ 12. the place strip names what it asks for before it says what it does with it

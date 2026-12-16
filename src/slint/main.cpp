@@ -1268,6 +1268,8 @@ int main(int argc, char** argv) {
         return out;
     };
     swfHooks.clearStations = [&] { swfStations.clear(); };
+    swfHooks.source = [&] { return static_cast<int>(simpleSource); };
+    swfHooks.realStations = [&] { return foxsdr::simpleview::sourceFace(simpleSource).stations; };
     swfHooks.loadMemory = [&duties] { return foxsdr::slintview3d::ViewPrefs::parse(duties.interfaceHalf().view3d).raw(foxsdr::slintview3d::kRawSimpleWaterfall); };
     swfHooks.saveMemory = [&duties](const std::string& text) {
         cascade::core::AppConfig half = duties.interfaceHalf();
