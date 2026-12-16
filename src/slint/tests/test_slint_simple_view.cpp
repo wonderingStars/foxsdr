@@ -346,6 +346,39 @@ int main() {
         }
         CHECKV(find("NOAA 15").empty(), "a preset key shows in the generic face");
     }
+    // the plugin's own keys and presets on its page, with the grant question (made-up names)
+    {
+        int keyPick = -1, allowed = 0;
+        G.on_face_key([&](int i) { keyPick = i; });
+        G.on_face_allow([&] { ++allowed; });
+        std::vector<SimpleChip> keys;
+        for (const char* label : {"DAB 12B", "SCAN BAND III", "NEXT STATION"}) {
+            SimpleChip c{};
+            c.label = ss(label);
+            c.accessible = ss(label);
+            keys.push_back(c);
+        }
+        G.set_face_keys(modelOf(keys));
+        G.set_face_ask(ss("Allow it to move the receiver"));
+        show().savePng(shotDir() + "simple-generic-keys.png");
+        const auto next = box("NEXT STATION");
+        CHECKV(next.has_value(), "the plugin's key is not on the page");
+        if (next) {
+            CHECKV(next->h() >= 40.f, "the plugin's key is %.0f high", next->h());
+            clickOn(*next);
+            CHECKV(keyPick == 2, "key %d (want 2)", keyPick);
+        }
+        const auto ask = box("Allow it to move the receiver");
+        CHECKV(ask.has_value(), "the grant question is not on the page");
+        if (ask) {
+            clickOn(*ask);
+            CHECKV(allowed == 1, "allowed %d (want 1)", allowed);
+        }
+        G.set_face_keys(modelOf(std::vector<SimpleChip>{}));
+        G.set_face_ask(ss(""));
+        show();
+        CHECKV(find("NEXT STATION").empty() && find("Allow it to move the receiver").empty(), "a plugin with no keys shows keys");
+    }
     // a plugin's decoded lines (the text page, newest on top): no "Follow" box, which could not be ticked there
     {
         PageTab text = tablePage();
