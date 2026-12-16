@@ -1002,6 +1002,94 @@ int main() {
     }
 
     // =======================================================================
+    // 13b. A FIRST REGISTER WRITE THAT IS NOT TAKEN IS TRIED ONCE MORE (0.99.122).
+    //
+    // The maker's driver does not end an open on its first write: it resets the
+    // device and goes on (rtlsdr_open, "perform a dummy write, if it fails,
+    // reset the device"). On Windows that reset is the bulk pipe's. This driver
+    // gave up on the one refusal (77 field reports, 17 installs, say "the radio
+    // did not answer its first register write").
+    // =======================================================================
+    {
+        // The check and the bring-up write the same register with the same value; a healthy open makes exactly those two.
+        const auto isUsbSysCtl = [](const FakeControl& c) { return isBlockWrite(c, 1) && c.value == 0x2000; };
+
+        // A: refused once. The pipe is reset, the write is made again and the open goes through.
+        {
+            RtlSdrSource s;
+            auto fake = std::make_unique<FakeUsbDevice>();
+            dressAsR820T(*fake);
+            FakeUsbDevice* raw = fake.get();
+            auto writes = std::make_shared<int>(0);
+            fake->refuseControlOut = [writes, isUsbSysCtl](const FakeControl& c) { return isUsbSysCtl(c) && ++*writes == 1; };
+            const bool ok = s.openWithTransport(std::move(fake), "a dongle that refuses once");
+            std::printf("  13b A, one refusal: open %d, writes %d, error: %s\n", ok ? 1 : 0, *writes, s.lastError());
+            CHECK(ok);
+            CHECK(*writes == 3);   // the refused one, the second try, and the bring-up's own
+            if (ok) { CHECK(raw->pipeResets == 1); }
+        }
+
+        // B: it takes the whole control timeout to fail, once. A transfer that ran its bound latches the chip object, so the second try needs a new operation.
+        {
+            RtlSdrSource s;
+            auto fake = std::make_unique<FakeUsbDevice>();
+            dressAsR820T(*fake);
+            auto writes = std::make_shared<int>(0);
+            fake->refuseControlOut = [writes, isUsbSysCtl](const FakeControl& c) {
+                if (!isUsbSysCtl(c) || ++*writes != 1) { return false; }
+                std::this_thread::sleep_for(std::chrono::milliseconds(520));
+                return true;
+            };
+            const bool ok = s.openWithTransport(std::move(fake), "a dongle that is slow to answer once");
+            std::printf("  13b B, one timeout: open %d, writes %d, error: %s\n", ok ? 1 : 0, *writes, s.lastError());
+            CHECK(ok);
+            CHECK(*writes == 3);
+        }
+
+        // C: refused both times. The same words as before, after exactly two writes and one pipe reset; all that follows is the teardown's power-down.
+        {
+            RtlSdrSource s;
+            auto fake = std::make_unique<FakeUsbDevice>();
+            dressAsR820T(*fake);
+            FakeUsbDevice* raw = fake.get();
+            auto writes = std::make_shared<int>(0);
+            auto other = std::make_shared<int>(0);
+            auto resetsAtSecond = std::make_shared<int>(-1);
+            fake->refuseControlOut = [raw, writes, other, resetsAtSecond, isUsbSysCtl](const FakeControl& c) {
+                if (!isUsbSysCtl(c)) {
+                    if (!(isBlockWrite(c, 2) && c.value == 0x3000 && c.data == std::vector<std::uint8_t>{0x20})) { ++*other; }
+                    return false;
+                }
+                if (++*writes == 2) { *resetsAtSecond = raw->pipeResets; }
+                return true;
+            };
+            CHECK(!s.openWithTransport(std::move(fake), "a dongle that refuses twice"));
+            std::printf("  13b C, two refusals: writes %d, other writes %d, resets before the second %d, error: %s\n", *writes, *other, *resetsAtSecond, s.lastError());
+            CHECK(std::string(s.lastError()).find("did not answer its first register write") != std::string::npos);
+            CHECK(*writes == 2);
+            CHECK(*other == 0);
+            CHECK(*resetsAtSecond == 1);
+        }
+
+        // D: a dongle that answers sees what it always did: two writes of this register, no pipe reset. All four shapes this driver tells apart.
+        for (const auto dress : {&dressAsR820T, &dressAsPlainR828D, &dressAsBlogV4, &dressAsBlogV4L}) {
+            RtlSdrSource s;
+            auto fake = std::make_unique<FakeUsbDevice>();
+            dress(*fake);
+            FakeUsbDevice* raw = fake.get();
+            auto writes = std::make_shared<int>(0);
+            fake->refuseControlOut = [writes, isUsbSysCtl](const FakeControl& c) {
+                if (isUsbSysCtl(c)) { ++*writes; }
+                return false;
+            };
+            const bool ok = s.openWithTransport(std::move(fake), "a healthy dongle");
+            CHECK(ok);
+            CHECK(*writes == 2);
+            if (ok) { CHECK(raw->pipeResets == 0); }
+        }
+    }
+
+    // =======================================================================
     // 14. WHICH DONGLE THIS IS, AND THEREFORE WHAT CLOCKS ITS TUNER.
     //
     // This is the block that would have caught the field report of 2026-09-15:

@@ -15,10 +15,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "core/access_units.hpp"
+#include "core/drop_warning.hpp"
 #include "core/first_sound.hpp"
 #include "kit_logic.hpp"
 #include "plugin_menus_logic.hpp"
@@ -45,6 +47,7 @@ struct RailItem {
     std::string full;      // the plugin's whole name: the key's tooltip, and what a search also matches
     std::string runId;     // the file without its version; "" for the radio
     bool running = false;  // the plugin is being fed (its one key says Stop)
+    bool tool = false;     // it gives a person nothing to listen to or watch (an uploader, an effect, a calculator): under "More", not on the short list
 };
 
 inline constexpr const char* kRadioId = "radio";
@@ -81,10 +84,27 @@ std::vector<RailItem> searchRail(const std::vector<RailItem>& all, const std::st
 // ---------------------------------------------------------------------------------------------------------------------------------
 // SWITCHING (lane SV2): choosing one thing stops what SIMPLE ITSELF started before and puts the radio back. What the person started or kept running is never stopped here.
 // ---------------------------------------------------------------------------------------------------------------------------------
+// THE RADIO A PERSON LISTENS TO, in their word. "Radio" alone means the device elsewhere (German "SDR"), so Simple has a key of its own.
+std::string everydayRadio();
+
+// THE SOUND NOTE ("X has the sound, so the radio is silent") is for somewhere else: not on the page of the activity that itself holds it (just chosen, with Stop beside it)
+bool soundNoteWanted(const std::string& chosenRailId, const std::vector<std::string>& muteFiles);
+
+// THE CHOSEN RADIO IS LOSING SIGNAL: the sentence Standard's receiver chip shows (core/drop_warning.hpp), for radio number `chosen` only, "" when it has no episode.
+// `fact(key, out)` is true when the engine has that fact.
+template <class FactFn>
+std::string radioTroubleLine(int chosen, FactFn&& fact) {
+    std::string value;
+    if (!fact("fact.radio." + std::to_string(chosen) + ".dropNote", value)) { return std::string(); }
+    const cascade::core::dropwarn::Parsed p = cascade::core::dropwarn::parseFact(value);
+    return p.active ? cascade::core::dropwarn::sentence(p.advice, p.signalGenerator) : std::string();
+}
+
 struct Started {
     std::string runId;
     int modeBefore = 0;          // the run mode found: 0 AUTO, 2 STOPPED (1, pinned by the person, is never recorded)
     bool wasRunning = false;     // it was already being fed: it is handed back its mode, not stopped
+    bool hadSound = false;       // ...and it already held the sound. One that did not, and does when it is left, is stopped: awake is not the same as playing
 };
 // Remembered on this PC only (the config key "simpleMemory"); nothing of it is sent.
 struct Memory {
@@ -110,7 +130,20 @@ struct FrequencyText { std::string value, unit; };
 FrequencyText frequencyText(double hz);
 
 inline constexpr int kSignalBars = 8;
-int signalBars(double sMeter01, bool playing);       // 0..8; 0 when nothing plays
+// THE METER SHOWS HOW FAR THE TUNED CHANNEL STANDS ABOVE THE NOISE, not how loud the capture is (it read 6 of 8 on an empty channel). The noise is the 20th percentile
+// of narrow windows across the usable middle of the capture, so noise alone reads about 0 dB however the frames are averaged. nullopt: the frame does not hold the channel, or is too narrow to hold noise beside it.
+std::optional<double> channelSnrDb(const float* binsDb, std::size_t n, double centreHz, double spanHz, double tunedHz, double widthHz);
+int signalBars(double sMeter01, bool playing);       // the level as the engine measures it, 0..8: only for a capture that cannot tell its noise
+int signalBarsAbove(double snrDb, bool playing);     // 0..8; 0 when nothing plays or the channel is at the noise
+// What the Radio page shows: the channel over the noise, or, when the capture cannot tell (no snrDb), the level as the engine measures it, never flat on what is playing.
+int meterBars(const std::optional<double>& snrDb, double sMeter01, bool playing);
+
+// THE AIRCRAFT MAP AS IT OPENS (0.99.121 opened on the whole world, and the first "+" zoomed into open sea): round the saved position, else round what is heard.
+// false: neither yet, the view is left as it is and asked again on a later tick.
+inline constexpr double kFaceSpanHomeDeg = 6.0;    // the width of the map round a saved position: about as far as an aircraft is heard from a rooftop
+inline constexpr double kFaceSpanHeardDeg = 3.0;   // ...and the closest it opens round what is heard when no position is saved
+bool frameFaceView(bool haveHome, double latDeg, double lonDeg, const std::vector<cascade::core::HostTrack>& heard, double aspect, double& centreLat, double& centreLon,
+                   double& spanDeg);
 inline constexpr int kVolumeSteps = 10;
 int volumeStepsOf(double volume01);                  // 0..10, nearest
 double volumeAfter(double volume01, int stepDelta);  // the volume one tenth up or down, clamped; never above 1 or below 0
@@ -129,7 +162,9 @@ public:
     explicit StationList(cascade::core::firstsound::Band band = {}) : band_(band) {}
     void setBand(const cascade::core::firstsound::Band& band) { if (band.loHz != band_.loHz || band.hiHz != band_.hiHz) { band_ = band; clear(); } }
     const cascade::core::firstsound::Band& band() const { return band_; }
-    void addFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz);
+    // `sweeping`: a look is moving the capture across the band. While only listening, a channel at the very edge of the usable middle of the capture is not believed
+    // (the filter roll-off and what folds back there listed a "station" with nothing on it); a look's steps need every channel up to that edge.
+    void addFrame(const float* binsDb, std::size_t n, double centreHz, double spanHz, bool sweeping = false);
     void clear() { seen_.clear(); }
     // The stations to show: at most kMaxListed (the strongest), lowest frequency first.
     std::vector<Station> listed() const;
@@ -144,6 +179,9 @@ std::string stationLabel(double hz);
 // Previous (dir < 0) or next (dir > 0) station from `hz`: of the listed stations when there are any, wrapping round the band; with none, one 100 kHz channel in the band, wrapping. A frequency
 // within 50 kHz of a station is on it. Returns the frequency to tune; hz itself when dir is 0.
 double neighbourStation(const std::vector<Station>& listed, const cascade::core::firstsound::Band& band, double hz, int dir);
+// "Stop X and resume sound" was pressed: the plugin had moved the radio. The station to go back to (`lastHz`, the last one heard in the band) when the radio now sits
+// outside the band, else 0 (it is where a station can be, or none was ever heard): the radio is left alone.
+double returnAfterSoundStop(const cascade::core::firstsound::Band& band, double tunedHz, double lastHz);
 // The station chip that is on (the one the tuned frequency is on, within 50 kHz), or -1.
 int stationOn(const std::vector<Station>& listed, double tunedHz);
 
@@ -238,5 +276,19 @@ private:
     bool simple_ = false;
     std::string chosen_ = kRadioId;
 };
+
+// THE AM BAND (lane WF1): the waterfall's page hands the stations of the band it shows, and in AM the station keys, Previous/Next and the big figure follow that list.
+struct BandStation {
+    double hz = 0.0;
+    std::string name;
+};
+struct BandList {
+    bool am = false;                     // false: FM, the view's own list
+    std::vector<BandStation> stations;   // in the order the keys show them
+};
+std::string kiloText(double hz);                                              // "1089"; "1089.5" off a whole kilohertz; "" with no frequency
+int bandStationOn(const std::vector<BandStation>& list, double tunedHz);      // the key that is lit, -1 none
+double bandNeighbour(const std::vector<BandStation>& list, double tunedHz, int dir);   // the next station up or down in frequency, round the ends; tunedHz with none
+std::vector<Act> actsForBandStation(const RadioIn& radio, double hz);         // tunes it and LEAVES THE MODE ALONE; moves the centre when the radio does not see it
 
 }  // namespace foxsdr::simpleview

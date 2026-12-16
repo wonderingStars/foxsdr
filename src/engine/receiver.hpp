@@ -87,6 +87,8 @@ struct DeviceOpenResult {
     std::string error;
     int row = -1;
     double requestRateHz = 0.0;
+    // Nobody chose requestRateHz: it is the program's default, and the open takes the nearest rate the radio has (core/rate_follow_status.hpp rateWhenNobodyChose).
+    bool rateUnchosen = false;
     // How long the worker's open took, in milliseconds (set by the worker as it answers; -1 until then): the radio failure report's `openMs` and the journal's.
     long long openMs = -1;
 // The frequency the user was listening to when they changed device.
@@ -624,12 +626,15 @@ struct Receiver {
     // at the end of Engine::initialise, so the open that built the session is not discounted from its first minute).
     std::uint64_t audioOpensAtLogStart_ = 0;
     // THE RADIO'S SHARE OF ITS OWN RATE FOR THE AUDIO MINUTE (0.99.121, lane SB1; Engine::audioMinuteSourceShare): the marks the minute opened with -
-    // the source's delivered-sample count, whether the receiver was running, the application events (rate change, source switch) - and whether the
-    // Sinks panel's note is the shortfall sentence (so a later whole minute takes down only that sentence, never the watchdog's).
+    // the source's delivered-sample count, whether the receiver was running, the application events (rate change, source switch) - and the shortfall
+    // sentence this put in the Sinks panel's note, with the source it was about (so only that sentence is ever taken down, never the watchdog's).
     std::uint64_t audioReadAtLogStart_ = 0;
     bool audioRunningAtLogStart_ = false;
     cascade::core::MinuteEventCounts audioEventMark_;
-    bool audioShortfallNoteLive_ = false;
+    std::string audioShortfallNote_;
+    std::uint64_t audioShortfallSwitches_ = 0;
+    // Whether the receiver was running when the DSP minute being measured began (the radio-link warning judges whole minutes only).
+    bool dspRunningAtMinute_ = false;
     // The pipeline ring's minute (pollDspMinute / closeDspMinute): its own clock, and the monotonic pipeline counters as they stood when
     // it last closed (the drop and read counts, and - master 0.99.101 - the writes that were cut).
     double lastDspLogSec_ = 0.0;

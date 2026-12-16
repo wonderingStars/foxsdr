@@ -112,6 +112,30 @@ inline std::string sourceErrorAfterRateSet(const std::string& current, double re
     return range.empty() ? std::string(buf) : std::string(buf) + ". " + range;
 }
 
+// WHEN NOBODY CHOSE A RATE (0.99.122; field data to 16 Dec 2026: an Airspy HF+ or R2 filed "cannot run at the sample rate asked", and showed the coercion line, at every
+// first open, for a 2 MS/s the program itself had picked). The program's default is kept whenever the radio has it; otherwise the nearest rate on the radio's own list is
+// asked. Kept as it is: a radio with no list; one whose list is not the whole of what it takes (SoapySDR and SoapyRemote give a sample of the driver's range, SDRconnect and
+// Aaronia only the rate they are on now); and a Pluto whose range reaches the default (its menu is a few steps of a continuous range). A rate the person chose, or a saved
+// one, never comes here.
+inline double rateWhenNobodyChose(const std::string& driverKey, double defaultHz, const std::vector<double>& supportedHz) {
+    for (const char* open : {"soapy", "soapyremote", "sdrconnect", "aaronia"}) {
+        if (driverKey == open) { return defaultHz; }
+    }
+    double nearest = 0.0;
+    double lowest = 0.0;
+    double highest = 0.0;
+    for (const double r : supportedHz) {
+        if (!(r > 0.0) || !std::isfinite(r)) { continue; }
+        if (std::fabs(r - defaultHz) <= 1.0) { return defaultHz; }   // the radio has it, to a driver's own rounding
+        if (nearest == 0.0 || std::fabs(r - defaultHz) < std::fabs(nearest - defaultHz)) { nearest = r; }
+        if (lowest == 0.0 || r < lowest) { lowest = r; }
+        if (r > highest) { highest = r; }
+    }
+    if (nearest == 0.0) { return defaultHz; }
+    if (driverKey == "pluto" && defaultHz > lowest && defaultHz < highest) { return defaultHz; }
+    return nearest;
+}
+
 // Every setSampleRateHz the GUI makes goes through here. `ok` is the call's
 // answer; `landedHz` is the READBACK - what the Rate combo must point at;
 // `sourceError` is the panel's line afterwards: the driver's reason on a

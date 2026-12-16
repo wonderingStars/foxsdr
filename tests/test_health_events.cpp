@@ -1289,6 +1289,10 @@ void testARaisedFlagIsCountedWhereTheDrainRuns() {
     health::raiseRecovered(health::Recovered::DspExc);
     health::drainRecovered();
     CHECK(countOf(g->counts(), "recovered.dspexc") == 2);
+    // A tuner retry that worked files no report (test_issue_report) but is still counted.
+    health::raiseRecovered(health::Recovered::TunerRetry);
+    health::drainRecovered();
+    CHECK(countOf(g->counts(), "recovered.tunerretry") == 1);
     // noteRecovered counts at once, and refuses nothing it should count.
     health::noteRecovered(health::Recovered::CfgSave);
     health::noteRecovered(health::Recovered::CfgSave);

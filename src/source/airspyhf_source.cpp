@@ -432,16 +432,17 @@ bool AirspyHfSource::readCalibrationLocked() {
     // receiver that refuses them (Windows error 31 on one user's machine) works
     // without. A refusal is logged and the open carries on; it must not mark
     // the device dead.
+    // THE REPORT OF IT IS FILED ONCE for a radio and program version (0.99.122): a receiver that refuses does so at every open.
     if (!optionalControlOut(dev_.get(), airspyhf::VendorRequest::SetVctcxoCalibration,
                             static_cast<std::uint16_t>(vctcxo & 0xFFFFu), 0)) {
-        rre::noteControlRefused(this, "airspyhf", rre::Control::Ppm, "the receiver refused to take back its stored crystal trim; carrying on without it", false, "open");
+        rre::noteControlRefused(this, "airspyhf", rre::Control::Ppm, "the receiver refused to take back its stored crystal trim; carrying on without it", false, "open", "hf-trim");
         core::diagWarnf("airspyhf: the receiver refused to take back its stored crystal trim; "
                         "carrying on without it");
     }
     if (!optionalControlOut(dev_.get(), airspyhf::VendorRequest::SetFrontendOptions,
                             static_cast<std::uint16_t>(frontend & 0xFFFFu),
                             static_cast<std::uint16_t>(frontend >> 16))) {
-        rre::noteControlRefused(this, "airspyhf", rre::Control::Other, "the receiver refused to take back its stored front-end options; carrying on without them", false, "open");
+        rre::noteControlRefused(this, "airspyhf", rre::Control::Other, "the receiver refused to take back its stored front-end options; carrying on without them", false, "open", "hf-frontend");
         core::diagWarnf("airspyhf: the receiver refused to take back its stored front-end "
                         "options; carrying on without them");
     }

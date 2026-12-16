@@ -34,6 +34,7 @@ struct RunInputs {
     std::function<slint::ComponentHandle<SetupWindow>()> createWindow;
     // Runs on the new window before it is shown (the language's font faces).
     std::function<void(SetupWindow&)> prepareWindow;
+    bool handedFromLegacy = false;                 // this program was started by the Legacy window (its look is Classic, whatever the choice file says)
     bool ownHeartbeat = false;                     // true when nothing else heartbeats `session` while the window is up (the start-up run, before the program's tick exists)
 };
 
@@ -42,6 +43,7 @@ struct RunOutcome {
     bool openedFoxSdr = false;                     // the person pressed "Open FoxSDR" (or closed the window, or the sheet ended)
     bool setupFinished = false;                    // the whole setup ran to its end
     bool sheetFixPressed = false;
+    bool backToLegacy = false;                     // an existing Legacy person was offered setup and kept that look: the caller hands back to the Legacy window
     cascade::core::setup::FinishResult finish;
 };
 
@@ -73,7 +75,8 @@ cascade::core::setup::LookPorts liveLookPorts(const FoxEngineApi* api, FoxSessio
 // Blocks in Slint's event loop until the window is closed. Call on the program's UI thread.
 RunOutcome runSetup(RunInputs in);
 
-// The program's start-up call, BEFORE the main window: a profile that needs setup (new, or half done) gets the whole setup; an existing profile gets the "Fix it now?" sheet when RK1's rules
+// The program's start-up call, BEFORE the main window: a profile that needs setup (new, or half done) gets the whole setup; an existing profile is offered it once
+// (0.99.122, its own settings filled in) and after that gets the "Fix it now?" sheet when RK1's rules
 // say so (at most once a day, never while a radio works); anything else returns at once with `shown` false. Only as the ordinary user (the run guard).
 RunOutcome runAtStart(RunInputs in);
 

@@ -36,6 +36,7 @@ export global SimpleView {
     in property <string> freq-value;
     in property <string> freq-unit;
     in property <string> freq-note;                   // "" none; what was typed is not a frequency
+    in property <string> radio-trouble;               // "" none; the chosen radio is losing signal (core/drop_warning.hpp's sentence, as the Standard receiver chip shows it)
     in property <int> signal-bars;
     in property <int> signal-bar-count: 8;
     in property <string> signal-label;
@@ -316,11 +317,14 @@ component SimpleSoundNote inherits Rectangle {
 component SimpleRadioFace inherits Rectangle {
     property <int> chip-cols: max(3, Math.floor((root.width - 28px) / 150px));
     background: Theme.bg;
+    // ONE STORY (0.99.122): while a plugin has the sound the page is that sentence and the key that gives it back; nothing says it is playing and no station is offered
+    property <bool> held: SimpleView.radio-note != "" && SimpleView.sound-stop-label != "";
     VerticalLayout {
         padding: 14px;
         spacing: 10px;
+        if root.held : SimpleSoundNote { }
         // the one play key, the frequency, the box to type one and the signal
-        Rectangle {
+        if !root.held : Rectangle {
             height: 92px;
             background: Theme.panel;
             border-radius: Theme.radius-panel;
@@ -398,10 +402,11 @@ component SimpleRadioFace inherits Rectangle {
                 }
             }
         }
-        if SimpleView.freq-note != "" : Text { text: SimpleView.freq-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
-        if SimpleView.radio-note != "" : SimpleSoundNote { }
+        if !root.held && SimpleView.freq-note != "" : Text { text: SimpleView.freq-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
+        if !root.held && SimpleView.radio-trouble != "" : Text { text: SimpleView.radio-trouble; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
+        if !root.held && SimpleView.radio-note != "" : SimpleSoundNote { }
         // previous and next station, volume
-        HorizontalLayout {
+        if !root.held : HorizontalLayout {
             spacing: 10px;
             Key { height: 44px; min-w: 140px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { SimpleView.previous-station(); } }
             Key { height: 44px; min-w: 140px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { SimpleView.next-station(); } }
@@ -412,8 +417,8 @@ component SimpleRadioFace inherits Rectangle {
             Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
         }
         // the stations the FM look found, by the name the station sends when it has been heard
-        Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; overflow: elide; }
-        if SimpleView.stations.length > 0 : Rectangle {
+        if !root.held : Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; overflow: elide; }
+        if !root.held && SimpleView.stations.length > 0 : Rectangle {
             property <length> chip-w: (self.width - (root.chip-cols - 1) * 8px) / root.chip-cols;
             height: Math.ceil(SimpleView.stations.length / root.chip-cols) * 52px - 8px;
             min-width: 0px;
@@ -430,8 +435,8 @@ component SimpleRadioFace inherits Rectangle {
                 clicked => { SimpleView.station-picked(i); }
             }
         }
-        if SimpleView.stations.length == 0 : Text { text: SimpleView.stations-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
-        HorizontalLayout {
+        if !root.held && SimpleView.stations-note != "" : Text { text: SimpleView.stations-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
+        if !root.held : HorizontalLayout {
             alignment: start;
             Key {
                 height: 44px;
@@ -561,7 +566,7 @@ component SimpleGenericFace inherits Rectangle {
         spacing: 10px;
         HorizontalLayout {
             spacing: 12px;
-            VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: elide; } }
+            VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: elide; accessible-role: none; } }
             SimpleStartKey { }
         }
         if SimpleView.radio-note != "" : SimpleSoundNote { }

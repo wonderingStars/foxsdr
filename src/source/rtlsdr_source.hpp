@@ -202,6 +202,7 @@ public:
     void stop() override;
     bool running() const override { return running_.load(std::memory_order_relaxed); }
     bool selfPaced() const override { return true; }
+    RateSupply rateSupply() const override { return RateSupply::UsbRadio; }   // 2 bytes a sample at the rate the chip was programmed to
 
     double sampleRateHz() const override { return sampleRateHz_.load(std::memory_order_relaxed); }
     bool setSampleRateHz(double hz) override;

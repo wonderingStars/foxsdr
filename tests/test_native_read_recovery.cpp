@@ -266,6 +266,10 @@ void aStreamThatGoesQuietIsRestarted() {
     CHECK(!r->src.faulted());
     CHECK(r->src.droppedTransfers() == dropped + 1);
     CHECK(logLines("the pipe was cleared and samples are back") == 1);
+    // ... and the line says what happened: nothing failed to read, the radio
+    // was quiet. A field log is read for exactly this difference.
+    CHECK(logLines("a read failed") == 0);
+    CHECK(logLines("delivered nothing") == 1);
     r->src.closeDevice();
 }
 

@@ -54,6 +54,7 @@
 #include "engine/window_service_options.hpp"
 #include "gui/app_window.hpp"
 #include "gui/classic_first_start.hpp"
+#include "gui/classic_handover.hpp"
 #include "gui/software_gl.hpp"
 
 int main(int argc, char** argv) {
@@ -66,45 +67,27 @@ int main(int argc, char** argv) {
         cascade::engine::bootProcess(cascade::engine::ProcessKind::Host, argc, argv);
     if (boot.exit) { return boot.exitCode; }
 
-    // THE FIRST-TIME SETUP (0.99.121, lane LG1; gui/classic_first_start.hpp): when the setup model says setup has not been done for this profile, the setup program - one
-    // separate window for both of FoxSDR's programs - is started and waited for HERE, before the engine restores the profile (the restore writes the settings the model reads) and
-    // before this window exists. Whatever happens the window then opens: setup that was closed unfinished is asked for again at the next start, and a setup program that cannot
-    // be started never traps anyone. A `--frames` run is a test or a tool and never starts another program. THE HOOKS ARE THE REAL ONES (0.99.121 join, core/setup_handover.hpp): the
-    // new window program is started and does NOT get waited for - it shows the setup before its own window - so when it was started THIS window ends here, before the engine, the settings
-    // lock or the window exist (two programs would fight for the lock). Where the new program is not beside this one the window opens as before (the Store package holds it since 2026-12-15).
+    // THE FIRST-TIME SETUP (gui/classic_first_start.hpp): asked for HERE, before the engine restores the profile and before this window exists; when the new window program
+    // was started to show it, THIS window ends here. A `--frames` run is a test or a tool and never starts another program.
     cascade::gui::firststart::HandOver handOver = cascade::gui::firststart::HandOver::NotNeeded;
     {
         handOver = cascade::gui::firststart::handOverToSetupIfNeeded(boot.frames >= 0,
-            cascade::gui::firststart::classicSetupHooks([](const std::string& sentence) { cascade::core::diagLogf("setup: %s", sentence.c_str()); }));
+            cascade::gui::firststart::classicSetupHooks([](const std::string& sentence) { cascade::core::diagLogf("setup: %s", sentence.c_str()); }), boot.handover.present);
         if (handOver == cascade::gui::firststart::HandOver::SetupHandedOver) {
             cascade::core::diagLogf("setup: the new window was started to show the first-time setup; this window ends");
             return 0;
         }
-        if (handOver == cascade::gui::firststart::HandOver::SetupRan) {
-            cascade::core::diagLogf("setup: the first-time setup ran and ended; opening the window");
-        } else if (handOver == cascade::gui::firststart::HandOver::SetupMissing) {
-            cascade::core::diagLogf("setup: the first-time setup could not be started; opening the window");
-        }
+        cascade::gui::classic::logSetupOutcome(handOver);
     }
 
-    // ENGINE FIXES 7, LEGACY IS A CHOICE (core/window_handover.hpp): declared before the engine's scope so it is destroyed AFTER it - the service (the settings lock, the radios)
-    // and the window are gone when it starts the new window, which the person chose in "Window layout" (this program always opens the Legacy window: that is what its Start-menu
-    // entry says; only a window started by a hand-over carries a sentence to say).
+    // LEGACY IS A CHOICE (core/window_handover.hpp): declared before the engine's scope so it is destroyed AFTER it, and only then starts the new window.
     cascade::core::handover::HandoverAtExit handoverExit;
 
-    // THE STORE COPY (2026-12-15, lane ST1; installer/msix/README.md 14.4): the package's one tile, pins and `foxsdr` alias start THIS program, and the package holds the new window beside
-    // it. A person who chose Simple or Standard (the setup, or "Switch to the new window", wrote the window-choice file as "new") gets the new window at every later start, as an installed
-    // copy does. A profile made before this version has no file and keeps opening this window. An installed copy never gets here (its "FoxSDR (Legacy)" entry means Legacy), and a
-    // window started by a hand-over never hands back (boot.handover.present).
+    // THE STORE COPY (core/window_handover.hpp, packagedClassicShouldHandOver): the package's one tile starts THIS program, and a person who chose the new window gets it.
     if (boot.frames < 0 && cascade::core::handover::packagedClassicShouldHandOver(cascade::core::runningInPackage(), handOver != cascade::gui::firststart::HandOver::SetupMissing, boot.handover.present,
             cascade::core::handover::choiceRecorded(boot.configPath), cascade::core::handover::readChoice(boot.configPath)) &&
         cascade::core::handover::preflight(cascade::core::handover::Window::New).empty()) {
-        cascade::core::handover::Request r;
-        r.from = cascade::core::handover::Window::Legacy;
-        r.target = cascade::core::handover::Window::New;
-        r.configPath = boot.configPath;
-        r.safePlugins = boot.safePlugins;
-        handoverExit.set(r);
+        handoverExit.set(cascade::gui::classic::toNewWindow(boot.configPath, boot.safePlugins));
         cascade::core::sentinelSetEnabled(false);
         cascade::core::diagLogf("handover: the Store copy opens the new window the person chose; this window ends");
         return 0;
@@ -172,8 +155,7 @@ int main(int argc, char** argv) {
         // work in a session that started with diagnostics off. The watchdog still
         // runs and still logs a recovered stall to the ring either way, but it puts
         // no file on a machine that only asked for a smoke test.
-        app.setModeArrival(boot.handover);   // a window a good hand-over opened records its mode (core/window_mode_store.hpp)
-        app.setHandoverNote(cascade::core::handover::noteSentence(boot.handover, cascade::core::handover::Window::Legacy));   // a switch that could not open the new window left a sentence
+        cascade::gui::classic::arrivedFromHandover(app, boot.handover);
         app.setDiagnosticsDir(boot.mayWrite ? cascade::core::diagCrashDir() : std::string());
         app.setDiagStallMs(boot.diagStallMs);
         app.setDiagToggle(boot.diagToggle);
@@ -202,37 +184,15 @@ int main(int argc, char** argv) {
         app.closeWindow();
         softglRelaunch = app.relaunchWithSoftwareGl();
         if (app.handoverRequested()) {
-            cascade::core::handover::Request r;
-            r.from = cascade::core::handover::Window::Legacy;
-            r.target = cascade::core::handover::Window::New;
-            r.configPath = boot.configPath;
-            r.safePlugins = boot.safePlugins;
-            r.view = app.handoverView();   // 0.99.121: the mode key's face, so the new window opens in it (Keep for the plain switch key)
-            handoverExit.set(r);   // started when this scope's service has let the lock go: handoverExit's destructor, at the end of main()
+            handoverExit.set(cascade::gui::classic::toNewWindow(boot.configPath, boot.safePlugins, app.handoverView()));   // started at the end of main()
         }
     }
-    // THE GRAPHICS DRIVER COULD NOT BE USED, AND THE SOFTWARE RENDERER IS TO BE (0.99.90,
-    // gui/software_gl.hpp): a second process, started only now that this one's application object -
-    // its plugins, its sound device, its listening ports - is gone, so the two never hold anything
-    // at once. This one waits and ends with its exit code, which is what a script or a test that
-    // started FoxSDR sees. HOST ONLY BY CONSTRUCTION: this is the window application's main(); the
-    // headless engine (engine_main.cpp) has no window to fail and never reaches this. The marker
-    // the second process reads is taken in bootProcess's instance claim, at the position master
-    // took it (after the crash handlers are armed, before the flags are parsed).
+    // THE GRAPHICS DRIVER COULD NOT BE USED (gui/classic_handover.hpp): a second process with the software renderer, started only now that this one's application is gone.
     if (softglRelaunch) {
         // This process's watcher goes first: from here it only waits, and an ending it filed would
         // be a second report of the second process's run, which that process's own watcher files.
         cascade::core::sentinelSetEnabled(false);
-        // THE SETTINGS LOCK went with the window (7c; the service held it, and was destroyed with the scope above): the second process is the
-        // window application from here on and takes the lock for its own run; held across the wait, it would find it "held by another FoxSDR
-        // program" and carry on without it.
-        const cascade::gui::softgl::RelaunchResult r = cascade::gui::softgl::relaunchAndWait();
-        if (!r.started) {
-            cascade::gui::softgl::tellUserRelaunchFailed(r.error, boot.frames);
-            return 1;
-        }
-        cascade::core::diagLogf("window: the second FoxSDR process ended with exit code %lu", r.exitCode);
-        return static_cast<int>(r.exitCode);
+        return cascade::gui::classic::softwareRendererExitCode(cascade::gui::softgl::relaunchAndWait(), boot.frames);
     }
     return exitCode;
 }

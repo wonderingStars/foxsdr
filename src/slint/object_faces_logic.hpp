@@ -95,6 +95,16 @@ private:
 std::string formatFigure(double v);
 std::array<std::string, 8> genericFigures(const double values[8]);
 
+// ---- METER (kind 7, the Expert face) ----
+// The register as the cells the face shows, made from the 64-bit reading: seven cells, eight from 10 000 000, zero padded; past eight figures it is OVER and no figure.
+// A negative reading or one that is not a number: no figure. (0.99.122: the face took a 32-bit float, so a count above 16 777 216 was shown rounded.)
+struct MeterCells {
+    std::string digits;
+    int cells = 7;
+    bool over = false;
+};
+MeterCells meterCells(double reading);
+
 // ---- RADIO (kind 10) ----
 // THE SIGNAL METER (owner, 9 Dec 2026: "make it prominent"): the received level in dBFS (slot values[3], measured before any lock) lit as 0..20 segments over the
 // engraving -70 to -10 dBFS (an engraving, not a calibrated measurement). -1 = no level (the plugin's 0 = "not measured", or not a number).

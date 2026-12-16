@@ -15,6 +15,7 @@
 #include "core/airband_data.hpp"
 #include "core/config.hpp"
 #include "core/countries.hpp"
+#include "core/street_maps.hpp"
 #include "core/sys_first_run.hpp"
 
 #ifdef _WIN32
@@ -94,7 +95,10 @@ bool readAnswers(const fs::path& dir, json& out) {
 const char* kStatusDone = "done";
 const char* kStatusInProgress = "in-progress";
 
-const char* originWord(Origin o) { return o == Origin::Rerun ? "rerun" : "new-profile"; }
+const char* originWord(Origin o) {
+    if (o == Origin::Update) { return "update"; }
+    return o == Origin::Rerun ? "rerun" : "new-profile";
+}
 
 const char* verdictWord(RadioVerdict v) {
     switch (v) {
@@ -329,17 +333,34 @@ bool applyOutcomeToConfig(const SetupOutcome& o, AppConfig* cfg) {
         cfg->rxLatDeg = o.location.latDeg;
         cfg->rxLonDeg = o.location.lonDeg;
     }
-    cfg->telemetryEnabled = o.usageReports;
+    if (o.applyUsageReports) {   // a person who switched reports off and changed nothing keeps them off
+        cfg->telemetryEnabled = o.usageReports;
+        cfg->telemetryChoiceUnread = false;   // asked and answered
+    }
     // the look (AppConfig::uiLook) is NOT written here: setLook() (core/setup_look.hpp) is the one writer of it, with the other two stores of the look
-    if ((o.radio == RadioOutcome::Working || o.radio == RadioOutcome::WorkingNoSignal) && !o.radioDriver.empty()) { cfg->sourceKind = o.radioDriver; }
+    if (o.applyRadio && (o.radio == RadioOutcome::Working || o.radio == RadioOutcome::WorkingNoSignal) && !o.radioDriver.empty()) { cfg->sourceKind = o.radioDriver; }
     return true;
 }
 
 // ---- setupNeed --------------------------------------------------------------------------------------------------------------------------------------------------------
+bool markSetupOffered(const fs::path& dir) {
+    std::error_code ec;
+    if (fs::exists(dir / kSetupOfferedFile, ec)) { return true; }
+    return writeAtomic(dir / kSetupOfferedFile, "1\n");
+}
+
+bool markNewProfile(const fs::path& dir) {
+    std::error_code ec;
+    if (fs::exists(dir / kSetupFile, ec)) { return true; }
+    fs::create_directories(dir, ec);
+    // No "step": nothing has been shown yet, so SetupFlow::open() starts at the first page rather than "resuming".
+    return writeAtomic(dir / kSetupFile, "{\"version\":1,\"status\":\"in-progress\",\"origin\":\"new-profile\"}\n");
+}
+
 SetupNeed setupNeed(const fs::path& dir) {
     std::error_code ec;
-    if (fs::exists(dir / sys::kFirstRunMarker, ec)) { return SetupNeed::NotNeeded; }       // done before (0.99.120 or this setup)
-    const bool hasConfig = fs::exists(dir / "config.json", ec);
+    if (fs::exists(dir / kSetupOfferedFile, ec)) { return SetupNeed::NotNeeded; }          // offered once: never again by itself
+    const bool hasSettings = fs::exists(dir / "config.json", ec) || fs::exists(dir / sys::kFirstRunMarker, ec);
     json j;
     if (readAnswers(dir, j)) {
         const std::string status = jget<std::string>(j, "status", "");
@@ -348,7 +369,7 @@ SetupNeed setupNeed(const fs::path& dir) {
         if (origin == "rerun") { return SetupNeed::NotNeeded; }                           // run again by the person: never forced
         if (origin == "new-profile") { return SetupNeed::Resume; }                         // closed half way
     }
-    return hasConfig ? SetupNeed::NotNeeded : SetupNeed::Fresh;                             // an existing profile never sees setup
+    return hasSettings ? SetupNeed::Update : SetupNeed::Fresh;                              // an existing profile is offered it once (0.99.121 never did)
 }
 
 // ---- the flow ----------------------------------------------------------------------------------------------------------------------------------------------------------
@@ -358,15 +379,19 @@ std::string SetupFlow::blockedLine() const { return runGuardLine(guard_); }
 
 bool SetupFlow::open(const fs::path& dir, Origin origin, RunGuard guard, SetupFlow& out) {
     const SetupNeed need = setupNeed(dir);
-    if (origin == Origin::NewProfile && need == SetupNeed::NotNeeded) { return false; }
+    if (origin == Origin::NewProfile && need != SetupNeed::Fresh && need != SetupNeed::Resume) { return false; }
+    if (origin == Origin::Update && need != SetupNeed::Update) { return false; }
     SetupFlow f(dir, origin, guard);
     if (guard == RunGuard::Ok) {
-        if (origin == Origin::NewProfile && need == SetupNeed::Resume) {
+        json had;
+        if (origin == Origin::NewProfile && need == SetupNeed::Resume && readAnswers(dir, had) && had.contains("step")) {
             f.load();
             f.resumed_ = true;
         } else if (origin == Origin::Rerun) {
             if (f.load()) { f.step_ = Step::Radio; f.resumed_ = false; f.radioOutcome_ = RadioOutcome::Unset; f.radioStatus_ = RadioStatus{}; f.installDone_ = false; f.installReport_ = InstallReport{}; f.pluginChoice_ = PluginChoice::Unset; f.ticked_.clear(); }
             f.origin_ = Origin::Rerun;
+        } else if (origin == Origin::Update) {
+            f.persist_ = false;   // nothing at all is written until they finish: leaving it half way changes nothing
         }
     }
     out = std::move(f);
@@ -379,9 +404,9 @@ bool SetupFlow::canNext() const {
     if (blocked()) { return false; }
     switch (step_) {
         case Step::Radio: return nextAllowedForRadio();
-        case Step::Sound: return soundHeard_ || soundExhausted_;
-        case Step::Antennas: return !antennas_.empty();
-        case Step::Location: return location_.declined || (!location_.countryCode.empty() && (!location_.town.empty() || location_.positionSet));
+        case Step::Sound: return soundHeard_ || soundExhausted_ || soundKept();
+        case Step::Antennas: return current_ || !antennas_.empty();   // an existing person may not know: nothing ticked is an answer
+        case Step::Location: return current_ || location_.declined || (!location_.countryCode.empty() && (!location_.town.empty() || location_.positionSet));
         case Step::Plugins:
             if (pluginChoice_ == PluginChoice::Unavailable || pluginChoice_ == PluginChoice::None) { return true; }
             if (pluginChoice_ == PluginChoice::InstallAll || pluginChoice_ == PluginChoice::Choose) { return installDone_; }
@@ -395,6 +420,13 @@ bool SetupFlow::canNext() const {
 
 bool SetupFlow::next() {
     if (!canNext() || step_ == Step::Privacy) { return false; }   // the last step ends with finish(), not next()
+    if (step_ == Step::Radio && radioKept_ && current_) {
+        radioOutcome_ = RadioOutcome::Working;
+        radioId_.clear();
+        radioName_ = current_->radioName;
+        radioDriver_ = current_->sourceKind;
+        fitDirty_ = true;
+    }
     if (step_ == Step::Radio && radioOutcome_ != RadioOutcome::Working) { radioOutcome_ = RadioOutcome::Working; }
     enterStep(static_cast<Step>(static_cast<int>(step_) + 1));
     return true;
@@ -464,6 +496,7 @@ RadioStatus SetupFlow::runDriverInstall(RadioCheckPort& port) {
 
 RadioWay SetupFlow::radioWay() const {
     if (blocked() || step_ != Step::Radio) { return RadioWay::None; }
+    if (radioKept_) { return RadioWay::Next; }   // the radio they have is kept: nothing to check
     // A saved, finished radio step stays open after a resume or a Back with no new check: the answer was Working.
     if (radioStatus_.verdict == RadioVerdict::NotChecked && radioOutcome_ == RadioOutcome::Working) { return RadioWay::Next; }
     switch (radioStatus_.verdict) {
@@ -479,6 +512,29 @@ RadioWay SetupFlow::radioWay() const {
     }
     return RadioWay::None;
 }
+
+// ---- an existing person ------------------------------------------------------------------------------------------------------------------------------------------------
+void SetupFlow::startFrom(const CurrentSettings& now) {
+    if (blocked()) { return; }
+    current_ = now;
+    look_ = now.look;
+    usageReports_ = now.usageReports;
+    soundHeard_ = false;                    // a sound output is applied only when they say yes to it in THIS run
+    soundOutput_.clear();
+    soundExhausted_ = false;
+    if (now.positionSet) { location_.positionSet = false; location_.latDeg = location_.lonDeg = 0.0; }   // their saved place stands unless they pick one now
+    radioKept_ = now.hasRadio();
+    radioPicked_ = false;
+    fitDirty_ = true;
+}
+
+void SetupFlow::keepRadio() {
+    if (blocked() || !current_ || !current_->hasRadio()) { return; }
+    radioKept_ = true;
+    radioPicked_ = false;
+}
+
+bool SetupFlow::soundKept() const { return current_ && keptOutput_ >= 0 && soundIndex_ == keptOutput_; }
 
 bool SetupFlow::takeWayOn(RadioWay way) {
     if (blocked() || way == RadioWay::None || way == RadioWay::Next) { return false; }
@@ -516,6 +572,11 @@ bool SetupFlow::chooseRadio(const std::string& id) {
 }
 
 RadioProfile SetupFlow::radioProfile() const {
+    if (radioKept_ && current_) {
+        RadioProfile p = radioProfileForDriver(current_->sourceKind);
+        p.present = true;
+        return p;
+    }
     if (radioOutcome_ == RadioOutcome::None) { return noRadioProfile(); }
     for (const RadioCandidate& c : radioStatus_.radios) { if (c.id == radioId_ && c.usable) { return c.profile; } }
     if (!radioDriver_.empty()) { return radioProfileForDriver(radioDriver_); }   // after a resume the saved driver word gives the range back
@@ -540,6 +601,7 @@ void SetupFlow::setSoundOutputs(const std::vector<std::string>& names, int windo
     soundHeard_ = false;
     soundExhausted_ = false;
     soundIndex_ = (windowsDefault >= 0 && windowsDefault < static_cast<int>(outputs_.size())) ? windowsDefault : 0;
+    keptOutput_ = current_ ? soundIndex_ : -1;   // FoxSDR keeps no chosen output: what a person hears today is the Windows default
 }
 
 bool SetupFlow::chooseSoundOutput(int index) {
@@ -650,13 +712,41 @@ void SetupFlow::setPluginData(const SetupData* data, std::vector<PluginCatalogEn
     catalogue_ = std::move(catalogue);
     catalogueAvailable_ = catalogueAvailable;
     fitDirty_ = true;
+    installed_.clear();
+    if (current_) {
+        installed_ = current_->installedIds;
+        // a plugin put in the folder by hand is there all the same: the catalogue entry whose file has its name
+        for (const PluginCatalogEntry& e : catalogue_) {
+            const PluginPlatform* pl = e.thisPlatform();
+            if (pl && std::find(current_->unmanagedFiles.begin(), current_->unmanagedFiles.end(), pl->file) != current_->unmanagedFiles.end()) { installed_.push_back(e.id); }
+        }
+    }
     if (!catalogueAvailable_ || !data_) { pluginChoice_ = PluginChoice::Unavailable; }
     else if (pluginChoice_ == PluginChoice::Unavailable) { pluginChoice_ = PluginChoice::Unset; }
+}
+
+bool SetupFlow::isInstalled(const std::string& id) const { return std::find(installed_.begin(), installed_.end(), id) != installed_.end(); }
+
+std::vector<std::string> SetupFlow::notInstalled(std::vector<std::string> ids) const {
+    ids.erase(std::remove_if(ids.begin(), ids.end(), [this](const std::string& id) { return isInstalled(id); }), ids.end());
+    return ids;
+}
+
+bool SetupFlow::streetMapsIncluded() const {
+    if (isInstalled(kStreetMapsId)) { return true; }
+    if (streetMapsSettled(settingsDir_)) { return false; }   // they had it and took it out: it is not coming back
+    if (!catalogueAvailable_) { return true; }               // no store to ask now; the program fetches it at a later start
+    for (const PluginCatalogEntry& e : catalogue_) {
+        if (e.id == kStreetMapsId) { return e.thisPlatform() != nullptr; }
+    }
+    return false;
 }
 
 const FitResult& SetupFlow::fit() {
     if (fitDirty_) {
         fit_ = data_ ? computeFit(*data_, radioProfile(), antennas_, catalogue_) : FitResult{};
+        // The street maps are nobody's to tick (core/street_maps.hpp): not a row, not counted, not part of "Install all".
+        fit_.rows.erase(std::remove_if(fit_.rows.begin(), fit_.rows.end(), [](const FitRow& r) { return r.id == kStreetMapsId; }), fit_.rows.end());
         fitDirty_ = false;
     }
     return fit_;
@@ -666,7 +756,7 @@ bool SetupFlow::chooseInstallAll() {
     if (blocked() || !data_ || !catalogueAvailable_) { return false; }
     pluginChoice_ = PluginChoice::InstallAll;
     installDone_ = false;
-    ticked_ = fit().installAllIds();
+    ticked_ = notInstalled(fit().installAllIds());
     save();
     return true;
 }
@@ -675,13 +765,13 @@ bool SetupFlow::chooseCustom() {
     if (blocked() || !data_ || !catalogueAvailable_) { return false; }
     pluginChoice_ = PluginChoice::Choose;
     installDone_ = false;
-    ticked_ = fit().installAllIds();      // the default ticks: Works and not experimental
+    ticked_ = notInstalled(fit().installAllIds());      // the default ticks: Works and not experimental
     save();
     return true;
 }
 
 bool SetupFlow::tickPlugin(const std::string& id, bool on) {
-    if (blocked() || pluginChoice_ != PluginChoice::Choose || isHeldFromSetup(id) || !fit().find(id)) { return false; }
+    if (blocked() || pluginChoice_ != PluginChoice::Choose || isHeldFromSetup(id) || isInstalled(id) || !fit().find(id)) { return false; }
     const auto it = std::find(ticked_.begin(), ticked_.end(), id);
     if (on && it == ticked_.end()) { ticked_.push_back(id); }
     if (!on && it != ticked_.end()) { ticked_.erase(it); }
@@ -705,7 +795,7 @@ InstallReport SetupFlow::installChosen(PluginInstallPort& port, const std::strin
     InstallReport rep;
     if (blocked()) { return rep; }
     if (pluginChoice_ == PluginChoice::None || pluginChoice_ == PluginChoice::Unavailable || pluginChoice_ == PluginChoice::Unset) { return rep; }
-    const std::vector<std::string> ids = pluginChoice_ == PluginChoice::InstallAll ? fit().installAllIds() : ticked_;
+    const std::vector<std::string> ids = notInstalled(pluginChoice_ == PluginChoice::InstallAll ? fit().installAllIds() : ticked_);
     rep = installPlugins(port, catalogue_, ids, pluginsDir);
     installReport_ = rep;
     installDone_ = true;                  // whatever happened, setup goes on
@@ -730,10 +820,13 @@ void SetupFlow::choosePrivacy(bool sendUsageReports) {
 // ---- end ----
 bool SetupFlow::finish() {
     if (blocked() || step_ != Step::Privacy || !canNext()) { return false; }
+    persist_ = origin_ == Origin::Update ? true : persist_;
     // The marker first: every older reader sees "done" even if the answers file does not make it.
     if (!sys::markFirstRunDone(settingsDir_)) { return false; }
     step_ = Step::Done;
     save();                      // status "done"
+    (void)markSetupOffered(settingsDir_);
+    requestStreetMaps(settingsDir_, isInstalled(kStreetMapsId));   // finished, so they come with it (core/street_maps.hpp); skipped or closed asks for nothing
     return lastSaveOk_;
 }
 
@@ -760,6 +853,13 @@ SetupOutcome SetupFlow::outcome() const {
     }
     o.look = look_;
     o.usageReports = usageReports_;
+    if (current_) {
+        o.applyUsageReports = usageReports_ != current_->usageReports;
+        o.applyLook = look_ != current_->look;
+        // the radio changes only when they chose one: from the list, with "Use this radio", or because there was none saved
+        o.applyRadio = !radioKept_ && (!current_->hasRadio() || radioPicked_ || radioDriver_ != current_->sourceKind);
+        if (current_->positionSet) { o.pluginsNeedingLocation.clear(); }
+    }
     return o;
 }
 

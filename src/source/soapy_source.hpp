@@ -276,6 +276,8 @@ public:
     // driver that could take it over (gui::preferNativeFor) - and because a
     // dead device cannot be asked anything.
     const char* driverKey() const override;
+    // A USRP B2xx through UHD (B200, B210, B200mini, B205mini: all USB) is the one device here whose unit has been measured on the radio.
+    RateSupply rateSupply() const override { return usbB2xx_.load(std::memory_order_relaxed) ? RateSupply::UsbRadio : RateSupply::Radio; }
 
     // True while ANY SoapySource in this process holds an open device. The
     // in-process enumeration fallback checks this and refuses to run: walking
@@ -830,6 +832,7 @@ private:
     // on the same thread as any driverKey() caller can be (the GUI), which is
     // why returning .c_str() is sound here and would not be for lastError().
     std::string driverKey_ = "soapy";
+    std::atomic<bool> usbB2xx_{false};
 
     // Fills gainInfo_/gainDb_/antennas_/antenna_/rates_/autoGainSupported_
     // from `o` after open()'s guarded body has returned, and clears them on

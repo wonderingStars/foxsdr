@@ -62,6 +62,7 @@ std::string hydraSdrModelFrom(const std::string& text);
 
 class HydraSdrSource : public AirspySource {
 public:
+    RateSupply rateSupply() const override { return RateSupply::Radio; }   // the Airspy reader, but its rate list has not been seen on a radio
     HydraSdrSource() : AirspySource(hydraSdrProfile()) {}
 };
 

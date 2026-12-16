@@ -1546,7 +1546,8 @@ private:
     std::map<cascade::core::patch::NodeId, int> patchQuietMinutes_;
     // Closes the minute (starved callbacks, the log line, the step up or down), for the receiver's sink and each patch speaker.
     // `sourceShare`: the radio's delivered samples over the samples its rate promised, for the minute (audioMinuteSourceShare), or a negative
-    // number when the minute cannot be judged. Below sink::kSourceShareShortBelow the starved callbacks are the radio's, and the buffer is not raised.
+    // number when the minute cannot be judged. Below sink::kSourceShareShortBelow (…Usb for a USB radio whose unit is shown) the starved
+    // callbacks are the radio's, the buffer is not raised, and the Sinks panel says what arrived.
     void closeAudioMinute(std::size_t ringFramesNow, double sourceShare = -1.0);
     double audioMinuteSourceShare(double elapsedS);
     // THE PIPELINE'S RING, ONCE A MINUTE (0.99.86, GitHub issue 6; master's AppWindow::pollDspMinute / closeDspMinute, re-expressed
@@ -1567,7 +1568,8 @@ private:
     // clean minute counts towards clearing) and logs a raise and a clear. The result is the receiver's fact.radio.<n>.dropNote (cascade::core::dropwarn::factValue).
     void pollDropWarnChange();
     void armDropWarn();   // the minute clock armed: the changes that built the stream are not the person's (pollDspMinute)
-    void judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs);
+    void judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs, bool linkShort = false);
+    void dropShortfallNote();
     // The audio buffer setting (FOXAPP_OP_SET_AUDIO_BUFFER and the restore): an invalid value is AUTOMATIC.
     void setAudioBufferMs(int ms);
     // The lead the sink demands now, in milliseconds (what a patch speaker made afterwards is seeded with).
@@ -3593,12 +3595,19 @@ private:
         bool listInHand = false;     // the person chose to go on with the list in hand
         bool isRetry = false;        // this read follows a failed download
         std::string origError;       // isRetry: what the download said
+        bool quiet = false;          // the program's own fetch (the street maps): no line in the store, no arrival notice, whatever happens
     };
     struct RetryFacts {
         std::string url, sha, error;
     };
     PressRun pressRun_;                         // a press waiting for its read
     PressRun lastPress_;                        // the single press whose transfer is in flight
+    // THE STREET MAPS (core/street_maps.hpp): the settings folder that holds the note, whether it is to be looked at (once a run, and again when a setup is
+    // finished), and whether the transfer in flight is that fetch.
+    std::string streetMapsDir_;
+    bool streetMapsDue_ = false;
+    bool quietInstall_ = false;
+    void pumpStreetMaps();
     PressRun goOn_;                             // a press whose read failed: the same press again goes on with the list in hand
     std::chrono::steady_clock::time_point goOnAt_{};
     std::set<std::string> pressRetried_;        // keys already retried in this press
@@ -4382,6 +4391,9 @@ public:
     // it names the marker and the store this program keeps beside it (core/plugin_marker.hpp markerFileNameFor), so two programs on two settings files in one
     // folder do not read each other's marker (deep review of engine/stage4, batch A; docs/engine-stage4.md 6.31).
     void beginPluginContainment(const std::string& settingsDir, const std::string& settingsFile = std::string());
+    // THE STREET MAPS A FINISHED SETUP ASKED FOR (0.99.122, core/street_maps.hpp): `settingsDir` is the folder of the settings file (empty for a hermetic run: nothing
+    // is read and nothing is ever fetched). The fetch itself starts on a later control pass, once the plugin scan has run and the store is free.
+    void beginStreetMaps(const std::string& settingsDir);
     const cascade::core::Containment& pluginContainment() const { return containment_; }
     // The person's click: a plugin the guard switched off, or one skipped at this start, is allowed again and the folder is scanned afresh.
     // LOCAL only (FOXAPP_OP_PLUGIN_REENABLE refuses a remote session). `why` says what stopped it when it returns false.

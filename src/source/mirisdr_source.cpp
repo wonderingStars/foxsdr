@@ -437,6 +437,14 @@ bool MiriSdrSource::open(const std::string& args) {
         dev_.reset();
         link_->dev = nullptr;
         return false;
+    } else if (dev_->lastError().empty() &&
+               dev_->selectAlternateSetting(0, msi2500::kBulkAlternateSetting)) {
+        // A TRANSPORT THAT DOES NOT READ DESCRIPTORS (usbfs, Linux) says nothing at all.
+        // Left in the setting it starts in, the radio has no endpoint and the first read
+        // cannot be queued: "No such file or directory", from two Linux installs.
+        core::diagLogf("mirisdr: this transport cannot say which setting streams; alternate "
+                       "setting %u selected for bulk",
+                       static_cast<unsigned>(msi2500::kBulkAlternateSetting));
     } else {
         // The transport could not look, or a select it tried failed: the open goes on and the first start tries again, as before.
         core::diagWarnf("mirisdr: no setting with bulk IN 0x%02X could be selected: %s",

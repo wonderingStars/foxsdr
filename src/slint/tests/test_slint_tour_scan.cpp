@@ -73,6 +73,8 @@ int main(int argc, char** argv) {
     // A USER WITH AN EXISTING PROFILE NEVER SEES IT: "brand new" is the first-run wizard's own rule - a real session, no settings loaded, and the folder holds neither settings nor the marker
     CHECK(has(mainCpp, "const bool laneKFirstRun = boot.frames < 0 && restored.newProfile;"));   // (what makes a profile new is held by tests/test_engine_service_new_profile.cpp)
     CHECK(has(mainCpp, "e.brandNewProfile = laneKFirstRun;"));
+    // A NEW PERSON GETS THE FIRST-TIME SETUP AND NEVER THE OLD "Welcome to FoxSDR" BOX (0.99.122): the program hands that box no first run, even when the setup could not open
+    CHECK(has(mainCpp, "e.firstRun = false;"));
     // the card says eight and the engine says eight
     const auto numberAfter = [](const std::string& text, const std::string& name) {   // "<name> = <digits>" (no regex: the files are large)
         const auto at = text.find(name + " =");

@@ -30,6 +30,7 @@
 #include "core/config.hpp"
 #include "core/config_lock.hpp"
 #include "core/plugin_marker.hpp"
+#include "core/setup_flow.hpp"
 #include "core/sys_first_run.hpp"
 #include "engine/engine_service.hpp"
 #include "engine/window_service_options.hpp"
@@ -100,6 +101,18 @@ EngineService::Restored personStartOf(const std::string& configPath, const std::
 std::string g_noAnswer;
 bool noAnswer(const std::string& path) { return path == g_noAnswer; }
 
+std::string slurp(const fs::path& file) {
+    std::ifstream f(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
+}
+
+cascade::core::AppConfig configOf(const fs::path& dir) {
+    cascade::core::AppConfig cfg;
+    std::string err;
+    CHECK(cascade::core::ConfigStore::load((dir / "config.json").string(), cfg, err));
+    return cfg;
+}
+
 void expect(const char* what, const EngineService::Restored& r, bool loaded, bool newProfile) {
     std::printf("  %s: loaded %d, new %d\n", what, r.loaded ? 1 : 0, r.newProfile ? 1 : 0);
     CHECK(r.loaded == loaded);
@@ -167,12 +180,39 @@ int main() {
     }
 
     {
+        using cascade::core::setup::SetupNeed;
+        using cascade::core::setup::setupNeed;
         const fs::path dir = scratch / "person";
         fs::create_directories(dir, ec);
         const std::string path = (dir / "config.json").string();
         expect("a person's first start", personStartOf(path, (scratch / "diag").string()), true, true);
         CHECK(fs::exists(dir / "config.json"));   // the start itself writes it, which is why the answer is taken at the restore
+        // 0.99.121's WORST FAULT: the setup asked "is this a new profile?" after that file was there, was told no, and a new person got the old welcome box. The answer is
+        // now written down by the restore, so it reads the same however late it is asked - and nothing is reported until the person has been asked.
+        CHECK(setupNeed(dir) == SetupNeed::Resume);
+        cascade::core::AppConfig cfg = configOf(dir);
+        CHECK(!cfg.telemetryEnabled && cfg.telemetryChoiceUnread && cfg.telemetryInstallId.empty());
         expect("the same person's second start", personStartOf(path, (scratch / "diag").string()), true, false);
+        CHECK(setupNeed(dir) == SetupNeed::Resume);                                    // closed without finishing: asked again
+        cfg = configOf(dir);
+        CHECK(!cfg.telemetryEnabled && cfg.telemetryInstallId.empty());                // ...and still nothing
+    }
+    {   // a person who updated: their choice stands, and the restore writes no setup record for them
+        using cascade::core::setup::SetupNeed;
+        const fs::path dir = scratch / "old-hand";
+        cascade::core::AppConfig mine;
+        mine.telemetryEnabled = true;
+        write(dir / "config.json", cascade::core::ConfigStore::serialize(mine));
+        expect("an existing person's start", personStartOf((dir / "config.json").string(), (scratch / "diag").string()), true, false);
+        CHECK(cascade::core::setup::setupNeed(dir) == SetupNeed::Update);
+        CHECK(!fs::exists(dir / cascade::core::setup::kSetupFile));
+        CHECK(configOf(dir).telemetryEnabled && !configOf(dir).telemetryInstallId.empty());
+    }
+    {   // a bounded or tool run of an empty folder asks nobody anything, so it writes no setup record
+        const fs::path dir = scratch / "tool";
+        fs::create_directories(dir, ec);
+        expect("a tool's run", restoreOf((dir / "config.json").string()), true, true);
+        CHECK(!fs::exists(dir / cascade::core::setup::kSetupFile));
     }
 
     fs::remove_all(scratch, ec);

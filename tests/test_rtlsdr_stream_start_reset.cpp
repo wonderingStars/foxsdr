@@ -233,5 +233,72 @@ int main() {
         r.src.stop();
     }
 
+    // THE OTHER TWO PLACES THAT RESET THE ENDPOINT (0.99.122, row 21): the reader's restart of a stalled stream, and the stream started again at the end of a re-open.
+    // Each gets the same one other try the start has. Only resetBuffer() ever writes 0x0000 to the endpoint control register, so that write is the one refused.
+    const auto isResetRelease = [](const FakeControl& c) { return isEndpointReset(c) && c.data.size() == 2 && c.data[0] == 0 && c.data[1] == 0; };
+
+    // H: one read fails, and the restart's first reset is refused once (-1 in `times`: every time). The radio cannot be re-opened here, so a restart that
+    // gives up closes it.
+    for (const int times : {1, -1}) {
+        Rig r;
+        stopAndEmpty(r.src);
+        auto armed = std::make_shared<std::atomic<bool>>(false);
+        auto seen = std::make_shared<std::atomic<int>>(0);
+        r.live->onBulkFail = [armed] { armed->store(true); };
+        r.live->refuseControlOut = [armed, seen, times, isResetRelease](const FakeControl& c) {
+            if (!armed->load() || !isResetRelease(c)) { return false; }
+            const int n = seen->fetch_add(1);
+            return times < 0 || n < times;
+        };
+        const int starts = r.live->streamStarts;
+        r.live->failBulkReadsAt = {r.live->bulkReads + 2};
+        CHECK(r.src.start());
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        std::vector<std::complex<float>> buf(4096);
+        while (std::chrono::steady_clock::now() < until && !r.src.faulted() && !(times > 0 && r.live->streamStarts >= starts + 2)) {
+            (void)r.src.read(buf.data(), buf.size());
+        }
+        stopAndEmpty(r.src);   // (the fake's counters are the reader's while it runs)
+        const std::string said = r.src.lastError();
+        std::printf("  H stream restart, reset refused %s: faulted %d, release writes %d, stream starts %d, error: %s\n", times > 0 ? "once" : "for good",
+                    r.src.faulted() ? 1 : 0, seen->load(), r.live->streamStarts - starts, said.c_str());
+        if (times > 0) {
+            CHECK(!r.src.faulted());
+            CHECK(seen->load() == 2);                 // the refused one, then the second try's
+            CHECK(r.live->streamStarts == starts + 2);   // the start, and the restart
+        } else {
+            CHECK(r.src.faulted());
+            CHECK(seen->load() == 2);                 // tried twice and no more
+            CHECK(said.find("the stream would not restart: the radio would not reset its endpoint: ") != std::string::npos);
+        }
+    }
+
+    // I: the dongle leaves while streaming and is opened again; the fresh handle refuses the first reset of the stream it starts. One re-open is enough.
+    {
+        Rig r;
+        stopAndEmpty(r.src);
+        auto opens = std::make_shared<std::atomic<int>>(0);
+        auto seen = std::make_shared<std::atomic<int>>(0);
+        r.src.setReopenForTest([opens, seen, isResetRelease](std::string&, bool& present) -> std::unique_ptr<cascade::usb::UsbDevice> {
+            present = true;
+            auto next = goodFake();
+            if (opens->fetch_add(1) == 0) {
+                next->refuseControlOut = [seen, isResetRelease](const FakeControl& c) { return isResetRelease(c) && seen->fetch_add(1) == 0; };
+            }
+            return next;
+        });
+        r.src.setReopenBoundsForTest(3000, 20);
+        r.live->failBulkAfter = r.live->bulkReads;    // the next read fails: every sample from here is the fresh handle's
+        CHECK(r.src.start());
+        r.live = nullptr;                             // the re-open frees the dead device
+        const std::size_t got = drain(r.src, 4096 * 4, 8000);
+        std::printf("  I re-open, the fresh handle's first reset refused: samples %zu, re-opens %d, release writes %d, faulted %d, error: %s\n", got, opens->load(), seen->load(), r.src.faulted() ? 1 : 0, r.src.lastError());
+        CHECK(got == 4096 * 4);
+        CHECK(opens->load() == 1);
+        CHECK(seen->load() == 2);
+        CHECK(!r.src.faulted());
+        r.src.stop();
+    }
+
     return testSummary("test_rtlsdr_stream_start_reset");
 }

@@ -37,6 +37,7 @@ public:
     bool selfPaced() const override;  // false — free-running by definition
 
     double sampleRateHz() const override;
+    RateSupply rateSupply() const override { return RateSupply::NotARadio; }   // paced by this program, not by a radio
     // Refused: the rate is fixed at construction because the Pipeline's DSP
     // chain (ring sizing, VFO, resampler) is built around it and SigGen
     // normalized its tone frequencies against it — accepting a new rate here

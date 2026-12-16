@@ -533,7 +533,8 @@ void noteSlowFrame(int frameScope, int tier);
 // counts. Both are no-ops until the ledger is armed (the raise is simply drained
 // into a ledger that ignores it).
 void noteRecovered(Recovered r);
-// The same count in the usage ledger, WITHOUT the fault report: for a recovery that is worth counting but not worth a row on the feed (the first rung of the audio buffer).
+// The same count in the usage ledger, WITHOUT the fault report: for a recovery that is worth counting but not worth a row on the feed (the first rung of the audio buffer,
+// and a tuner retry that worked - drainRecovered sends that one here).
 void noteRecoveredCountOnly(Recovered r);
 // THE ONE FAULT THAT NAMES WHAT FAILED (0.99.119): a plugin of the official catalogue would not load. Files ONE issue report for it, a session - `about` is
 // "<catalogue id> <version> <reason word>" (core/issue_report.hpp fileNamedIssueReportOffThread holds what it may contain) - and counts nothing. The caller has

@@ -13,12 +13,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
+
+#include "async_list.hpp"
 
 #include "core/access_units.hpp"
 #include "core/adsb_coverage.hpp"
@@ -284,6 +287,38 @@ struct ImageryTiles {
 };
 ImageryTiles imageryTilesOnDisk(const std::string& root);   // *.img below the folder; a folder that is not there has none
 std::size_t imageryTilesClear(const std::string& root);     // deletes *.img below the folder and NOTHING else (not *.part, not a folder); returns how many
+
+// THE MAP PAGE'S TILE FIGURES: both folders are walked to count them, every five seconds (0.99.122: that walk was on the window thread).
+struct TileFigures {
+    bool hostCache = false;          // the host's own tile folder is there
+    std::size_t hostTiles = 0;
+    std::uint64_t hostBytes = 0;
+    cascade::core::tilecache::Stats hostStats;
+    ImageryTiles imagery;            // the Map Imagery plugin's kept tiles
+};
+TileFigures readTileFigures(const std::filesystem::path& hostRoot, const std::string& imageryRoot);
+
+class TileFigureCache {
+public:
+    using ReadFn = std::function<TileFigures()>;
+    TileFigureCache(ReadFn read, bool inlineRun) : read_(std::move(read)), inline_(inlineRun) { restart(); }
+    // Window thread, any tick: asks for a read when five seconds have gone, and takes what an earlier one found. True when new figures arrived.
+    bool poll(double nowSec);
+    // The tiles were just cleared: what is shown, or still being read, is from before; a new read is asked at the next poll.
+    void invalidate();
+    const TileFigures& figures() const { return shown_; }
+    // False until a first count has arrived (and again after invalidate()): there is nothing to say yet.
+    bool known() const { return known_; }
+
+private:
+    void restart();
+    ReadFn read_;
+    bool inline_;
+    bool known_ = false;
+    double askedSec_ = -100.0;
+    TileFigures shown_;
+    std::unique_ptr<foxsdr::slintasync::AsyncList<TileFigures>> list_;
+};
 std::string imageryTilesText(std::size_t tiles, std::uint64_t bytes, const std::function<std::string(const std::string&)>& tr);
 // the page's whole line: the host's cache (when its folder exists and holds tiles), the plugin's tiles (when there are any), or that nothing is kept
 std::string tileCacheLine(bool hostCache, std::size_t hostTiles, std::uint64_t hostBytes, std::uint64_t hostMaxBytes, const cascade::core::tilecache::Stats& hostStats,

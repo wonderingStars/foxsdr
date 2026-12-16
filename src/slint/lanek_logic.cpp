@@ -330,6 +330,21 @@ ImportPreview SettingsKeeper::previewImport(const fs::path& file) const {
     return p;
 }
 
+bool BackupFolders::refresh() {
+    list_->ask();
+    std::vector<BackupListing> got;
+    if (!list_->take(got) || got.empty()) { return false; }
+    shown_ = std::move(got.front());
+    return true;
+}
+void BackupFolders::reread() {
+    list_ = std::make_unique<foxsdr::slintasync::AsyncList<BackupListing>>([read = read_] { return std::vector<BackupListing>{read()}; }, inline_);
+}
+void BackupFolders::forgetProfile(const std::string& name) {
+    shown_.profiles.erase(std::remove(shown_.profiles.begin(), shown_.profiles.end(), name), shown_.profiles.end());
+    reread();
+}
+
 std::vector<std::string> SettingsKeeper::profileNames() const {
     std::vector<std::string> v;
     for (const auto& p : sys::listProfiles(d_.profiles)) { v.push_back(p.name); }

@@ -5,6 +5,7 @@
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/setup_host.hpp"
+#include "core/street_maps.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -321,7 +322,7 @@ void testWholeRunAndTheEnd() {
     CHECK(v.title == (v.pluginCount == 1 ? std::string("1 plugin works with your setup") : std::to_string(v.pluginCount) + " plugins work with your setup"));
     CHECK(r.host->act("plug.none"));
     CHECK(r.screen() == Screen::Look);
-    CHECK(r.store->calls.empty());                                    // no plugins asked for, none installed
+    CHECK(r.store->calls.empty());                                    // no plugins asked for, the setup installs none (street maps come from the program, after Done)
     CHECK(r.host->act("look", 0, "classic"));
     CHECK(r.host->act("next"));
     CHECK(r.screen() == Screen::Privacy);
@@ -348,6 +349,7 @@ void testWholeRunAndTheEnd() {
     CHECK(r.viewChoices.empty());
     // recorded, not started: opening FoxSDR is the person's button, and ends the setup window; nothing ran
     CHECK(!r.host->openedFoxSdr());
+    CHECK(cascade::core::streetMapsWanted(r.dir));                    // a new person who said "No plugins" still gets the street maps
     CHECK(r.host->act("done.open"));
     CHECK(r.host->openedFoxSdr() && r.host->finished());
     // never forced a second time
@@ -477,7 +479,7 @@ void testPlaceEntryOnItsOwn() {
         std::set<std::string> after = listing(dir);
         for (auto it = after.begin(); it != after.end();) { it = it->find(".bak") != std::string::npos ? after.erase(it) : std::next(it); }   // ConfigStore::save keeps a dated copy of the file it replaces
         CHECK(after == before);                              // no answers file, no choice file, no marker: only config.json changed
-        CHECK(setupNeed(dir) == SetupNeed::NotNeeded);
+        CHECK(setupNeed(dir) == SetupNeed::Update);   // the place entry is not the offer of the setup: that still comes once
     }
     {   // a HALF-DONE setup: the place entry must not flip it to "not needed" (it keeps nothing in the answers file)
         const fs::path dir = fresh("place2");
@@ -535,7 +537,7 @@ void testPlaceEntryOnItsOwn() {
     }
 }
 
-// EXISTING PROFILES NEVER SEE SETUP.
+// AN EXISTING PROFILE IS OFFERED SETUP ONCE (test_setup_existing.cpp); it never runs the NEW person's setup, and until the offer was made it gets no sheet.
 void testExistingProfileNeverSeesSetup() {
     const fs::path dir = fresh("existing");
     spit(dir / "config.json", R"({"sourceKind":"rtlsdr"})");
@@ -548,6 +550,13 @@ void testExistingProfileNeverSeesSetup() {
     SetupHost h(std::move(p));
     CHECK(!h.valid());
     CHECK(listing(dir) == before);                                   // not a file written
+    {
+        sc::FixOfferInputs first;
+        first.notReadyFlag = true;
+        first.today = 20000;
+        CHECK(!fixSheetDue(dir, first));                             // the offer of the setup comes first
+    }
+    CHECK(markSetupOffered(dir));
     // the sheet is the only thing an existing profile can be asked: by RK1's rules
     sc::FixOfferInputs in;
     in.notReadyFlag = true;
@@ -635,6 +644,7 @@ void testFixSheet() {
     {
         Rig r("sheet1", Origin::Rerun, RunGuard::Ok, SetupHost::Mode::Sheet, 20000);
         CHECK(r.screen() == Screen::FixAsk);
+        CHECK(r.host->view().rows.size() == 4u);   // the page shows what the check will look at (0.99.121 left it almost empty)
         const SetupView v = r.host->view();
         CHECK(!v.title.empty() && v.buttons.size() == 2);
         CHECK(r.hasButton("fix.yes") && r.hasButton("fix.no"));

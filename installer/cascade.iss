@@ -69,7 +69,7 @@
 ; build\src\slint\Release, with its runtime slint_cpp.dll beside it) is what the Start-menu entry, the desktop
 ; icon, the Add/Remove Programs icon, the foxsdr: protocol handler and the run-after-install entry start.
 ; cascade.exe (the ImGui window) is STILL INSTALLED beside it, with one secondary Start-menu entry, "FoxSDR
-; (Legacy)", because the store, bookmarks, scanner, airband and recorder pages are not ported yet.
+; (Classic)", because the store, bookmarks, scanner, airband and recorder pages are not ported yet.
 ; Both exes are in {app}, so ONE {app}\plugins folder serves both (each looks for plugins\ beside itself).
 ; To build the classic installer (cascade.exe the application, no Slint files, nothing else changed):
 ;   ISCC.exe /DSlintIsApp=0 installer\cascade.iss
@@ -330,7 +330,7 @@ Filename: "{app}\{#AppExe}"; Description: "Launch {#AppName} now"; WorkingDir: "
 ; before the new files go down.
 Type: files; Name: "{app}\foxsdr-radar.exe"
 Type: files; Name: "{group}\Radar unit.lnk"
-; The classic window's Start-menu entry was "{#AppName} (classic window)" up to 0.99.108 and is "{#AppName} (Legacy)" from 0.99.109 (a change of name only,
+; The classic window's Start-menu entry was "{#AppName} (classic window)" up to 0.99.108 and was "{#AppName} (Legacy)" from 0.99.109 (a change of name only,
 ; the same cascade.exe). Inno only adds on an upgrade, so the old entry is removed here or it would sit beside the new one.
 Type: files; Name: "{group}\{#AppName} (classic window).lnk"
 ; It was "{#AppName} (Legacy)" from 0.99.109 to 0.99.121 and is "{#AppName} (Classic)" from 0.99.122.

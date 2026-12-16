@@ -252,6 +252,17 @@ std::string formatFigure(double v) {
     return s;
 }
 
+MeterCells meterCells(double reading) {
+    MeterCells m;
+    if (!(reading >= 0.0)) { return m; }
+    if (reading > 99999999.0) { m.over = true; return m; }
+    const long long v = static_cast<long long>(reading + 0.5);
+    m.cells = v >= 10000000 ? 8 : 7;
+    const std::string s = std::to_string(v);
+    m.digits = std::string(s.size() < static_cast<std::size_t>(m.cells) ? static_cast<std::size_t>(m.cells) - s.size() : 0, '0') + s;
+    return m;
+}
+
 std::array<std::string, 8> genericFigures(const double values[8]) {
     std::array<std::string, 8> o;
     for (std::size_t i = 0; i < 8; ++i) { o[i] = formatFigure(values[i]); }

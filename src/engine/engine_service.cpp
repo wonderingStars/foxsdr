@@ -25,6 +25,7 @@
 #include "core/health_events.hpp"
 #include "core/plugin_menus.hpp"
 #include "core/receiver_tables.hpp"
+#include "core/setup_flow.hpp"
 #include "core/sys_first_run.hpp"
 #include "core/thread_beats.hpp"
 #include "engine/shutdown_guard.hpp"
@@ -192,6 +193,7 @@ EngineService::Restored EngineService::restore() {
     // THE CRASH-LOOP BREAKER OPENS BEFORE THE FIRST SCAN (inside initialise): the previous run's marker and the strike records live beside the
     // settings file, and a hermetic run (no file) keeps nothing. Safe mode refuses every plugin whatever the records say.
     engine_.setSafePlugins(options_.safePlugins);
+    std::string streetMapsDir;
     {
         // (settingsDirOf: a settings file named without a directory is in the working directory, not nowhere - an empty folder is a hermetic run, and the
         // breaker would have kept nothing; deep review of engine/stage4, batch A, docs/engine-stage4.md 6.31. The marker and the store are named by the file.)
@@ -208,8 +210,10 @@ EngineService::Restored EngineService::restore() {
             settingsFile.clear();
         }
         engine_.beginPluginContainment(settingsDir, settingsFile);
+        streetMapsDir = settingsDir;
     }
     engine_.initialise();
+    engine_.beginStreetMaps(streetMapsDir);   // fetched on a later pass, only if a finished setup asked (core/street_maps.hpp)
     engine_.startHotplugWatch(true);   // R10: the OS device-change notice (a local notification, no network)
     // THE WRITER'S WORKER LAYS THE DISK'S CONSENT FIELDS OVER EVERY ORDINARY SAVE (brief 83, core/consent_file.hpp): no copy writes a data switch or an identifier from its memory.
     writer_.bind(cascade::core::consent::guardedWriter(writerRole_));
@@ -238,6 +242,16 @@ EngineService::Restored EngineService::restore() {
         const bool loaded = cascade::core::ConfigStore::load(options_.configPath, cfg, err, &report);
         if (loaded) { out.restoredFrom = noteRecovery(report); }
         if (loaded) {
+            // A NEW PERSON, DECIDED HERE AND ONLY HERE (0.99.122), before anything of this run writes into the folder: the window that will ask writes that down
+            // (core/setup_flow.hpp markNewProfile), so the setup's own question reads the same however late it is asked, and NOTHING IS REPORTED UNTIL THEY HAVE
+            // BEEN ASKED: off and "not answered", which is the stored form that is never taken for "switched off by you". The setup's last page, or the switch in
+            // Settings, is the answer.
+            const bool nobodyHere = report.firstRun && !engine_.consentSecondCopy() && cascade::core::sys::firstRunNeeded(std::filesystem::path(settingsDirOf(options_.configPath)));
+            if (nobodyHere && options_.asksNewProfile) {
+                (void)cascade::core::setup::markNewProfile(std::filesystem::path(settingsDirOf(options_.configPath)));
+                cfg.telemetryEnabled = false;
+                cfg.telemetryChoiceUnread = true;
+            }
             // THE START-UP STATE, then the receiver's half from it (the window's applyConfig, in its order).
             cascade::core::AppConfig startup = cascade::core::startupState(cfg);
             // A NEW PROFILE'S PLUGIN MENUS (core/plugin_menus.hpp) are written down now: at the next start there is a settings file, and an unwritten choice would read as

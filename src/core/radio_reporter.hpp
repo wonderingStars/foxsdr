@@ -101,6 +101,9 @@ struct Event {
     // A radio_open START THAT IS NOT SENT (a try inside a retry series whose failure is not sent either): the radio's open ordinal moves, nothing is
     // queued. The pair of FailureInput::countOnly, so that a later start and a later failure of one try still carry the same `attempt`.
     bool countOnly = false;
+    // A NOTE SAID ONCE for a radio and program version (0.99.122): a word naming the note. A note already said is not queued again, on any later day or run, until
+    // the program's version changes or Usage reporting is switched off. Empty (every other event): sent as always. Never sent itself.
+    std::string once;
 
     Event& set(const std::string& name, const std::string& v) { fields.emplace_back(name, FieldValue(v)); return *this; }
     Event& set(const std::string& name, const char* v) { fields.emplace_back(name, FieldValue(std::string(v))); return *this; }

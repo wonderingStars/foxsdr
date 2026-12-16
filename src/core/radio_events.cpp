@@ -288,14 +288,16 @@ void applyCallerContext(const CallerContext& c) {
 CallerContextScope::CallerContextScope(const CallerContext& context) : previous_(captureCallerContext()) { applyCallerContext(context); }
 CallerContextScope::~CallerContextScope() { applyCallerContext(previous_); }
 
-void noteControlRefused(const void* source, const char* driverKey, Control control, const std::string& reason, bool userRange, const char* why) {
+void noteControlRefused(const void* source, const char* driverKey, Control control, const std::string& reason, bool userRange, const char* why, const char* once) {
     ++t_refusals;
     try {
         const Who w = whoIs(source, driverKey);
-        if (!admitCall(w.registered ? w.radio.key : pointerKey(source), std::string("refused-") + controlWord(control), 5000)) { return; }
+        // (A note said once is bounded by that rule, in the reporter: it takes no place in the folding, where it could hide a person's own refused setting.)
+        if (once == nullptr && !admitCall(w.registered ? w.radio.key : pointerKey(source), std::string("refused-") + controlWord(control), 5000)) { return; }
         Event ev;
         ev.kind = "radio_settings";
         ev.radio = w.radio;
+        if (once != nullptr) { ev.once = once; }
         const std::string whyWord = why != nullptr ? why : (t_why != nullptr ? t_why : "user");
         ev.word = std::string("refused-") + controlWord(control);   // the daily bound's (radio, kind, word): one first-and-last per control
         ev.set("why", whyWord);

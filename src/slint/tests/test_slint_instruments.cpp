@@ -1054,6 +1054,25 @@ void checkStates(InstrumentsSpecimen& ui) {
     f = shot(ui);
     CHECK_EQ(dark(f, F(kMetL, 23, 34, 8 * 22, 28)), 0);                                // no figure: the reading does not fit
     CHECK_GT(cnt(f, F(kMetL, 12, 96, 230, 13), kAccent, 24), 50);                      // NEW and OVER, both amber
+    // THE DRUM SHOWS THE 64-BIT REGISTER (0.99.122): the same float value, two counts a float cannot tell apart, two different pictures
+    {
+        mt.values = vals({16777216.0f, 4});
+        mt.meter_cells = 8;
+        mt.meter_over = false;
+        mt.meter_text = "16777216";
+        ui.set_st_meter(mt);
+        const Frame even = shot(ui);
+        mt.meter_text = "16777217";
+        ui.set_st_meter(mt);
+        const Frame odd = shot(ui);
+        const R last = F(kMetL, 23 + 7 * 22 + 1, 35, 18, 26);                          // the eighth cell: 6 against 7
+        int changed = 0;
+        for (int y = 0; y < last.h; ++y) { for (int x = 0; x < last.w; ++x) { changed += dark(even, {last.x + x, last.y + y, 1, 1}) != dark(odd, {last.x + x, last.y + y, 1, 1}) ? 1 : 0; } }
+        CHECK_GT(changed, 8);
+        mt.meter_text = slint::SharedString();                                          // (the checks below set values only)
+        mt.meter_cells = 7;
+        ui.set_st_meter(mt);
+    }
     // a gas meter: its lamp, and the unit word UNITS (the register's scale is the installation's, not the plugin's)
     mt = ui.get_st_meter();
     mt.values = vals({12994, 0});

@@ -72,6 +72,7 @@ public:
     // Free-running: samples are synthesized (read) on demand, the caller
     // provides the clock.
     bool selfPaced() const override { return false; }
+    RateSupply rateSupply() const override { return RateSupply::NotARadio; }   // a recording: paused, slowed and stepped on purpose
 
     double sampleRateHz() const override { return sampleRateHz_; }
     // Always false: the rate is a property of the recording, not a knob.

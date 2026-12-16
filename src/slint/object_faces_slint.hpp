@@ -41,6 +41,10 @@ void fillFigures(State& s, const double values[8], const Text& text) {
     std::vector<slint::SharedString> figs;
     for (const std::string& x : f) { figs.push_back(text(x)); }
     s.figures = detail::modelOf(std::move(figs));
+    const MeterCells meter = meterCells(values[0]);   // the meter's register, from the same 64-bit value
+    s.meter_text = text(meter.digits);
+    s.meter_cells = meter.cells;
+    s.meter_over = meter.over;
 }
 
 template <class State, class Mark, class Letter, class Pen, class Text>

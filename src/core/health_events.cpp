@@ -1305,7 +1305,11 @@ void drainRecovered() {
     const std::uint64_t bits = g_raisedRecovered.exchange(0ull, std::memory_order_relaxed);
     if (bits == 0) { return; }
     for (std::size_t i = 0; i < kRecoveredCount; ++i) {
-        if ((bits & (1ull << i)) != 0) { noteRecovered(static_cast<Recovered>(i)); }
+        if ((bits & (1ull << i)) == 0) { continue; }
+        const Recovered r = static_cast<Recovered>(i);
+        // A TUNER RETRY THAT WORKED IS NOT A FAULT (0.99.122): the command got through and the person saw nothing, so it is counted and no report is filed.
+        // A retry that FAILS is not this word: the source reports it where it gives up.
+        if (r == Recovered::TunerRetry) { noteRecoveredCountOnly(r); } else { noteRecovered(r); }
     }
 }
 

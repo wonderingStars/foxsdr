@@ -19,6 +19,10 @@
 //   NEUTRAL    a minute in which nothing was read (the receiver was stopped), and the first minute after an onChange (it holds two regimes): neither raises, nor counts as clean,
 //              and does not break a run.
 //   AT ONCE    onChange() (a rate change, a source switch, a receiver stop) ends an episode and forgets the counts.
+// THE RADIO'S LINK (0.99.122, lane SF2): samples that never ARRIVE are not dropped by any ring, so a B200 on USB 2 lost 39% of its signal and
+// this warning stayed silent. linkLoss() turns a USB radio's shortfall over a whole minute into lost samples; the engine adds them to the
+// minute's figures (dropped and read), so the same rule raises and clears, with its own two sentences.
+//
 // The cut-offs are the design's, PROVISIONAL (marked in each constant): the busy and clock figures only exist in 0.99.113 builds and no field minute carries them yet.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
@@ -44,8 +48,22 @@ constexpr int kCleanMinutesToClear = 3;
 constexpr double kBusyShare = 0.80;              // PROVISIONAL: the DSP thread was busy for more than this share of the minute
 constexpr int kSlowClockPercent = 70;            // PROVISIONAL: the processor ran under this percentage of its maximum clock
 
-// What the sentence's second line advises, first match wins (the order is the enum's).
-enum class Advice { BatterySaver = 0, SlowClock = 1, Busy = 2, Other = 3 };
+// A minute outside this length is not a minute (a PC that slept, a clock that stalled): the radio's share of it is not judged.
+constexpr std::uint64_t kLinkMinuteMinMs = 45000;
+constexpr std::uint64_t kLinkMinuteMaxMs = 65000;
+
+// The samples a radio's link lost in a minute: what `rateHz` promised minus what was read, when under `line` of the promise arrived; else 0.
+// Nothing read is a stopped receiver (neutral, as everywhere here); an unknown rate or a wrong length of minute is not judged.
+inline std::uint64_t linkLoss(std::uint64_t read, double rateHz, std::uint64_t lenMs, double line) {
+    if (read == 0 || !(rateHz > 0.0) || lenMs < kLinkMinuteMinMs || lenMs > kLinkMinuteMaxMs) { return 0; }
+    const double expected = rateHz * static_cast<double>(lenMs) / 1000.0;
+    if (!(static_cast<double>(read) < line * expected)) { return 0; }
+    return static_cast<std::uint64_t>(expected) - read;
+}
+
+// What the sentence's second line advises. First match wins, in this order: the battery saver, a slowed clock, a busy DSP thread, the radio's
+// link, else nothing the figures explain.
+enum class Advice { BatterySaver = 0, SlowClock = 1, Busy = 2, Other = 3, Link = 4 };
 
 // One closed DSP minute, as Engine::closeDspMinute has it.
 struct Minute {
@@ -56,6 +74,7 @@ struct Minute {
     bool batterySaver = false;    // the machine's battery saver is on
     int clockPercent = -1;        // the processor's clock as a percentage of its maximum; -1 unknown
     bool signalGenerator = false; // the source is the built-in signal generator (no radio)
+    bool linkShort = false;       // the figures include samples the radio's link never delivered (linkLoss)
 };
 
 struct Result {
@@ -79,6 +98,8 @@ public:
     std::uint64_t episode() const { return episode_; }
     Advice advice() const { return advice_; }
     bool signalGenerator() const { return generator_; }
+    // Whether the episode was raised by a minute in which the radio's link lost samples.
+    bool fromLink() const { return fromLink_; }
     // The share of the raising minute, in per cent x100 (1234 = 12.34%), for the log line.
     int raisedShareX100() const { return raisedShareX100_; }
     int raisedBusyPercent() const { return raisedBusyPercent_; }
@@ -88,6 +109,7 @@ private:
     std::uint64_t episode_ = 0;
     Advice advice_ = Advice::Other;
     bool generator_ = false;
+    bool fromLink_ = false;
     int badRun_ = 0;        // minutes in a row at kShareRaiseRun or more
     int cleanRun_ = 0;      // minutes in a row under kShareClean
     bool skipNext_ = false; // the first minute after a change
@@ -101,6 +123,7 @@ inline Advice adviceFor(const Minute& m) {
     if (m.batterySaver) { return Advice::BatterySaver; }
     if (busy && m.clockPercent >= 0 && m.clockPercent < kSlowClockPercent) { return Advice::SlowClock; }
     if (busy) { return Advice::Busy; }
+    if (m.linkShort) { return Advice::Link; }
     return Advice::Other;
 }
 
@@ -119,6 +142,7 @@ inline Result State::onMinute(const Minute& m) {
             ++episode_;
             advice_ = adviceFor(m);
             generator_ = m.signalGenerator;
+            fromLink_ = m.linkShort;
             raisedShareX100_ = static_cast<int>(static_cast<double>(dropped) / static_cast<double>(m.read) * 10000.0 + 0.5);
             raisedBusyPercent_ = m.lenMs > 0 ? static_cast<int>(static_cast<double>(m.busyNs) / 1.0e6 * 100.0 / static_cast<double>(m.lenMs) + 0.5) : 0;
             cleanRun_ = 0;
@@ -150,6 +174,7 @@ inline const char* adviceWord(Advice a) {
         case Advice::BatterySaver: return "saver";
         case Advice::SlowClock: return "clock";
         case Advice::Busy: return "busy";
+        case Advice::Link: return "link";
         default: return "other";
     }
 }
@@ -181,6 +206,7 @@ inline Parsed parseFact(const std::string& value) {
     else if (adv == "clock") { p.advice = Advice::SlowClock; }
     else if (adv == "busy") { p.advice = Advice::Busy; }
     else if (adv == "other") { p.advice = Advice::Other; }
+    else if (adv == "link") { p.advice = Advice::Link; }
     else { return Parsed{}; }
     if (src != "radio" && src != "signal") { return Parsed{}; }
     p.signalGenerator = src == "signal";
@@ -193,15 +219,19 @@ inline std::string firstLine(bool signalGenerator) {
     return signalGenerator ? std::string(i18n::tr("FoxSDR is losing part of the signal: this computer cannot keep up with the signal source."))
                            : std::string(i18n::tr("FoxSDR is losing part of the signal: this computer cannot keep up with the radio."));
 }
+inline std::string linkLine() { return i18n::tr("FoxSDR is losing part of the signal: the radio's samples are not all arriving."); }
 inline std::string adviceLine(Advice a, bool signalGenerator) {
     switch (a) {
+        case Advice::Link: return i18n::tr("Lower the sample rate, or try another USB port.");
         case Advice::BatterySaver: return i18n::tr("Battery saver (called Energy saver on newer Windows 11) is on. Plug in the power or turn it off.");
         case Advice::SlowClock: return i18n::tr("The processor is running slowed down. Plug in the power, or let it cool.");
         case Advice::Busy: return i18n::tr("Lower the sample rate or close other programs.");
         default: return signalGenerator ? std::string(i18n::tr("Close other programs, then restart the receiver.")) : std::string(i18n::tr("Close other programs, then restart the radio."));
     }
 }
-inline std::string sentence(Advice a, bool signalGenerator) { return firstLine(signalGenerator) + " " + adviceLine(a, signalGenerator); }
+inline std::string sentence(Advice a, bool signalGenerator) {
+    return (a == Advice::Link ? linkLine() : firstLine(signalGenerator)) + " " + adviceLine(a, signalGenerator);
+}
 
 // THE SENTENCE THE WINDOWS SHOW (lane KM1, 0.99.121): of the first radio among 1..radioCount (at least 1, at most 8: the engine's own ceiling) that has an episode, read from
 // fact.radio.<n>.dropNote through `fact(key, out)` (true when the engine has that fact). "" when none has. With several radios the sentence names its radio ("Radio 2: ...").

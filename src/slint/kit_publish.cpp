@@ -888,6 +888,7 @@ void KitPublisher::fillInstrument(const Page& p, PageTab& t, std::string& sig) {
         kit_.markInstrumentSeen(key, in->state.seq);
         sig += "I" + std::to_string(in->state.seq) + (in->have ? "h" : "-") + std::to_string(in->state.flags);
         for (int i = 0; i < 8; ++i) { sig += fmt("%.4g,", in->state.values[i]) + std::string(texts[static_cast<std::size_t>(i)]) + "|"; }
+        if (in->kind == CASCADE_INSTRUMENT_METER) { sig += fmt("%.0f;", in->state.values[0]); }   // a register that moved by one is a new picture
         std::vector<slint::SharedString> cols;
         for (const std::string& c : in->headings) { cols.push_back(ss(c)); sig += c; }
         t.columns = model(std::move(cols));

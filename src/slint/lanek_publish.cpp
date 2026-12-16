@@ -135,7 +135,6 @@ struct LaneKPublisher::Impl {
     std::string status;               // the sentence the last action left under the section's keys
     int statusTone = kDim;
     std::string importPath;
-    std::vector<std::string> bundleNames;      // the exports folder's bundles, newest first
     int profilePick = -1;
     std::string profileName;
     std::string syncFolder;
@@ -315,8 +314,8 @@ struct LaneKPublisher::Impl {
         for (int i = 0; i < 4; ++i) { if (kKeepChoices[i] == keep) { pick = i; } }
         v.push_back(rChoice("keep", tr("Backups kept"), {"5", "10", "20", "50"}, pick));
         v.push_back(rHeading(tr("Import")));
-        if (!bundleNames.empty()) {
-            std::vector<std::string> names = bundleNames;
+        if (!lists().bundles.empty()) {
+            std::vector<std::string> names = lists().bundles;
             if (names.size() > 6) { names.resize(6); }
             int cur = -1;
             for (std::size_t i = 0; i < names.size(); ++i) { if (importPath.size() >= names[i].size() && importPath.compare(importPath.size() - names[i].size(), std::string::npos, names[i]) == 0) { cur = static_cast<int>(i); } }
@@ -326,7 +325,7 @@ struct LaneKPublisher::Impl {
         v.push_back(rKeyWhy("import", tr("Import settings..."), !importPath.empty(), tr("Type the file to import first.")));
         v.push_back(rNote(tr("An import, a profile switch and a reset take effect when FoxSDR closes: it closes for you, and you start it again.")));
         v.push_back(rHeading(tr("Profiles")));
-        const auto names = keeper ? keeper->profileNames() : std::vector<std::string>();
+        const std::vector<std::string>& names = lists().profiles;
         if (!names.empty()) { v.push_back(rChoice("prof-pick", tr("Profile"), names, profilePick)); }
         v.push_back(rKeyWhy("prof-use", tr("Use this profile"), profilePick >= 0 && profilePick < static_cast<int>(names.size()), tr("Choose a profile first.")));
         v.push_back(rKeyWhy("prof-delete", tr("Delete profile"), profilePick >= 0 && profilePick < static_cast<int>(names.size()), tr("Choose a profile first.")));
@@ -337,7 +336,7 @@ struct LaneKPublisher::Impl {
         v.push_back(rHeading(tr("Start again")));
         v.push_back(rKey("wizard", tr("Run the first-time setup again")));
         v.push_back(rKey("reset", tr("Reset everything to defaults...")));
-        const bool anyUndo = keeper && !keeper->resetStamps().empty();
+        const bool anyUndo = !lists().resetStamps.empty();
         v.push_back(rKey("undo-reset", tr("Undo the reset"), anyUndo));
         if (!status.empty()) { v.push_back(rNote(status, statusTone)); }
         return v;
@@ -709,18 +708,38 @@ struct LaneKPublisher::Impl {
     std::size_t frameN = 0;
     double frameCentre = 0, frameSpan = 0;
     void actMatrix(const std::string& id, const std::string& text);
-    // THE FOLDER IS LISTED ON A THREAD OF ITS OWN (lanek_logic.hpp BundleLister; 0.99.120 field report: the window 5.3 s inside this folder's directory_iterator): this asks, and takes
-    // what an earlier listing found - a tick or two later than the old inline list, on a window that keeps drawing. A bounded run lists inline (its scripts expect the names at once).
-    std::unique_ptr<BundleLister> bundleLister;
+    // THE FOLDERS ARE READ ON A THREAD OF THEIR OWN (lanek_logic.hpp BackupFolders; 0.99.120 field report: the window 5.3 s inside the exports folder's directory_iterator, and
+    // 0.99.122 the profiles and reset folders after it): this asks, and takes what an earlier read found - a tick or two later than an inline list, on a window that keeps drawing.
+    // A bounded run reads inline (its scripts expect the names at once).
+    std::unique_ptr<BackupFolders> folders;
+    std::string pickWanted;                    // a profile just saved: picked when a read brings it
+    const BackupListing& lists() const {
+        static const BackupListing kNone;
+        return folders ? folders->shown() : kNone;
+    }
     void refreshBundles() {
         if (!keeper) { return; }
-        if (!bundleLister) {
-            const auto dir = keeper->dirs().exports;
-            bundleLister = std::make_unique<BundleLister>([dir] { return SettingsKeeper::listBundlesIn(dir); }, env.bounded);
+        if (!folders) {
+            const KeeperDirs dirs = keeper->dirs();
+            folders = std::make_unique<BackupFolders>([dirs] {
+                const SettingsKeeper k(dirs);
+                return BackupListing{SettingsKeeper::listBundlesIn(dirs.exports), k.profileNames(), k.resetStamps()};
+            }, env.bounded);
         }
-        bundleLister->ask();
-        std::vector<std::string> names;
-        if (bundleLister->take(names)) { bundleNames = std::move(names); }
+        const std::vector<std::string> before = folders->shown().profiles;
+        const std::string picked = !pickWanted.empty() ? pickWanted
+                                   : profilePick >= 0 && profilePick < static_cast<int>(before.size()) ? before[static_cast<std::size_t>(profilePick)] : std::string();
+        if (!folders->refresh()) { return; }
+        profilePick = -1;   // the pick follows the name, whatever row it is on now
+        const std::vector<std::string>& now = folders->shown().profiles;
+        for (std::size_t i = 0; i < now.size(); ++i) {
+            if (now[i] == picked) { profilePick = static_cast<int>(i); pickWanted.clear(); }
+        }
+    }
+    // after this program wrote a bundle or a profile: what was read before that is not what is there now
+    void rereadFolders() {
+        if (folders) { folders->reread(); }
+        refreshBundles();
     }
     void beginPending(Pending p) {
         pending = std::move(p);
@@ -858,7 +877,7 @@ void LaneKPublisher::Impl::act(const std::string& id, const std::string& text) {
         if (!keeper) { say(tr("There is no settings folder in this run."), kWarn); return; }
         const ExportOut o = keeper->exportTo(keeper->dirs().exports, stamp, env.version);
         say(o.ok ? formatText(tr("Exported to %s. %d private value(s) were left out."), o.path.c_str(), o.stripped) : formatText(tr("The export failed: %s"), o.error.c_str()), o.ok ? kGood : kErr);
-        if (o.ok) { importPath = o.path; refreshBundles(); }
+        if (o.ok) { importPath = o.path; rereadFolders(); }
     } else if (id == "backup") {
         if (!keeper) { say(tr("There is no settings folder in this run."), kWarn); return; }
         const ExportOut o = keeper->backupNow(stamp, env.version, static_cast<int>(rec.getInt("backup.keep", 10, 1, 50)));
@@ -869,7 +888,7 @@ void LaneKPublisher::Impl::act(const std::string& id, const std::string& text) {
         rec.setInt("backup.keep", kKeepChoices[std::clamp(idx, 0, 3)]);
     } else if (id == "imp-pick") {
         refreshBundles();
-        if (idx >= 0 && idx < static_cast<int>(bundleNames.size()) && keeper) { importPath = (keeper->dirs().exports / pathOf(bundleNames[static_cast<std::size_t>(idx)])).string(); }
+        if (idx >= 0 && idx < static_cast<int>(lists().bundles.size()) && keeper) { importPath = (keeper->dirs().exports / pathOf(lists().bundles[static_cast<std::size_t>(idx)])).string(); }
     } else if (id == "imp-path") {
         importPath = trimmed(text);
     } else if (id == "import") {
@@ -886,19 +905,20 @@ void LaneKPublisher::Impl::act(const std::string& id, const std::string& text) {
         std::string err;
         const bool ok = keeper->saveProfile(profileName, true, env.version, err);
         say(ok ? formatText(tr("Saved the profile \"%s\"."), profileName.c_str()) : formatText(tr("The profile was not saved: %s"), err.c_str()), ok ? kGood : kErr);
-        if (ok) { const auto n = keeper->profileNames(); for (std::size_t i = 0; i < n.size(); ++i) { if (n[i] == profileName) { profilePick = static_cast<int>(i); } } }
+        if (ok) { pickWanted = profileName; rereadFolders(); }
     } else if (id == "prof-delete") {
         if (!keeper) { return; }
-        const auto n = keeper->profileNames();
+        const std::vector<std::string>& n = lists().profiles;
         if (profilePick < 0 || profilePick >= static_cast<int>(n.size())) { return; }
         std::string err;
         const std::string name = n[static_cast<std::size_t>(profilePick)];
         const bool ok = keeper->deleteProfile(name, err);
+        if (ok && folders) { folders->forgetProfile(name); }
         say(ok ? formatText(tr("Deleted the profile \"%s\"."), name.c_str()) : formatText(tr("The profile was not deleted: %s"), err.c_str()), ok ? kGood : kErr);
         profilePick = -1;
     } else if (id == "prof-use") {
         if (!keeper) { return; }
-        const auto n = keeper->profileNames();
+        const std::vector<std::string>& n = lists().profiles;
         if (profilePick < 0 || profilePick >= static_cast<int>(n.size())) { return; }
         switchName = n[static_cast<std::size_t>(profilePick)];
         switchPlan = keeper->planSwitch(switchName);
@@ -913,6 +933,7 @@ void LaneKPublisher::Impl::act(const std::string& id, const std::string& text) {
         const SyncReport r = keeper->sync(pathOf(syncFolder), base);
         if (!r.ok) { say(formatText(tr("The sync did not run: %s"), r.error.c_str()), kErr); return; }
         rec.setMap("sync.base", base);
+        rereadFolders();   // a sync may have brought profiles in
         say(formatText(tr("Sync: %d sent, %d received, %d unchanged, %d in conflict (left as they are)."), r.pushed, r.pulled, r.same, r.conflicts), r.conflicts > 0 ? kWarn : kGood);
     } else if (id == "wizard") {
         openWizard();
@@ -922,7 +943,7 @@ void LaneKPublisher::Impl::act(const std::string& id, const std::string& text) {
         sheet = SheetKind::ResetConfirm;
     } else if (id == "undo-reset") {
         if (!keeper) { return; }
-        const auto st = keeper->resetStamps();
+        const std::vector<std::string>& st = lists().resetStamps;
         if (st.empty()) { return; }
         undoStamp = st.front();
         sheet = SheetKind::UndoConfirm;
@@ -1439,8 +1460,8 @@ std::string LaneKPublisher::readState(const std::string& w, std::string& out) co
     else if (w == "tiles") { out = std::to_string(I.mTiles ? I.mTiles->row_count() : 0); }
     else if (w == "wizardstep") { out = I.wizard ? std::to_string(static_cast<int>(I.wizard->step())) : "-"; }
     else if (w == "importpath") { out = I.importPath; }
-    else if (w == "exports") { out = std::to_string(I.bundleNames.size()); }
-    else if (w == "profiles") { out = std::to_string(I.keeper ? I.keeper->profileNames().size() : 0); }
+    else if (w == "exports") { out = std::to_string(I.lists().bundles.size()); }
+    else if (w == "profiles") { out = std::to_string(I.lists().profiles.size()); }
     else { return "unknown lk state: " + w; }
     return std::string();
 }

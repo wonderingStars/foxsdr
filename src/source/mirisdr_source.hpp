@@ -238,6 +238,7 @@ public:
 
     // The radio paces this source: the pipeline must not clock it.
     bool selfPaced() const override { return true; }
+    RateSupply rateSupply() const override { return RateSupply::UsbRadio; }   // the packing format's samples a block, at the clock programmed
 
     double sampleRateHz() const override { return sampleRateHz_.load(std::memory_order_relaxed); }
 

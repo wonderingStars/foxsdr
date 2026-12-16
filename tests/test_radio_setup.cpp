@@ -930,6 +930,57 @@ void testTheBusReadIsInjectable() {
 #endif
 }
 
+// AN RX888 WITHOUT ITS WINUSB DRIVER IS NAMED AS ONE, AS FAR AS IT CAN BE (0.99.122; lane RK1's gap: the check said "No radio found"). Its two USB identities are Cypress
+// FX3's own (04b4:00f3 before its firmware, 04b4:00f1 after), so the words are "may be an RX888", nothing is installed, and nothing new is counted or reported.
+void testAnRx888WithoutWinUsbIsNamed() {
+    for (const auto& [pid, service] : std::vector<std::pair<std::uint16_t, const char*>>{{0x00f3, ""}, {0x00f1, "CyUsb3"}}) {
+        Inventory inv = machine();
+        inv.usb.push_back(node(0x04b4, pid, "USB\\VID_04B4\\1", -1, service, "", service[0] == '\0' ? 28u : 0u));
+        const Findings f = rs::assess(inv);
+        CHECK(f.items.size() == 1);
+        if (f.items.size() != 1) { continue; }
+        const rs::Finding& x = f.items[0];
+        CHECK(x.kind == Kind::WrongDriver);
+        CHECK(x.family == "rx888");
+        CHECK(x.maybe);
+        CHECK(x.installTarget.empty());                        // never installed by FoxSDR
+        CHECK(x.title.find("RX888") != std::string::npos);
+        CHECK(x.explanation.find("WinUSB") != std::string::npos);
+        CHECK(x.install.find("Zadig") != std::string::npos);
+        CHECK(f.showPage && !f.anyUsable);
+    }
+    {   // with WinUSB bound it is left to the program's own list: the old answer
+        Inventory inv = machine();
+        inv.usb.push_back(node(0x04b4, 0x00f1, "USB\\VID_04B4\\1", -1, "WinUSB", "libwdi"));
+        const Findings f = rs::assess(inv);
+        CHECK(f.items.size() == 1 && f.items[0].kind == Kind::NoDevice);
+    }
+    {   // the other Cypress ids half the USB 3 world shares are never named
+        Inventory inv = machine();
+        inv.usb.push_back(node(0x04b4, 0x8613, "USB\\VID_04B4\\2", -1, "", "", 28));
+        const Findings f = rs::assess(inv);
+        CHECK(f.items.size() == 1 && f.items[0].kind == Kind::NoDevice);
+    }
+    {   // counted nowhere: alone it counts as the "no radio" it used to be; beside a radio only that radio is counted
+        Inventory inv = machine();
+        inv.usb.push_back(node(0x04b4, 0x00f3, "USB\\VID_04B4\\1", -1, "", "", 28));
+        const auto alone = rs::countsFor(rs::assess(inv));
+        CHECK(alone.size() == 1 && alone[0].first == "no-device" && alone[0].second.empty());
+        addRtl(inv, "USB\\VID_0BDA&PID_2838\\1", "WinUSB", "libwdi");
+        listedAs(inv, rs::kFamilyRtl);
+        const auto beside = rs::countsFor(rs::assess(inv));
+        CHECK(beside.size() == 1 && beside[0].first == "usable" && beside[0].second == "rtlsdr");
+    }
+    {   // beside a working RTL-SDR: both are listed, and the page does not raise itself
+        Inventory inv = machine();
+        addRtl(inv, "USB\\VID_0BDA&PID_2838\\1", "WinUSB", "libwdi");
+        listedAs(inv, rs::kFamilyRtl);
+        inv.usb.push_back(node(0x04b4, 0x00f3, "USB\\VID_04B4\\1", -1, "", "", 28));
+        const Findings f = rs::assess(inv);
+        CHECK(f.items.size() == 2 && f.anyUsable && !f.showPage);
+    }
+}
+
 // THE NOTICE IS NOT A FINDING: the findings are counted anonymously and filed as radio_found events (noteFindings reads f.items), so the placeholder must change none of them.
 // It reaches the page and the log through Findings::vmware and nothing else.
 void testTheVmwareNoticeIsNoFinding() {
@@ -1097,6 +1148,7 @@ int main() {
     testTheVmwareSummaryLine();
     testTheVmwareFakeMachines();
     testTheNoticeClearsWhenTheDeviceGoes();
+    testAnRx888WithoutWinUsbIsNamed();
     testTheRealProbe();
     return testSummary("test_radio_setup");
 }
