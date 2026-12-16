@@ -2154,7 +2154,7 @@ global MarkerCols {
     out property <length> num-w: 44px;
     out property <length> freq-w: 124px;
     out property <length> dropped-w: 150px;   // the noted time is "2026-11-14 22:13:20" (19 digits and signs, about 126 px at the readout size); it was 76 px and the sweep found it elided
-    out property <length> keys-w: 148px;
+    out property <length> keys-w: 148px;      // the least the key column is: the sheet widens it to the words of its keys (0.99.122)
 }
 
 // A heading of the marker table: the .tbl cap (10 px / 600, upper-case, muted).
@@ -2171,6 +2171,8 @@ component MarkerHead inherits Text {
 
 component MarkerRowView inherits Rectangle {
     in property <MarkerRow> entry;
+    in property <length> keys-w: MarkerCols.keys-w;
+    in property <length> noted-w: MarkerCols.dropped-w;
     callback note-edited(string);
     callback tuned();
     callback bookmarked();
@@ -2184,7 +2186,7 @@ component MarkerRowView inherits Rectangle {
         padding-right: 8px;
         Readout { width: MarkerCols.num-w - 8px; text: "M" + root.entry.number; color: Theme.accent-soft; }   // not-translated: the marker's own tag, M1, M2...
         Readout { width: MarkerCols.freq-w - 8px; text: root.entry.hz-text; }
-        Readout { width: MarkerCols.dropped-w - 8px; text: root.entry.dropped; color: Theme.dim; }
+        Readout { width: root.noted-w - 8px; text: root.entry.dropped; color: Theme.dim; }
         VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
@@ -2196,7 +2198,7 @@ component MarkerRowView inherits Rectangle {
             }
         }
         VerticalLayout {
-            width: MarkerCols.keys-w - 8px;
+            width: root.keys-w - 8px;
             alignment: center;
             HorizontalLayout {
                 spacing: 4px;
@@ -2232,6 +2234,14 @@ export component MarkersSheet inherits Rectangle {
     property <length> sheet-inner-w: min(700px, root.width - 24px) - 2 * Theme.hairline - 24px;   // the sheet's content width (SheetFrame: 12 px of padding each side)
     changed model => { root.armed = false; }
 
+    // THE KEY COLUMN IS AS WIDE AS ITS WORDS (0.99.122): at a fixed 148 px German and Russian cut "Bookmark" and hid the remove key. Where the sheet is narrow the noted time gives way,
+    // so that the note keeps 90 px; no key is ever cut.
+    tune-words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: @tr("Tune"); font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-medium; accessible-role: none; }
+    mark-words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: @tr("Bookmark"); font-family: Theme.font-ui; font-size: Theme.font-cap; font-weight: Theme.weight-medium; accessible-role: none; }
+    // the two keys' padding, the remove key, the spaces between and the column's own margin
+    property <length> keys-col: max(MarkerCols.keys-w, tune-words.preferred-width + mark-words.preferred-width + Theme.key-xs-h + 50px);
+    property <length> noted-col: max(60px, min(MarkerCols.dropped-w, root.sheet-inner-w - MarkerCols.num-w - MarkerCols.freq-w - root.keys-col - 126px));
+
     if root.model.shown : SheetFrame {
         x: 0px;
         y: 0px;
@@ -2265,9 +2275,9 @@ export component MarkersSheet inherits Rectangle {
                     padding-right: 8px;
                     MarkerHead { width: MarkerCols.num-w - 8px; text: "#"; }
                     MarkerHead { width: MarkerCols.freq-w - 8px; text: @tr("Frequency").to-uppercase(); }
-                    MarkerHead { width: MarkerCols.dropped-w - 8px; text: @tr("Noted").to-uppercase(); }
+                    MarkerHead { width: root.noted-col - 8px; text: @tr("Noted").to-uppercase(); }
                     MarkerHead { horizontal-stretch: 1; text: @tr("Note").to-uppercase(); }
-                    Rectangle { width: MarkerCols.keys-w - 8px; }
+                    Rectangle { width: root.keys-col - 8px; }
                 }
             }
             Rectangle {
@@ -2287,6 +2297,8 @@ export component MarkersSheet inherits Rectangle {
                         alignment: start;
                         for r in root.model.rows : MarkerRowView {
                             entry: r;
+                            keys-w: root.keys-col;
+                            noted-w: root.noted-col;
                             note-edited(t) => { root.markers-note(r.number, t); }
                             tuned() => { root.markers-tune(r.number); }
                             bookmarked() => { root.markers-bookmark(r.number); }
