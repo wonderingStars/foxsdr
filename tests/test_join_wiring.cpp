@@ -66,8 +66,19 @@ int main(int argc, char** argv) {
         CHECK(slint.find("ri.saveViewChoice = {};") == std::string::npos);        // no empty hook
         const std::string sv = statementAt(slint, "ri.saveViewChoice =");
         CHECK(!sv.empty());
-        CHECK(sv.find("withSimpleChoice(") != std::string::npos);                  // before the window exists: the same writer the Simple view uses
-        CHECK(sv.find("simpleChoiceLive") != std::string::npos);                   // once it exists: the running Simple view (its face and its saved entry together)
+        CHECK(sv.find("foxsdr::setupwin::saveSetupViewChoice(duties, look, simpleChoiceLive)") != std::string::npos);   // the one writer (setup_win_run.hpp), handed the running view's switch
+        const std::string header = readText("src/slint/setup_win_run.hpp");
+        const std::size_t fn = header.find("bool saveSetupViewChoice(");
+        const std::size_t fnEnd = fn == std::string::npos ? std::string::npos : header.find("\n}\n", fn);
+        CHECK(fn != std::string::npos && fnEnd != std::string::npos);
+        const std::string writer = fnEnd == std::string::npos ? std::string() : header.substr(fn, fnEnd - fn);
+        const std::size_t live = writer.find("if (live) {");
+        const std::size_t told = writer.find("live(simple);");
+        const std::size_t written = writer.find("foxsdr::simpleview::withSimpleChoice(half.view3d, simple)");
+        CHECK(live != std::string::npos && told != std::string::npos && live < told && told < written);   // once the window exists: the running Simple view (its face and its saved entry together)
+        CHECK(written != std::string::npos);                                       // before it exists: the same writer the Simple view uses,
+        CHECK(written != std::string::npos && writer.find("half.view3d = text;", written) != std::string::npos);   // and what it wrote is kept
+        CHECK(written != std::string::npos && writer.find("return duties.saveInterfaceHalf(half);", written) != std::string::npos);   // and saved
         CHECK(slint.find("simpleChoiceLive =") != std::string::npos);
     }
 

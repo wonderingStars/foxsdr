@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
         const fs::path root = (argc > 1) ? fs::path(argv[1]) : fs::path(CASCADE_SOURCE_DIR);
         const std::string text = readText(root / "src" / "gui" / "app_window.cpp");
         CHECK(!text.empty());
-        const std::size_t box = text.find("ImGui::Checkbox(trId(\"Record crashes and freezes, and send the report next time\"), &on)");
+        const std::size_t box = text.find("ImGui::Checkbox(foldedCheckLabel(trId(\"Record crashes and freezes, and send the report next time\")).c_str(), &on)");
         CHECK(box != std::string::npos);
         const std::size_t call = box == std::string::npos ? std::string::npos : text.find("applyDiagnosticsEnabled(on);", box);
         CHECK(call != std::string::npos && call - box < 200);     // the very next statement of the click's block
