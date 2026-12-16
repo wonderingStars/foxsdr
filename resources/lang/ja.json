@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR が独自に作成",
   "FoxSDR may not use this radio yet": "FoxSDR はこのラジオをまだ使えない可能性があります",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR にはこのラジオ用の SoapySDR モジュールが必要です",
+  "Higher frequencies": "高い周波数へ",
+  "Lower frequencies": "低い周波数へ",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "「FoxSDR を開く」を押して始めてください。その後、見つかった中で最も強い局を再生します。",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "「FoxSDR を開く」を押して始めてください。ラジオを接続すると、自動的に再テストされます。",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDRは無線機の周波数とモードを読み取り、自身の中心周波数とモードをそれに合わせます（パンアダプター）。または、仮想COMポートでログ記録プログラムに応答します。送信機をキーイングするコマンドは決して送らず、無線機に送るのは読み取りの2つ、FA;とMD;だけです。",

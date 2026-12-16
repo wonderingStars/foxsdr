@@ -7,6 +7,7 @@
 // (host_logic.cpp scrollWaterfallRow) from the same spectrum. The colours drawn over it (white on dark) do not follow the theme: the picture under them does not either.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 import { Theme } from "theme.slint";
+import { TipTimer } from "tooltip.slint";
 
 export struct SwfMark { pos: float, label: string, row: int }      // pos 0..1 across the picture; row 0 or 1 for the name, -1 the tick only
 export struct SwfTick { pos: float, label: string, major: bool }
@@ -23,12 +24,15 @@ export global SimpleWaterfallModel {
     in property <string> note;                    // "" none: why AM cannot be had, or how it is received here
     in property <bool> stopped;
     in property <bool> am-ok: true;
+    in property <bool> can-down;                  // the arrow keys: there is band left that way
+    in property <bool> can-up;
     in-out property <float> view-width: 1000;     // the picture's width in logical pixels, for the host's "near a station"
     callback band-picked(int);                    // 1 FM, 2 AM
     callback clicked-at(float);                   // 0..1 across the picture
     callback dragged-to(float);
     callback drag-ended();
     callback stepped(int);                        // channels, + is up
+    callback paged(int);                          // an arrow key: half the picture, + is up
 }
 
 component BandKey inherits Rectangle {
@@ -68,6 +72,54 @@ component BandKey inherits Rectangle {
             clicked => { root.clicked(); }
         }
     }
+}
+
+// AN ARROW KEY beside the picture: a press moves along the band by half the picture, and holding it goes on. Grey at the band's end.
+component PageKey inherits Rectangle {
+    in property <string> glyph;
+    in property <string> name;
+    in property <bool> usable: true;
+    callback go();
+    width: 52px;
+    border-radius: Theme.radius;
+    border-width: fs.has-focus ? 2px : Theme.hairline;
+    border-color: fs.has-focus ? Theme.focus : Theme.key-line;
+    background: root.usable && area.has-hover ? Theme.menu-hot : Theme.key-bg;
+    accessible-role: button;
+    accessible-label: root.name;
+    accessible-enabled: root.usable;
+    accessible-action-default => { if (root.usable) { root.go(); } }
+    forward-focus: fs;
+    Text {
+        text: root.glyph;
+        font-size: 36px;
+        color: root.usable ? Theme.key-fg : Theme.muted;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        accessible-role: none;
+    }
+    again := Timer {
+        interval: area.repeating ? 200ms : 500ms;
+        running: area.pressed && root.usable;
+        triggered => { area.repeating = true; root.go(); }
+    }
+    fs := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { if (root.usable) { root.go(); } return accept; }
+            return reject;
+        }
+        area := TouchArea {
+            property <bool> repeating;
+            mouse-cursor: root.usable ? MouseCursor.pointer : MouseCursor.default;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                    self.repeating = false;
+                    if (root.usable) { root.go(); }
+                }
+            }
+        }
+    }
+    TipTimer { x: 0px; y: 0px; hovered: area.has-hover && !area.pressed; text: root.name; anchor-h: parent.height; }
 }
 
 // A line of words on the picture: white on a dark patch, so that it reads over any colour of it.
@@ -114,6 +166,12 @@ export component SimpleWaterfall inherits Rectangle {
                 unavailable: !SimpleWaterfallModel.am-ok;
                 clicked => { SimpleWaterfallModel.band-picked(2); }
             }
+        }
+        PageKey {
+            glyph: "\u{2039}";   // not-translated: a mark
+            name: @tr("Lower frequencies");
+            usable: SimpleWaterfallModel.can-down;
+            go => { SimpleWaterfallModel.paged(-1); }
         }
         frame := Rectangle {
             horizontal-stretch: 1;
@@ -278,11 +336,19 @@ export component SimpleWaterfall inherits Rectangle {
             keys := FocusScope {
                 width: 0px;
                 key-pressed(e) => {
-                    if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { SimpleWaterfallModel.stepped(-1); return accept; }
-                    if (e.text == Key.RightArrow || e.text == Key.UpArrow) { SimpleWaterfallModel.stepped(1); return accept; }
+                    if (e.text == Key.LeftArrow) { SimpleWaterfallModel.paged(-1); return accept; }
+                    if (e.text == Key.RightArrow) { SimpleWaterfallModel.paged(1); return accept; }
+                    if (e.text == Key.DownArrow) { SimpleWaterfallModel.stepped(-1); return accept; }
+                    if (e.text == Key.UpArrow) { SimpleWaterfallModel.stepped(1); return accept; }
                     return reject;
                 }
             }
+        }
+        PageKey {
+            glyph: "\u{203a}";   // not-translated: a mark
+            name: @tr("Higher frequencies");
+            usable: SimpleWaterfallModel.can-up;
+            go => { SimpleWaterfallModel.paged(1); }
         }
     }
 }

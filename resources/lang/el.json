@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "Το FoxSDR δημιουργεί το δικό του",
   "FoxSDR may not use this radio yet": "Το FoxSDR ίσως δεν έχει ακόμη άδεια να χρησιμοποιήσει αυτό το SDR",
   "FoxSDR needs the SoapySDR module for this radio": "Το FoxSDR χρειάζεται τη μονάδα SoapySDR για αυτό το SDR",
+  "Higher frequencies": "Υψηλότερες συχνότητες",
+  "Lower frequencies": "Χαμηλότερες συχνότητες",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Πατήστε «Άνοιγμα του FoxSDR» για να ξεκινήσετε. Έπειτα παίζει τον ισχυρότερο σταθμό που βρίσκει.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Πατήστε «Άνοιγμα του FoxSDR» για να ξεκινήσετε. Συνδέστε ένα SDR και ελέγχεται ξανά από μόνο του.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "Το FoxSDR διαβάζει τη συχνότητα και τη λειτουργία ενός πομποδέκτη και μετακινεί το δικό του κέντρο και τη λειτουργία ώστε να ταιριάζουν (panadapter), ή απαντά σε πρόγραμμα καταγραφής σε εικονική θύρα COM. Δεν στέλνει ποτέ εντολή που ενεργοποιεί τον πομπό: τα μόνα μηνύματα προς πομποδέκτη είναι οι δύο αναγνώσεις FA; και MD;.",

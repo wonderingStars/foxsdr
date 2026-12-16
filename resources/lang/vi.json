@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR tự tạo cái riêng",
   "FoxSDR may not use this radio yet": "FoxSDR có thể chưa được dùng radio này",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR cần mô-đun SoapySDR cho radio này",
+  "Higher frequencies": "Tần số cao hơn",
+  "Lower frequencies": "Tần số thấp hơn",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Nhấn “Mở FoxSDR” để bắt đầu. Sau đó phát đài mạnh nhất nó tìm được.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Nhấn “Mở FoxSDR” để bắt đầu. Hãy cắm radio vào và nó sẽ tự được kiểm tra lại.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDR đọc tần số và chế độ của máy thu phát và dời tâm và chế độ của chính nó cho khớp (một panadapter), hoặc trả lời chương trình nhật ký trên cổng COM ảo. Nó không bao giờ gửi lệnh bật máy phát: các thông điệp duy nhất gửi tới máy thu phát là hai lệnh đọc FA; và MD;.",

@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR kendininkini oluşturur",
   "FoxSDR may not use this radio yet": "FoxSDR bu radyoyu henüz kullanamayabilir",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR'ın bu radyo için SoapySDR modülüne ihtiyacı var",
+  "Higher frequencies": "Daha yüksek frekanslar",
+  "Lower frequencies": "Daha düşük frekanslar",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Başlamak için “FoxSDR'ı aç” düğmesine basın. Ardından bulduğu en güçlü istasyonu çalar.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Başlamak için “FoxSDR'ı aç” düğmesine basın. Bir radyo takın, kendiliğinden yeniden sınanır.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDR bir telsizin frekansını ve kipini okur ve kendi merkezini ve kipini eşleşecek şekilde taşır (panadapter) ya da sanal COM bağlantı noktasında bir günlük programına yanıt verir. Vericiyi açan hiçbir komut göndermez: telsize gönderdiği tek iletiler FA; ve MD; okumalarıdır.",

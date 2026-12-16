@@ -74,6 +74,11 @@ public:
             publish();
         });
         model_.on_drag_ended([this] { c_.dragEnd(); });
+        model_.on_paged([this](int dir) {
+            if (!shown_) { return; }
+            send(c_.page(dir));
+            publish();
+        });
         model_.on_stepped([this](int steps) {
             if (!shown_) { return; }
             send(c_.step(steps));
@@ -256,6 +261,8 @@ private:
         model_.set_note(foxsdr::slintsafe::shared(v.note));
         model_.set_stopped(v.stopped);
         model_.set_am_ok(v.amOk);
+        model_.set_can_down(v.canDown);
+        model_.set_can_up(v.canUp);
         std::string sig = "m";
         char num[40];
         for (const Mark& m : v.marks) {

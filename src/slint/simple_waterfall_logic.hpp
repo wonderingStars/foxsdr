@@ -184,6 +184,7 @@ struct View {
     std::string note;                  // "" or one plain sentence (why AM cannot be received; that AM comes through direct sampling)
     bool stopped = false;
     bool amOk = true;
+    bool canDown = false, canUp = false;   // the arrow keys at the picture's sides: there is band left that way
 };
 
 class Controller {
@@ -200,7 +201,8 @@ public:
     std::vector<Act> click(double frac, double widthPx);
     std::vector<Act> drag(double frac, double widthPx);
     void dragEnd();
-    std::vector<Act> step(int steps);                     // the wheel and the arrow keys
+    std::vector<Act> step(int steps);                     // the wheel and the up and down keys
+    std::vector<Act> page(int dir);                       // the arrow keys: half of what the picture shows, down (-1) or up (+1)
 
     // THE PAGE'S STATION KEYS ON AM: the stations the picture marks, lowest first. On another band there are none and the keys stay the page's own (FM).
     bool onAm() const { return view_.band == BandKind::Am; }
@@ -220,6 +222,7 @@ private:
     std::vector<Known> knownNow(BandKind b) const;
     void rebuild(double widthPx);
     void placeWindow(bool force);
+    double pageTarget(int dir) const;                     // where an arrow key takes the tuning (where it is: nowhere to go)
     double firstFrequency(BandKind b) const;
 
     Region region_;

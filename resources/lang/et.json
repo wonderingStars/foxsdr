@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR teeb oma",
   "FoxSDR may not use this radio yet": "FoxSDR ei pruugi seda raadiot veel kasutada",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR vajab selle raadio jaoks SoapySDR-i moodulit",
+  "Higher frequencies": "Kõrgemad sagedused",
+  "Lower frequencies": "Madalamad sagedused",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Alustamiseks vajuta „Ava FoxSDR“. Seejärel esitab see tugevaima jaama, mille leiab.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Alustamiseks vajuta „Ava FoxSDR“. Ühenda raadio ja seda testitakse uuesti iseenesest.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDR loeb saatevastuvõtja sageduse ja režiimi ning nihutab oma keskpunkti ja režiimi sobima (panadapter) või vastab logiprogrammile virtuaalsel COM-pordil. See ei saada kunagi käsku, mis saatja sisse lülitaks: ainsad teated saatevastuvõtjale on kaks lugemist FA; ja MD;.",

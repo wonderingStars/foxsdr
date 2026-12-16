@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "O FoxSDR cria o seu próprio",
   "FoxSDR may not use this radio yet": "O FoxSDR ainda não pode usar este rádio",
   "FoxSDR needs the SoapySDR module for this radio": "O FoxSDR precisa do módulo SoapySDR para este rádio",
+  "Higher frequencies": "Frequências mais altas",
+  "Lower frequencies": "Frequências mais baixas",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Prima «Abrir o FoxSDR» para começar. Depois reproduz a estação mais forte que encontrar.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Prima «Abrir o FoxSDR» para começar. Ligue um rádio e ele é testado novamente sozinho.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "O FoxSDR lê a frequência e o modo de um transcetor e move o seu próprio centro e modo para coincidirem (um panadapter), ou responde a um programa de registo numa porta COM virtual. Nunca envia um comando que ative o emissor: as únicas mensagens que envia a um rádio são as duas leituras FA; e MD;.",

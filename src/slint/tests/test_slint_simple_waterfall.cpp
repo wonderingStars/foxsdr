@@ -210,7 +210,7 @@ int main() {
     CHECKV(fm && am && tuning, "found: fm %d am %d tuning %d", fm ? 1 : 0, am ? 1 : 0, tuning ? 1 : 0);
     if (!(fm && am && tuning)) { return testSummary("test_slint_simple_waterfall"); }
     CHECKV(fm->h() >= 56.f && fm->w() >= 88.f && am->h() >= 56.f, "band keys %.0f x %.0f", fm->w(), fm->h());
-    CHECKV(tuning->w() > 550.f && tuning->h() > 180.f, "the picture is %.0f x %.0f", tuning->w(), tuning->h());
+    CHECKV(tuning->w() > 500.f && tuning->h() > 180.f, "the picture is %.0f x %.0f", tuning->w(), tuning->h());
     CHECKV(value() == "Tuned to 94.8 megahertz, FM", "%s", value().c_str());
     {   // the stations already found are named on the picture
         std::string names;
@@ -258,6 +258,7 @@ int main() {
         show();
     }
 
+
     // ------------------------------------------------------------ 5. the wheel: one channel a notch
     {
         const double before = radio.state.tunedHz;
@@ -277,12 +278,22 @@ int main() {
     {
         click(win, xOf(94.4e6), midY);   // a click gives the picture the keys
         pump(1.0);
-        const double before = radio.state.tunedHz;
+        // (owner, 16 Dec: the left and right keys now move as the arrow keys beside the picture do; the up and down keys move one channel)
+        const double start = radio.state.tunedHz;
         keyTap(win, slint::platform::key_codes::RightArrow);
-        CHECKV(std::fabs(radio.state.tunedHz - (before + 1.0e5)) < 1.0, "right: %.0f from %.0f", radio.state.tunedHz, before);
+        CHECKV(radio.state.tunedHz > start + 3.0e5, "right: %.0f from %.0f", radio.state.tunedHz, start);
+        pump(1.0);
+        show();
         keyTap(win, slint::platform::key_codes::LeftArrow);
-        keyTap(win, slint::platform::key_codes::LeftArrow);
-        CHECKV(std::fabs(radio.state.tunedHz - (before - 1.0e5)) < 1.0, "left twice: %.0f from %.0f", radio.state.tunedHz, before);
+        CHECKV(std::fabs(radio.state.tunedHz - start) < 1.0, "right then left: %.0f from %.0f", radio.state.tunedHz, start);
+        pump(1.0);
+        show();
+        const double before = radio.state.tunedHz;
+        keyTap(win, slint::platform::key_codes::UpArrow);
+        CHECKV(std::fabs(radio.state.tunedHz - (before + 1.0e5)) < 1.0, "up: %.0f from %.0f", radio.state.tunedHz, before);
+        keyTap(win, slint::platform::key_codes::DownArrow);
+        keyTap(win, slint::platform::key_codes::DownArrow);
+        CHECKV(std::fabs(radio.state.tunedHz - (before - 1.0e5)) < 1.0, "down twice: %.0f from %.0f", radio.state.tunedHz, before);
         pump(1.0);
         show();
         const auto t = find("Tuning");
@@ -411,5 +422,33 @@ int main() {
             CHECKV(most >= 90.0, "%s: the frequency marks differ from their ground by %.0f", theme.name, most);
         }
     }
+    // ------------------------------------------------------------ THE ARROW KEYS beside the picture: a press moves half the picture, holding repeats, they cover nothing
+    {
+        const auto down = box("Lower frequencies"), up = box("Higher frequencies"), pic = box("Tuning");
+        CHECKV(down && up && pic, "arrow keys: lower %d higher %d", down ? 1 : 0, up ? 1 : 0);
+        if (down && up && pic) {
+            CHECKV(down->w() >= 44.f && down->h() >= 96.f && up->w() >= 44.f && up->h() >= 96.f, "arrow keys %.0f x %.0f and %.0f x %.0f", down->w(), down->h(), up->w(), up->h());
+            CHECKV(down->x1 <= pic->x0 && up->x0 >= pic->x1, "an arrow key covers the picture: %.0f, %.0f..%.0f, %.0f", down->x1, pic->x0, pic->x1, up->x0);
+            pump(3.0);
+            show();
+            const double start = radio.state.tunedHz;
+            click(win, up->cx(), up->cy());
+            const double one = radio.state.tunedHz - start;
+            CHECKV(one > 3.0e5 && std::fabs(std::remainder(radio.state.tunedHz, 1.0e5)) < 1.0, "one press: %.0f from %.0f", radio.state.tunedHz, start);
+            pump(2.0);
+            show();
+            const double held = radio.state.tunedHz;
+            press(win, down->cx(), down->cy());
+            settle(milliseconds(1300));
+            release(win, down->cx(), down->cy());
+            const double after = radio.state.tunedHz;
+            CHECKV(held - after >= 3.0 * one - 1.0, "held for 1.3 s: %.0f to %.0f", held, after);
+            settle(milliseconds(600));
+            CHECKV(std::fabs(radio.state.tunedHz - after) < 1.0, "it went on after the release: %.0f", radio.state.tunedHz);
+            pump(2.0);
+            show();
+        }
+    }
+
     return testSummary("test_slint_simple_waterfall");
 }

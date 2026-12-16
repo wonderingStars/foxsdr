@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "A FoxSDR elkészíti a sajátját",
   "FoxSDR may not use this radio yet": "A FoxSDR még nem használhatja ezt a rádiót",
   "FoxSDR needs the SoapySDR module for this radio": "A FoxSDR-nek a SoapySDR modulra van szüksége ehhez a rádióhoz",
+  "Higher frequencies": "Magasabb frekvenciák",
+  "Lower frequencies": "Alacsonyabb frekvenciák",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "A kezdéshez nyomja meg „A FoxSDR megnyitása” gombot. Ezután lejátssza a legerősebb állomást, amelyet talál.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "A kezdéshez nyomja meg „A FoxSDR megnyitása” gombot. Csatlakoztasson rádiót, és az magától újra tesztelődik.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "A FoxSDR beolvassa egy adóvevő frekvenciáját és üzemmódját, és saját középpontját és üzemmódját ahhoz igazítja (panadapter), vagy kiszolgál egy naplózóprogramot virtuális COM-porton. Soha nem küld olyan parancsot, amely bekapcsolná az adót: az adóvevőnek küldött egyetlen üzenet a két olvasás, az FA; és az MD;.",

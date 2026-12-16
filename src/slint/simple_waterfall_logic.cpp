@@ -557,6 +557,8 @@ void Controller::rebuild(double widthPx) {
     const double at = w.valid() ? w.fracOf(tuned) : 0.5;
     view_.vfoShown = w.valid() && at >= 0.0 && at <= 1.0;
     view_.vfoPos = at;
+    view_.canDown = std::fabs(pageTarget(-1) - tuned) >= kSameHz;
+    view_.canUp = std::fabs(pageTarget(1) - tuned) >= kSameHz;
     const double filter = b == BandKind::Fm ? kFmFilterHz : b == BandKind::Am ? region_.amStepHz : in_.bandwidthHz;
     view_.vfoHalf = w.valid() ? filter / 2.0 / w.widthHz() : 0.0;
     view_.ticks = frequencyMarks(w, b, widthPx);
@@ -790,6 +792,31 @@ std::vector<Known> Controller::amStations() const {
         out.resize(kAmKeys);
     }
     std::sort(out.begin(), out.end(), [](const Known& a, const Known& b) { return a.hz < b.hz; });
+    return out;
+}
+
+// Where an arrow key takes the tuning: half of what the picture shows, to a whole channel, held inside the band. Where it is now when there is no band left that way (never the other end).
+double Controller::pageTarget(int dir) const {
+    const double now = askedTunedHz();
+    if (dir == 0 || !view_.window.valid()) { return now; }
+    const double hz = snapChannel(now + (dir > 0 ? 0.5 : -0.5) * view_.window.widthHz(), view_.band, region_);
+    return (hz - now) * dir > kSameHz ? hz : now;
+}
+
+// The picture moves with the tuning, by the same amount, so the marker stays where it was; at a band's end the picture stops first and the marker runs on to the last channel.
+std::vector<Act> Controller::page(int dir) {
+    const double now = askedTunedHz();
+    const double hz = pageTarget(dir);
+    if (std::fabs(hz - now) < kSameHz) { return {}; }
+    seek_ = BandKind::None;
+    amRefused_ = false;
+    const BandKind b = view_.band;
+    const Window limits = bandLimits(b, region_, reachOf(in_.reach));
+    const Window moved = windowAround((view_.window.loHz + view_.window.hiHz) / 2.0 + (hz - now), view_.window.widthHz(), limits);
+    view_.window = followTuned(moved, hz, limits);
+    holdHz_ = hz;
+    const std::vector<Act> out = tuneTo(hz, b);
+    rebuild(widthPx_);
     return out;
 }
 
