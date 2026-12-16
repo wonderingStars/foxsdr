@@ -10,6 +10,8 @@
 #include "simple_view_names.hpp"
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
@@ -1142,7 +1144,20 @@ void afterSoundStop() {
     CHECK(returnAfterSoundStop(band, 0.0, 94.8e6) == 0.0);         // nothing tuned
 }
 
+// THE AIRCRAFT PAGE READS BOTH OF THE HOST'S LISTS. The host keeps an aircraft without a position apart from the others; a publisher that reads tracks() alone says "No
+// aircraft heard so far" beside a list that shows one, and every test of the rules above stays green (they are fed made rows). This test cannot link the publisher (it needs
+// the whole window), so it reads its source; the words were proved against the compiled publisher when the fault was repaired (0.99.122).
+void bothTrackListsAreRead() {
+    const std::string here = __FILE__;
+    std::ifstream in(here.substr(0, here.find_last_of("/\\")) + "/../simple_view_publish.cpp", std::ios::binary);
+    const std::string src((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    CHECK(!src.empty());
+    CHECK(src.find("aircraftHeard(plugins_.tracks(), plugins_.unplacedTracks(), row.name, typeOf)") != std::string::npos);
+    CHECK(src.find("for (const cascade::core::HostTrack& tr : unplaced) { add(tr); }") != std::string::npos);
+}
+
 int main() {
+    bothTrackListsAreRead();
     savedEntry();
     writeChoice();
     saved();
