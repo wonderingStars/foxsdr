@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "render_harness.hpp"
 
+#include <functional>
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -88,6 +90,7 @@ private:
 // (the base class drops them unrun).
 std::mutex g_eventsMutex;
 std::vector<slint::platform::Platform::Task> g_events;
+std::function<void()> g_loopScript;   // setEventLoopScript
 
 class HeadlessPlatform final : public slint::platform::Platform {
 public:
@@ -99,6 +102,9 @@ public:
     void run_in_event_loop(Task task) override {
         const std::lock_guard<std::mutex> lock(g_eventsMutex);
         g_events.push_back(std::move(task));
+    }
+    void run_event_loop() override {
+        if (g_loopScript) { g_loopScript(); }
     }
 };
 
@@ -115,6 +121,9 @@ void runPendingTasks() {
 }
 
 }  // namespace
+
+void setEventLoopScript(std::function<void()> script) { g_loopScript = std::move(script); }
+void pumpEvents() { runPendingTasks(); }
 
 std::string hex(Rgb c) {
     char b[8];

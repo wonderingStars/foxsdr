@@ -17,7 +17,7 @@
 #include "core/setup_look.hpp"
 #include "simple_view_choice.hpp"
 #include "foxsdr_api.h"
-#include "main.h"
+#include "setup_win_publish.hpp"   // SetupWindow: main.h in the program, setup_window.h in a test
 
 namespace foxsdr::setupwin {
 
@@ -50,6 +50,8 @@ bool saveSetupViewChoice(Duties& duties, cascade::core::setup::Look look, const 
     const char* const word = cascade::core::setup::lookWord(look);
     const bool newWord = half.uiLook != word;
     half.uiLook = word;
+    // Classic (told by setup_win_run.cpp, for the word alone): there is no view to choose, so the Simple memory stays as it is.
+    if (look == cascade::core::setup::Look::Classic) { return !newWord || duties.saveInterfaceHalf(half); }
     if (live) {
         if (newWord) { (void)duties.saveInterfaceHalf(half); }
         live(simple);
