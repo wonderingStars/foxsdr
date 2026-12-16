@@ -295,10 +295,144 @@ void testSoundWithNoOutputs() {
     CHECK(q.screen() == Screen::Antennas);
 }
 
-// THE END: every answer applied to the settings, the right face chosen and remembered, NOTHING started. (applyFinish is also tested alone below.)
-void driveToLook(Rig& r) {
+// ---- ONE ROW FOR EACH REAL OUTPUT (0.99.122) ----------------------------------------------------------------------------------------------------------------------------
+// The lists below are the shapes Windows gives: the old interface (MME) with its Sound Mapper first and names cut at 31 letters, then the newer one (WASAPI) with whole names.
+void setOutputs(Rig& r, const std::vector<std::pair<std::string, int>>& devices, int windowsDefault, int mapper) {
+    r.sound->out_.names.clear();
+    r.sound->out_.iface.clear();
+    for (const auto& d : devices) {
+        r.sound->out_.names.push_back(d.first);
+        r.sound->out_.iface.push_back(d.second);
+    }
+    r.sound->out_.windowsDefault = windowsDefault;
+    r.sound->out_.mapper = mapper;
+}
+std::vector<std::string> titles(Rig& r) {
+    std::vector<std::string> t;
+    for (const auto& it : r.host->view().items) { t.push_back(it.title); }
+    return t;
+}
+constexpr int kOld = SoundPort::kSoundOld;
+constexpr int kNew = SoundPort::kSoundNew;
+const std::vector<std::pair<std::string, int>> kThreeOutputs = {
+    {"Microsoft Sound Mapper - Output", kOld},
+    {"Realtek Digital Output (Realtek", kOld},
+    {"Headphones (Arctis Nova Pro Wir", kOld},
+    {"Speakers (Realtek USB Audio)", kOld},
+    {"Headphones (Arctis Nova Pro Wireless)", kNew},
+    {"Speakers (Realtek USB Audio)", kNew},
+    {"Realtek Digital Output (Realtek USB Audio)", kNew}};
+
+void testSoundOneRowPerOutput() {
+    Rig r("soundpair");
+    setOutputs(r, kThreeOutputs, 1, 0);
     addRtl(r.w.inv, "USB\\A", true);
     passWelcomeAndRadio(r);
+    CHECK(r.screen() == Screen::Sound);
+    CHECK((titles(r) == std::vector<std::string>{"Realtek Digital Output (Realtek USB Audio)", "Headphones (Arctis Nova Pro Wireless)", "Speakers (Realtek USB Audio)"}));
+    const SetupView v = r.host->view();
+    CHECK(!v.items.empty() && v.items[0].selected && !v.items[0].tag.empty());
+    for (std::size_t i = 1; i < v.items.size(); ++i) { CHECK(v.items[i].tag.empty()); }
+    CHECK(!r.sound->played.empty() && r.sound->played.back() == 0);   // the default row plays what follows Windows' default: the mapper
+    CHECK(r.host->act("sound.pick", 1));
+    CHECK(r.sound->played.back() == 2);                             // another row: its old-interface device, as picking the top rows did before
+    CHECK(r.host->act("sound.pick", 2));
+    CHECK(r.sound->played.back() == 3);
+}
+
+void testSoundNoPairAndTwoFits() {
+    Rig r("soundnopair");
+    setOutputs(r, {{"Microsoft Sound Mapper - Output", kOld},
+                   {"Speakers (Realtek USB Audio)", kOld},
+                   {"Headphones (Arctis Nova Pro Wir", kOld},          // fits two whole names
+                   {"Line Out (A Device With A Long ", kOld},          // fits none
+                   {"Headphones (Arctis Nova Pro Wireless)", kNew},
+                   {"Headphones (Arctis Nova Pro Wired)", kNew},
+                   {"Speakers (Realtek USB Audio) 2", kNew}},          // a short old name is whole: a longer name is another device
+               1, 0);
+    addRtl(r.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(r);
+    CHECK((titles(r) == std::vector<std::string>{"Speakers (Realtek USB Audio)", "Headphones (Arctis Nova Pro Wir", "Line Out (A Device With A Long ",
+                                                 "Headphones (Arctis Nova Pro Wireless)", "Headphones (Arctis Nova Pro Wired)", "Speakers (Realtek USB Audio) 2"}));
+    // Two old devices that fit one whole name: neither is paired with it.
+    Rig q("soundtwoold");
+    setOutputs(q, {{"Microsoft Sound Mapper - Output", kOld},
+                   {"Headphones (Arctis Nova Pro Wir", kOld},
+                   {"Headphones (Arctis Nova Pro Wir", kOld},
+                   {"Headphones (Arctis Nova Pro Wireless)", kNew}},
+               1, 0);
+    addRtl(q.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(q);
+    CHECK(q.host->view().items.size() == 3);
+}
+
+void testSoundOneInterfaceOnly() {
+    Rig r("soundoneif");
+    setOutputs(r, {{"Microsoft Sound Mapper - Output", kOld}, {"Speakers (Realtek USB Audio)", kOld}}, 1, 0);
+    addRtl(r.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(r);
+    CHECK((titles(r) == std::vector<std::string>{"Speakers (Realtek USB Audio)"}));
+    // Only the newer one (no mapper): the list as it is, the default row choosing its own device.
+    Rig q("soundnewonly");
+    setOutputs(q, {{"Speakers (Realtek USB Audio)", kNew}, {"Headphones (Arctis Nova Pro Wireless)", kNew}}, 1, -1);
+    addRtl(q.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(q);
+    CHECK((titles(q) == std::vector<std::string>{"Speakers (Realtek USB Audio)", "Headphones (Arctis Nova Pro Wireless)"}));
+    CHECK(!q.sound->played.empty() && q.sound->played.back() == 1);
+}
+
+// What the finish applies, caught at the port that applies it.
+std::string appliedAfterYes(Rig& r, int row, bool changeDefaultWhileOpen) {
+    CHECK(r.host->act("sound.pick", row));
+    if (changeDefaultWhileOpen) { r.sound->out_.windowsDefault = 2; }
+    CHECK(r.host->act("sound.yes"));
+    return r.host->soundApplyName(r.host->flow().soundOutput());
+}
+
+void testSoundWhatIsChosen() {
+    Rig r("soundchosen");
+    setOutputs(r, kThreeOutputs, 1, 0);
+    addRtl(r.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(r);
+    // Windows' default changes while the page is open: the default row still means "the default", not the device that was the default when the page opened.
+    CHECK(appliedAfterYes(r, 0, true) == "Microsoft Sound Mapper - Output");
+    CHECK(r.host->flow().soundOutput() == "Realtek Digital Output (Realtek USB Audio)");   // (the person is told the whole name)
+    Rig q("soundchosen2");
+    setOutputs(q, kThreeOutputs, 1, 0);
+    addRtl(q.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(q);
+    CHECK(appliedAfterYes(q, 1, false) == "Headphones (Arctis Nova Pro Wir");   // the name the engine's list carries for the old device
+}
+
+void testSoundNoSaysWhatHappened() {
+    Rig r("soundsays");
+    setOutputs(r, kThreeOutputs, 1, 0);
+    addRtl(r.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(r);
+    const std::string before = r.host->view().subtitle;
+    CHECK(before.find("now plays on") == std::string::npos);
+    CHECK(r.host->act("sound.no"));
+    CHECK(r.sound->played.back() == 2);
+    CHECK(r.host->view().subtitle == "The tune now plays on Headphones (Arctis Nova Pro Wireless).");
+    CHECK(r.host->act("sound.no"));
+    CHECK(r.sound->played.back() == 3);
+    CHECK(r.host->view().subtitle == "The tune now plays on Speakers (Realtek USB Audio).");
+    CHECK(r.host->act("sound.pick", 1));
+    CHECK(r.host->view().subtitle == before);                        // a hand's own pick needs no sentence
+    CHECK(r.host->act("sound.no"));
+    const std::size_t played = r.sound->played.size();
+    CHECK(r.host->act("sound.no"));                                  // the last one
+    CHECK(!r.sound->playing && r.sound->played.size() == played);
+    const std::string last = r.host->view().subtitle;
+    CHECK(last.find("volume") != std::string::npos && last.find("cable") != std::string::npos && last.find("Next") != std::string::npos);
+    CHECK(r.hasButton("next"));
+}
+
+// THE END: every answer applied to the settings, the right face chosen and remembered, NOTHING started. (applyFinish is also tested alone below.)
+void driveToLook(Rig& r, int soundRow = -1) {
+    addRtl(r.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(r);
+    if (soundRow >= 0) { CHECK(r.host->act("sound.pick", soundRow)); }
     CHECK(r.host->act("sound.yes"));
     CHECK(r.host->act("ant.toggle", 0));
     CHECK(r.host->act("ant.toggle", 3));
@@ -322,6 +456,22 @@ void driveToLook(Rig& r) {
     CHECK(r.host->act("loc.place", 0));
     CHECK(r.host->act("next"));
     CHECK(r.screen() == Screen::PluginsAsk);
+}
+
+// The finish hands the engine the name it can find: the cut one for a paired row, the mapper for "Windows default".
+void testSoundNameAtTheFinish() {
+    for (const int row : {0, 1}) {
+        Rig r(row == 0 ? "snd_fin0" : "snd_fin1", Origin::NewProfile, RunGuard::Ok, SetupHost::Mode::Setup, 20000, true);
+        setOutputs(r, kThreeOutputs, 1, 0);
+        driveToLook(r, row);
+        CHECK(r.host->act("plug.none"));
+        CHECK(r.host->act("look", 0, "classic"));
+        CHECK(r.host->act("next"));
+        CHECK(r.screen() == Screen::Privacy);
+        CHECK(r.host->act("finish"));
+        CHECK(r.applied.size() == 1 && r.applied[0].soundHeard);
+        CHECK(r.applied.size() == 1 && r.applied[0].soundOutput == (row == 0 ? "Microsoft Sound Mapper - Output" : "Headphones (Arctis Nova Pro Wir"));
+    }
 }
 
 void testWholeRunAndTheEnd() {
@@ -863,6 +1013,12 @@ int main() {
     testSoundOrder();
     testLeavingSoundStopsTheTune();
     testSoundWithNoOutputs();
+    testSoundOneRowPerOutput();
+    testSoundNoPairAndTwoFits();
+    testSoundOneInterfaceOnly();
+    testSoundWhatIsChosen();
+    testSoundNoSaysWhatHappened();
+    testSoundNameAtTheFinish();
     testWholeRunAndTheEnd();
     testSimpleAndStandardUseTheViewWriter();
     testApplyFinishWithEngineAndWithNothing();

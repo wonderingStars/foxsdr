@@ -171,8 +171,9 @@ struct Rig {
     std::vector<std::string> openedUrls;
     std::vector<Look> viewChoices;
     int engineApplied = 0;
+    std::vector<SetupOutcome> applied;   // what the finish handed the running engine (a rig built with `engine`)
 
-    Rig(const char* name, Origin origin = Origin::NewProfile, RunGuard guard = RunGuard::Ok, SetupHost::Mode mode = SetupHost::Mode::Setup, std::int64_t today = 20000) : dir(freshDir(name)) {
+    Rig(const char* name, Origin origin = Origin::NewProfile, RunGuard guard = RunGuard::Ok, SetupHost::Mode mode = SetupHost::Mode::Setup, std::int64_t today = 20000, bool engine = false) : dir(freshDir(name)) {
         fs::create_directories(dir);
         HostPorts p;
         p.settingsDir = dir;
@@ -186,6 +187,7 @@ struct Rig {
         p.catalogue = catalogue();
         p.finish.configPath = (dir / "config.json").string();
         p.finish.saveViewChoice = [this](Look l) { viewChoices.push_back(l); return true; };
+        if (engine) { p.finish.applyToEngine = [this](const SetupOutcome& o) { applied.push_back(o); return true; }; }
         p.openUrl = [this](const std::string& u) { openedUrls.push_back(u); return true; };
         p.today = today;
         host = std::make_unique<SetupHost>(std::move(p), mode);

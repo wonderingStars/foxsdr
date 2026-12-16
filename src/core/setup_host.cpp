@@ -293,6 +293,74 @@ void SetupHost::dropCheck() {
 }
 
 // ---- the host ------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+// ---- the sound page's rows ------------------------------------------------------------------------------------------------------------------------------------------
+namespace {
+
+// The default row chooses what follows Windows' default (the old interface's mapper), so the mapper needs no row of its own. false: the default row pins the device that was
+// the default, and the mapper keeps its row.
+constexpr bool kDefaultRowFollows = true;
+constexpr std::size_t kOldNameLetters = 31;   // the old interface's longest name (UTF-16 units: MAXPNAMELEN less its end)
+
+std::size_t utf16Units(const std::string& utf8) {
+    std::size_t n = 0;
+    for (const unsigned char c : utf8) {
+        if ((c & 0xC0u) != 0x80u) { n += c >= 0xF0u ? 2u : 1u; }
+    }
+    return n;
+}
+
+// A name shorter than the limit is the whole name; one at the limit may be the start of a longer one.
+bool sameOutput(const std::string& old, const std::string& whole) {
+    return utf16Units(old) >= kOldNameLetters ? whole.compare(0, old.size(), old) == 0 : whole == old;
+}
+
+}  // namespace
+
+SoundRows soundRowsFor(const SoundPort::Outputs& o) {
+    const int n = static_cast<int>(o.names.size());
+    const auto iface = [&](int i) { return o.iface.size() == o.names.size() ? o.iface[static_cast<std::size_t>(i)] : SoundPort::kSoundOther; };
+    const auto name = [&](int i) -> const std::string& { return o.names[static_cast<std::size_t>(i)]; };
+    const int mapper = o.mapper >= 0 && o.mapper < n ? o.mapper : -1;
+    std::vector<int> wholeOf(static_cast<std::size_t>(n), -1);   // old-interface device -> its newer twin
+    std::vector<int> claims(static_cast<std::size_t>(n), 0);
+    for (int i = 0; i < n; ++i) {
+        if (i == mapper || iface(i) != SoundPort::kSoundOld) { continue; }
+        int fits = 0, found = -1;
+        for (int w = 0; w < n; ++w) {
+            if (iface(w) == SoundPort::kSoundNew && sameOutput(name(i), name(w))) { ++fits; found = w; }
+        }
+        if (fits == 1) {
+            wholeOf[static_cast<std::size_t>(i)] = found;
+            ++claims[static_cast<std::size_t>(found)];
+        }
+    }
+    for (int i = 0; i < n; ++i) {   // two old names that fit one whole name: neither is it
+        int& w = wholeOf[static_cast<std::size_t>(i)];
+        if (w >= 0 && claims[static_cast<std::size_t>(w)] > 1) { w = -1; }
+    }
+    const int def = o.windowsDefault >= 0 && o.windowsDefault < n ? o.windowsDefault : -1;
+    const bool follows = kDefaultRowFollows && mapper >= 0 && def >= 0 && def != mapper && iface(def) == SoundPort::kSoundOld;
+    std::vector<bool> shown(static_cast<std::size_t>(n), false);
+    for (int i = 0; i < n; ++i) {
+        if (const int w = wholeOf[static_cast<std::size_t>(i)]; w >= 0) { shown[static_cast<std::size_t>(w)] = true; }   // shown by its old twin's row
+    }
+    SoundRows out;
+    for (int i = 0; i < n; ++i) {
+        if (shown[static_cast<std::size_t>(i)] || (follows && i == mapper)) { continue; }
+        const int w = wholeOf[static_cast<std::size_t>(i)];
+        SoundRow row{w >= 0 ? name(w) : name(i), name(i), i};
+        if (i == def) {
+            out.windowsDefault = static_cast<int>(out.rows.size());
+            if (follows) {
+                row.apply = name(mapper);
+                row.play = mapper;
+            }
+        }
+        out.rows.push_back(std::move(row));
+    }
+    return out;
+}
+
 SetupHost::SetupHost(HostPorts ports, Mode mode)
     : p_(std::move(ports)), mode_(mode), flow_(p_.settingsDir, p_.origin == Origin::NewProfile && mode == Mode::Sheet ? Origin::Rerun : p_.origin, p_.guard) {
     if (mode_ == Mode::Sheet) {
@@ -361,17 +429,35 @@ void SetupHost::syncStep() {
     if (now == Step::Radio && !flow_.radioKept()) { startCheck(); }
     if (now == Step::Plugins && p_.loadCatalogue && !catalogueApplied_ && catState_.load() == 0) { catState_ = 1; }
     if (now == Step::Sound && p_.sound) {
-        const SoundPort::Outputs o = p_.sound->outputs();
-        windowsDefault_ = o.windowsDefault;
-        flow_.setSoundOutputs(o.names, o.windowsDefault);
+        soundRows_ = soundRowsFor(p_.sound->outputs());
+        windowsDefault_ = soundRows_.windowsDefault;
+        std::vector<std::string> titles;
+        for (const SoundRow& r : soundRows_.rows) { titles.push_back(r.title); }
+        flow_.setSoundOutputs(titles, windowsDefault_);
         soundTried_ = false;
-        if (!flow_.soundOutputs().empty() && !flow_.soundHeard() && !flow_.soundKept()) { p_.sound->playTune(flow_.soundIndex()); }
+        soundMoved_ = false;
+        if (!flow_.soundOutputs().empty() && !flow_.soundHeard() && !flow_.soundKept()) { playRow(flow_.soundIndex()); }
     }
     ++gen_;
 }
 
 void SetupHost::step() {
     if (auto c = cur()) { c->step(); }
+}
+
+std::string SetupHost::soundApplyName(const std::string& title) {
+    // A run resumed past the Sound step has not listed the outputs yet.
+    if (soundRows_.rows.empty() && p_.sound) { soundRows_ = soundRowsFor(p_.sound->outputs()); }
+    const int at = flow_.soundIndex();
+    if (at >= 0 && at < static_cast<int>(soundRows_.rows.size()) && soundRows_.rows[static_cast<std::size_t>(at)].title == title) { return soundRows_.rows[static_cast<std::size_t>(at)].apply; }
+    for (const SoundRow& r : soundRows_.rows) {
+        if (r.title == title) { return r.apply; }
+    }
+    return title;
+}
+
+void SetupHost::playRow(int row) {
+    if (p_.sound && row >= 0 && row < static_cast<int>(soundRows_.rows.size())) { p_.sound->playTune(soundRows_.rows[static_cast<std::size_t>(row)].play); }
 }
 
 void SetupHost::deviceChanged() {
@@ -969,7 +1055,7 @@ SetupView SetupHost::view() {
             v.buttons.push_back(button("sound.play", tr("Play a test sound"), 1));
             v.buttons.push_back(button("next", tr("Next"), 0, flow_.canNext()));
         } else if (flow_.soundExhausted()) {
-            v.subtitle = tr("None of the outputs played a sound you could hear. You can carry on and choose one later.");
+            v.subtitle = tr("None of the outputs played a sound you could hear. Check that the volume is up and the speaker or headphone cable is plugged in, then pick an output to try it again. You can also press Next to carry on without sound.");
             v.buttons.push_back(button("next", tr("Next"), 0, flow_.canNext()));
         } else if (flow_.soundHeard()) {
             v.buttons.push_back(button("sound.no", tr("No, I can't hear it"), 1));
@@ -977,6 +1063,10 @@ SetupView SetupHost::view() {
         } else {
             v.buttons.push_back(button("sound.no", tr("No, I can't hear it"), 1));
             v.buttons.push_back(button("sound.yes", tr("Yes, I can hear it"), 0));
+        }
+        // after "No": say where the tune went (the highlight alone tells a beginner nothing)
+        if (soundMoved_ && !flow_.soundExhausted() && !flow_.soundHeard() && flow_.soundIndex() >= 0 && flow_.soundIndex() < static_cast<int>(names.size())) {
+            v.subtitle = fmtS(tr("The tune now plays on %s."), names[static_cast<std::size_t>(flow_.soundIndex())].c_str());
         }
         break;
     }
@@ -1186,7 +1276,7 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
     if (id == "sound.play") {
         if (flow_.step() != Step::Sound || !p_.sound || flow_.soundOutputs().empty()) { return false; }
         soundTried_ = true;
-        p_.sound->playTune(flow_.soundIndex());
+        playRow(flow_.soundIndex());
         return true;
     }
     if (id == "welcome.start") {
@@ -1211,7 +1301,9 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
         if (flow_.step() == Step::Privacy && !flow_.privacySeen()) { flow_.choosePrivacy(flow_.usageReports()); }   // Done accepts what the switch shows
         if (!flow_.finish()) { return false; }
         if (const int held = notReady_.exchange(-1); held >= 0 && persistNotReady_) { persistNotReady_(held != 0); }
-        result_ = applyFinish(flow_.outcome(), p_.finish);
+        auto outcome = flow_.outcome();
+        if (outcome.soundHeard) { outcome.soundOutput = soundApplyName(outcome.soundOutput); }
+        result_ = applyFinish(outcome, p_.finish);
         if (p_.sound) { p_.sound->stopTune(); }
         syncStep();
         return true;
@@ -1278,12 +1370,14 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
     }
     if (id == "sound.no") {
         const bool more = flow_.soundNo();
-        if (p_.sound) { p_.sound->stopTune(); if (more) { p_.sound->playTune(flow_.soundIndex()); } }
+        soundMoved_ = more;
+        if (p_.sound) { p_.sound->stopTune(); if (more) { playRow(flow_.soundIndex()); } }
         return true;
     }
     if (id == "sound.pick") {
         const bool ok = flow_.chooseSoundOutput(arg);
-        if (ok && p_.sound) { soundTried_ = true; p_.sound->playTune(flow_.soundIndex()); }
+        if (ok) { soundMoved_ = false; }
+        if (ok && p_.sound) { soundTried_ = true; playRow(flow_.soundIndex()); }
         return ok;
     }
     if (id == "ant.toggle") {
