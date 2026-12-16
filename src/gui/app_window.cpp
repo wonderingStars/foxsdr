@@ -20140,6 +20140,8 @@ void AppWindow::drawBookmarksSection() {
     ImGui::SetNextItemWidth(addBeside ? -keyReserve(addW) : -1.0f);
     cascade::gui::inputTextWithFittedHint("##bm_name", tr("name"), bookmarkName_,
                              sizeof(bookmarkName_));
+    cascade::gui::census::rect("bookmarks:name", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y,
+                               ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
     if (addBeside) { ImGui::SameLine(); }
     // BOOKMARK_ADD (addBookmarkHere): the tuned station, its mode and its
     // requested bandwidth, under this name - or, with none, the frequency.
@@ -20148,10 +20150,18 @@ void AppWindow::drawBookmarksSection() {
         // Under the group box's name when it has one (FOXAPP_OP_BOOKMARK_GROUP, action 0: the engine adds it as BOOKMARK_ADD does, into that
         // group); with none, the ordinary BOOKMARK_ADD, as before the groups.
         const std::string group = trimmedGroupName(bookmarkGroup_);
+        // A name of nothing, or of blanks, is the frequency, spelled as the Standard window spells it (tools_logic.cpp applyBookmarkAdd): the
+        // command check refuses an empty BOOKMARK_ADD, so this key did nothing and said nothing. With no tune known it goes as typed.
+        std::string name = bookmarkName_;
+        if (name.find_first_not_of(" \t") == std::string::npos && uiState_.tunedHz > 0.0) {
+            char byFrequency[32];
+            std::snprintf(byFrequency, sizeof(byFrequency), "%.4f MHz", uiState_.tunedHz / 1.0e6);
+            name = byFrequency;
+        }
         if (group.empty()) {
-            uiSubmit(cmd::makeText(FOXAPI_OP_BOOKMARK_ADD, bookmarkName_));
+            uiSubmit(cmd::makeText(FOXAPI_OP_BOOKMARK_ADD, name));
         } else {
-            uiSubmit(cmd::makeText(FOXAPP_OP_BOOKMARK_GROUP, group + '\x1F' + bookmarkName_, 0));
+            uiSubmit(cmd::makeText(FOXAPP_OP_BOOKMARK_GROUP, group + '\x1F' + name, 0));
         }
     }
     cascade::gui::census::rect("bookmarks:add", ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y,

@@ -17,7 +17,10 @@
  *             part of it;
  *   rename    the group chosen in the group list, "Rename this group" pressed,
  *             the field's seeded name replaced by "LIMC" and Enter pressed:
- *             every row of the group is renamed, the row outside it is not.
+ *             every row of the group is renamed, the row outside it is not;
+ *   unnamed   Add current with nothing (or blanks) in the name box saves a row
+ *             named by its frequency, with a group and without; a typed name
+ *             is saved as typed.
  *
  * Every click is aimed at the rectangle a first, unscripted run of the same
  * layout reported for that control (a menu's controls at the rectangles a run
@@ -34,6 +37,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -225,6 +229,18 @@ std::map<std::string, std::string> savedGroups() {
     return out;
 }
 
+// The saved rows themselves; empty on a load failure, which is reported.
+std::vector<cascade::core::Bookmark> savedRows() {
+    cascade::core::FreqManager m;
+    std::string err;
+    if (!m.load(bookmarksPath().string(), err)) {
+        std::printf("  bookmarks.json did not load: %s\n", err.c_str());
+        CHECK(false);
+        return {};
+    }
+    return m.list();
+}
+
 }  // namespace
 
 int main() {
@@ -283,6 +299,63 @@ int main() {
                     std::printf("  \"%s\" saved in group \"%s\"\n", name.c_str(), group.c_str());
                 }
                 CHECK(group == "MILANO MALPENSA");
+            }
+        }
+    }
+
+    // --- the name of the row Add current saves ---------------------------------
+    // With nothing in the name box the key saved NOTHING: the empty text is
+    // refused by the command check, and nothing said so.
+    {
+        const char* const kNone = "{ \"schemaVersion\": 1, \"bookmarks\": [] }\n";
+        writeBookmarks(kNone);
+        const Result layout = once("name-layout", 60, "");
+        CHECK(layout.ok);
+        if (layout.ok && have(layout, "bookmarks:name") && have(layout, "bookmarks:group") &&
+            have(layout, "bookmarks:add")) {
+            struct Case {
+                const char* tag;
+                const char* name;    // typed into the name box; "" = nothing typed
+                const char* group;   // typed into the group box; "" = no group
+            };
+            const Case cases[] = {{"add-unnamed", "", ""},
+                                  {"add-blanks", "   ", ""},
+                                  {"add-named", "Tower 1", ""},
+                                  {"add-group-unnamed", "", "LUGANO"},
+                                  {"add-group-blanks", "   ", "LUGANO"},
+                                  {"add-group-named", "Tower 1", "LUGANO"}};
+            for (const Case& c : cases) {
+                writeBookmarks(kNone);
+                const std::string name = c.name;
+                const std::string group = c.group;
+                std::string s;
+                if (!group.empty()) {
+                    s += click(30, layout.rects.at("bookmarks:group"));
+                    s += "36 text " + group + "\n";
+                }
+                if (!name.empty()) {
+                    s += click(40, layout.rects.at("bookmarks:name"));
+                    s += "46 text " + name + "\n";
+                }
+                s += click(52, layout.rects.at("bookmarks:add"));
+                const Result r = once(c.tag, 90, s);
+                CHECK(r.ok);
+                const auto rows = savedRows();
+                CHECK(rows.size() == 1u);
+                if (rows.size() != 1u) {
+                    std::printf("  %s: %d rows saved\n", c.tag, static_cast<int>(rows.size()));
+                    continue;
+                }
+                CHECK(rows[0].freqHz > 0.0);
+                char byFrequency[32];
+                std::snprintf(byFrequency, sizeof(byFrequency), "%.4f MHz", rows[0].freqHz / 1.0e6);
+                const std::string want =
+                    name.find_first_not_of(" \t") == std::string::npos ? std::string(byFrequency) : name;
+                if (rows[0].name != want) {
+                    std::printf("  %s: saved as \"%s\", wanted \"%s\"\n", c.tag, rows[0].name.c_str(), want.c_str());
+                }
+                CHECK(rows[0].name == want);
+                CHECK(rows[0].group == group);
             }
         }
     }
