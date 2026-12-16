@@ -35,6 +35,7 @@ export global SimpleView {
     in property <string> freq-value;
     in property <string> freq-unit;
     in property <string> freq-note;                   // "" none; what was typed is not a frequency
+    in property <string> radio-trouble;               // "" none; the chosen radio is losing signal (core/drop_warning.hpp's sentence, as the Standard receiver chip shows it)
     in property <int> signal-bars;
     in property <int> signal-bar-count: 8;
     in property <string> signal-label;
@@ -401,6 +402,7 @@ component SimpleRadioFace inherits Rectangle {
             }
         }
         if !root.held && SimpleView.freq-note != "" : Text { text: SimpleView.freq-note; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
+        if !root.held && SimpleView.radio-trouble != "" : Text { text: SimpleView.radio-trouble; color: Theme.chip-warn-fg; font-size: Theme.font-body; wrap: word-wrap; }
         if !root.held && SimpleView.radio-note != "" : SimpleSoundNote { }
         // previous and next station, volume
         if !root.held : HorizontalLayout {

@@ -571,6 +571,21 @@ void chosenAgainWhileAwake() {
     CHECK(opsText(p) == "mode " + acars + " 0;");
 }
 
+// The "losing signal" sentence is the chosen radio's and nobody else's, and goes when the episode does
+void chosenRadioTrouble() {
+    std::map<std::string, std::string> facts{{"fact.radio.2.dropNote", "3 busy radio"}};
+    const auto read = [&](const std::string& key, std::string& out) {
+        const auto it = facts.find(key);
+        if (it == facts.end()) { return false; }
+        out = it->second;
+        return true;
+    };
+    CHECK(radioTroubleLine(2, read) == cascade::core::dropwarn::sentence(cascade::core::dropwarn::Advice::Busy, false));
+    CHECK(radioTroubleLine(1, read).empty());          // the other radio's warning is not this one's
+    facts["fact.radio.2.dropNote"] = "0 busy radio";   // no episode
+    CHECK(radioTroubleLine(2, read).empty());
+}
+
 void switching() {
     std::vector<PluginRow> rows = fullSet(8);   // [0] ADS-B, [1] AIS, [2] ACARS, all AUTO and asleep
     const std::string adsb = rows[0].file, acars = rows[2].file;
@@ -855,6 +870,7 @@ int main() {
     switching();
     wokenDoNotCrowd();
     chosenAgainWhileAwake();
+    chosenRadioTrouble();
     lookingAround();
     meter();
     meterOnNarrowCaptures();

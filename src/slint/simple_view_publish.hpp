@@ -36,6 +36,7 @@ struct Hooks {
     std::function<void()> lookAgain;                                    // the first run's FM look, started again (core/first_sound_host.hpp)
     std::function<bool()> looking;                                      // ...and whether it is running
     std::function<std::string()> lookNote;                              // ...and, when it could not look, why (one sentence); "" after a look that ran
+    std::function<std::string()> radioTrouble;                          // the chosen radio's "losing signal" sentence ("" none; radioTroubleLine)
     std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (the setup's own country-and-town entry; the Standard view's position entry only when no window could be made)
     cascade::core::firstsound::Band band;                               // the FM band of this country
     std::function<BandList()> bandList;                                 // lane WF1's page: in AM its stations are on the keys (unset: FM, the view's own list); read every tick

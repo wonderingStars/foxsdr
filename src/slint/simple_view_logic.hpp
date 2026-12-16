@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "core/access_units.hpp"
+#include "core/drop_warning.hpp"
 #include "core/first_sound.hpp"
 #include "kit_logic.hpp"
 #include "plugin_menus_logic.hpp"
@@ -82,6 +83,16 @@ std::vector<RailItem> searchRail(const std::vector<RailItem>& all, const std::st
 // ---------------------------------------------------------------------------------------------------------------------------------
 // SWITCHING (lane SV2): choosing one thing stops what SIMPLE ITSELF started before and puts the radio back. What the person started or kept running is never stopped here.
 // ---------------------------------------------------------------------------------------------------------------------------------
+// THE CHOSEN RADIO IS LOSING SIGNAL: the sentence Standard's receiver chip shows (core/drop_warning.hpp), for radio number `chosen` only, "" when it has no episode.
+// `fact(key, out)` is true when the engine has that fact.
+template <class FactFn>
+std::string radioTroubleLine(int chosen, FactFn&& fact) {
+    std::string value;
+    if (!fact("fact.radio." + std::to_string(chosen) + ".dropNote", value)) { return std::string(); }
+    const cascade::core::dropwarn::Parsed p = cascade::core::dropwarn::parseFact(value);
+    return p.active ? cascade::core::dropwarn::sentence(p.advice, p.signalGenerator) : std::string();
+}
+
 struct Started {
     std::string runId;
     int modeBefore = 0;          // the run mode found: 0 AUTO, 2 STOPPED (1, pinned by the person, is never recorded)
