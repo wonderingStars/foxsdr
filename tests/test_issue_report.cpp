@@ -563,6 +563,35 @@ int main() {
         }
     }
 
+    // --- A TUNER RETRY THAT WORKED FILES NO REPORT (0.99.122, row 22) ----------------------------------------------------------------
+    // The RTL-SDR tuner refused a command and accepted it on a retry: nothing is wrong for the person, so the drain keeps the count and files nothing.
+    // A word raised in the same drain that IS a fault is reported as before. (The count itself: test_health_events.)
+    {
+        issue::resetIssueReportsForTest();
+        const fs::path sub = dir / "retry";
+        fs::create_directories(sub, ec);
+        CrashHandlerConfig on;
+        on.crashDir = sub.string();
+        on.enabled = true;
+        on.minidump = false;
+        on.exitAfterReport = false;
+        installCrashHandlers(on);
+        health::clearRaisedRecoveredForTest();
+        health::raiseRecovered(Recovered::TunerRetry);
+        health::drainRecovered();
+        CHECK(issueFiles(sub).empty());
+        CHECK(issue::takeNewlyFiled() == 0u);
+        health::raiseRecovered(Recovered::TunerRetry);
+        health::raiseRecovered(Recovered::StreamRestart);
+        health::drainRecovered();
+        const std::vector<fs::path> files = issueFiles(sub);
+        CHECK(files.size() == 1u);
+        if (files.size() == 1u) {
+            const std::string text = readFile(files[0]);
+            CHECK(text.find("\nreason: " + issue::issueReason(Recovered::StreamRestart) + "\n") != std::string::npos);
+        }
+    }
+
     // --- THE NAMED REPORT (0.99.119): a plugin that would not load, said by catalogue id, version and reason word -------
     {
         issue::resetIssueReportsForTest();

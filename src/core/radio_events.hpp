@@ -81,7 +81,9 @@ private:
 
 // The radio refused a setting. `reason` is the driver's own sentence (scrubbed here). `userRange` is true when the refusal is the radio saying the VALUE the user
 // asked for is outside what it can do (a typed value out of range): it is still reported, with its own class so it can be told from a fault of the radio.
-void noteControlRefused(const void* source, const char* driverKey, Control control, const std::string& reason, bool userRange = false, const char* why = nullptr);
+// `once` names a note that says nothing new a second time (a radio refuses the same harmless setting at every open): it is filed once for a radio and program version
+// (Event::once, radio_reporter.hpp). nullptr for every refusal a person should hear of each time.
+void noteControlRefused(const void* source, const char* driverKey, Control control, const std::string& reason, bool userRange = false, const char* why = nullptr, const char* once = nullptr);
 // The same, handing the text back: a driver's `setError(text)` becomes `setError(noteControlRefusedText(this, "rtlsdr", Control::Gain, text))`, one wrap at the place
 // it already says the refusal. Safe to nest in any expression; it never throws.
 std::string noteControlRefusedText(const void* source, const char* driverKey, Control control, std::string text, bool userRange = false, const char* why = nullptr);

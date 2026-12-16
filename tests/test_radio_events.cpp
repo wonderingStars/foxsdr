@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -17,7 +18,9 @@
 
 #include <nlohmann/json.hpp>
 
+#include "airspyhf_fake_usb.hpp"
 #include "core/health_events.hpp"
+#include "source/airspyhf_source.hpp"
 #include "core/radio_events.hpp"
 #include "core/radio_report.hpp"
 #include "core/radio_reporter.hpp"
@@ -69,7 +72,7 @@ struct Rig {
         fs::create_directories(dir);
     }
     ~Rig() { global().shutdown(); std::error_code ec; fs::remove_all(dir, ec); }
-    void start(bool usage = true, bool live = true) {
+    void start(bool usage = true, bool live = true, const char* version = "0.99.109") {
         Reporter::Options o;
         o.dir = (dir / "radio-reports").string();
         o.endpoint = "http://127.0.0.1:9/";
@@ -78,7 +81,7 @@ struct Rig {
         o.transport = server.transport();
         o.liveSend = live;
         if (usage) { o.identity.installId = kInstallId; }
-        o.identity.version = "0.99.109";
+        o.identity.version = version;
         o.identity.os = "Windows 10.0.22631";
         o.identity.arch = "x64";
         o.identity.launches = 3;
@@ -845,6 +848,70 @@ int main() {
         CHECK(t.flush().empty());
         CHECK(messageFiles(t.dir / "radio-reports") == 0);
         forgetRadio(radioNo(92).key);
+    }
+
+    // ---- an Airspy HF+ that will not take back its stored settings (0.99.122, row 29) ------------------------------------------------------------------------
+    // The real driver on a stand-in receiver that refuses the two optional writes at open (requests 17 and 18) and opens anyway. The note is said ONCE for a radio and
+    // program version: not at the next open, not the next day, not in the next run. The 5.1 s waits put each open outside the refusal folding, so that only the
+    // once rule can be what keeps a repeat quiet.
+    {
+        std::printf("  an Airspy HF+'s harmless refusal at open is said once for a radio and program version\n");
+        Rig t("hfonce");
+        const RadioIdentity other = identify("airspyhf", "serial=HF0002B7");
+        const auto openNotes = [&](const RadioIdentity& who) {
+            cascade::source::AirspyHfSource src;
+            cascade::usb::UsbDeviceInfo info;
+            info.vid = 0x03EB;
+            info.pid = 0x800C;
+            info.path = "\\\\?\\usb#vid_03eb&pid_800c#fake#{a5dcbf10}";
+            info.serial = "AIRSPYHF SN:123456789ABCDEF0";
+            auto fake = std::make_unique<cascade::test::FakeAirspyHfUsb>();
+            fake->failingRequests = {17, 18};
+            auto holder = std::make_shared<std::unique_ptr<cascade::usb::UsbDevice>>(std::move(fake));
+            src.setTransportForTest({info}, [holder](const std::string&, std::string&) { return std::move(*holder); });
+            t.server.clear();
+            CHECK(src.open(""));
+            registerSource(&src, who);
+            std::vector<json> notes = ofKind(t.flush(), "radio_settings");
+            for (const json& m : notes) { everything.push_back(m); }
+            src.closeDevice();
+            forgetRadio(who.key);
+            return notes;
+        };
+        const auto apart = [] { std::this_thread::sleep_for(std::chrono::milliseconds(5100)); };
+
+        t.start();
+        const std::vector<json> first = openNotes(kHf);
+        CHECK(first.size() == 2);   // the crystal trim and the front-end options
+        if (first.size() == 2) {
+            CHECK(first[0]["body"]["refused"] == "ppm" && first[0]["body"]["why"] == "open");
+            CHECK(first[1]["body"]["refused"] == "other" && first[1]["body"]["why"] == "open");
+        }
+        apart();
+        CHECK(openNotes(kHf).empty());                          // the same radio opened again
+        t.clock += 2 * 86400;
+        apart();
+        CHECK(openNotes(kHf).empty());                          // two days on: the day's bound starting again does not bring it back
+        apart();
+        CHECK(openNotes(other).size() == 2);                    // another radio is its own once
+        global().shutdown();
+        t.start();                                              // the next run of the same version, the same queue folder
+        apart();
+        CHECK(openNotes(kHf).empty());
+        // A refusal that is not this note is still said every time, the same control included.
+        registerSource(&g_source1, kHf);
+        t.server.clear();
+        noteControlRefused(&g_source1, "airspyhf", Control::Ppm, "the receiver refused that crystal correction");
+        CHECK(ofKind(t.flush(), "radio_settings").size() == 1);
+        forgetRadio(kHf.key);
+        t.usage(false);
+        t.usage(true);                                          // OFF forgets what was said, as it forgets the rest
+        apart();
+        CHECK(openNotes(kHf).size() == 2);
+        global().shutdown();
+        t.start(true, true, "0.99.110");                        // a new program version says it once more
+        apart();
+        CHECK(openNotes(kHf).size() == 2);
     }
 
     // ---- the two windows mark what only they know ------------------------------------------------------------------------------------------------------------
