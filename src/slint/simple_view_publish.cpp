@@ -78,7 +78,10 @@ void SimpleViewPublisher::setSimple(bool simple) {
 
 void SimpleViewPublisher::release(bool leaving) {
     kit_.faceRelease(leaving);
-    if (leaving) { shownFile_.clear(); }
+    if (leaving) {
+        shownFile_.clear();
+        rateSetFor_.clear();
+    }
 }
 
 void SimpleViewPublisher::wire() {
@@ -97,6 +100,8 @@ void SimpleViewPublisher::wire() {
     g.set_stations(chipRows_.model());
     g.set_sel_facts(factRows_.model());
     g.on_show_all([this] { setSimple(false); });
+    g.on_face_key([this](int i) { pressFaceKey(i); });
+    g.on_face_allow([this] { if (!shownFile_.empty()) { plugins_.setGrant(shownFile_, 1, true); } });   // the person's own press: the grant of the plugin's page
     g.on_pick([this](slint::SharedString id) { pick(std::string(id)); });
     g.on_search([this](slint::SharedString typed) { typed_ = std::string(typed); sigs_.erase("more"); });
     g.on_tune_typed([this](slint::SharedString typed) {
@@ -471,6 +476,42 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
     g.set_hint_text(ss(chosen != nullptr ? std::string() : std::string(cascade::i18n::tr("Choose an aircraft in the list to see its details."))));
 }
 
+// THE PAGE'S KEYS and, once per opening, the rate the plugin waits for (only one the radio offers; a person's later choice is not fought)
+void SimpleViewPublisher::publishFaceKeys(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state) {
+    const FaceKeys face = faceKeysOf(row, state.centreHz, state.tunedHz);
+    std::string sig = face.askTune ? "?" : "";
+    for (const FaceKey& k : face.keys) { sig += k.label + (k.lit ? "*" : "") + (k.preset ? "p" : "c") + ";"; }
+    if (changed("face-keys", sig)) {
+        std::vector<::SimpleChip> chips;
+        for (const FaceKey& k : face.keys) {
+            ::SimpleChip c{};
+            c.label = ss(k.label);
+            c.accessible = ss(k.label);
+            c.on = k.lit;
+            chips.push_back(std::move(c));
+        }
+        auto& g = ui_.global<::SimpleView>();
+        g.set_face_keys(std::make_shared<slint::VectorModel<::SimpleChip>>(std::move(chips)));
+        g.set_face_ask(ss(face.askTune ? std::string(cascade::i18n::tr("Allow it to move the receiver")) : std::string()));
+    }
+    const double rate = faceRateToSet(row, plugins_.lists().sampleRatesHz);
+    if (rate > 0.0 && rateSetFor_ != row.file) {
+        rateSetFor_ = row.file;
+        plugins_.submit(cascade::core::cmd::makeNum(FOXAPI_OP_SET_SAMPLE_RATE, rate));
+    }
+}
+
+// A KEY OF THE PAGE, PRESSED: the same commands as on the plugin's Standard page
+void SimpleViewPublisher::pressFaceKey(int index) {
+    const foxsdr::slintkit::PluginRow* r = foxsdr::slintkit::rowByFile(plugins_.lists().rows, shownFile_);
+    if (r == nullptr) { return; }
+    const FaceKeys face = faceKeysOf(*r, state_.centreHz, state_.tunedHz);
+    if (index < 0 || index >= static_cast<int>(face.keys.size())) { return; }
+    const FaceKey k = face.keys[static_cast<std::size_t>(index)];
+    if (k.preset) { plugins_.applyPreset(r->file, r->presets[static_cast<std::size_t>(k.index)]); }
+    else { kit_.pressPlateKey(r->file, k.index); }
+}
+
 void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverState& state) {
     auto& g = ui_.global<::SimpleView>();
     const foxsdr::slintkit::PluginRow* found = foxsdr::slintkit::rowByFile(plugins_.lists().rows, item.file);
@@ -483,6 +524,7 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
             g.set_face_running(false);
             g.set_face_can_run(false);
             g.set_face_note(ss(cascade::i18n::tr("Nothing to show at the moment.")));
+            publishFaceKeys({}, state);
         }
         return;
     }
@@ -510,6 +552,9 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
         g.set_face_can_run(key != foxsdr::slintkit::SimpleKey::None);
         g.set_face_note(ss(index < 0 ? (running ? std::string(cascade::i18n::tr("Waiting for the first results...")) : std::string(cascade::i18n::tr("Press Start to see results here."))) : std::string()));
         sigs_.erase("aircraft");
+    }
+    if (kind != FaceKind::Aircraft) {
+        publishFaceKeys(row, state);
     }
     if (kind == FaceKind::Aircraft) {
         kit_.faceFrameMap(row.file, haveHome, state.rxLatDeg, state.rxLonDeg);   // once per opening: around the receiver, or around what is heard

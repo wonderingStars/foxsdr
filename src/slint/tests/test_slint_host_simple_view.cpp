@@ -883,6 +883,61 @@ void leavingGivesTheSoundBack() {
     CHECK(ran == 3);
 }
 
+// THE KEYS OF A PLUGIN'S PAGE: presets and command keys, the grant question, and the rate (made-up plugin)
+void pluginKeys() {
+    PluginRow r = fullSet(20)[3];
+    r.loaded = true;
+    r.stopped = false;
+    r.presets.clear();
+    r.commands.clear();
+    const FaceKeys none = faceKeysOf(r, 100e6, 100e6);
+    CHECK(none.keys.empty() && !none.askTune);   // a plugin with neither looks as it did
+    foxsdr::slintkit::Preset a;
+    a.hz = 225.648e6;
+    a.deviceCentre = true;
+    a.label = "DAB 12B";
+    foxsdr::slintkit::Preset b = a;
+    b.hz = 227.36e6;
+    b.label = "DAB 12C";
+    r.presets = {a, b};
+    cascade::core::HostCommand scan;
+    scan.id = 1;
+    scan.label = "SCAN BAND III";
+    cascade::core::HostCommand next;
+    next.id = 2;
+    next.label = "NEXT STATION";
+    r.commands = {scan, next};
+    r.caps |= CASCADE_CAP_HOST_CLIENT;
+    r.tuneAllowed = false;
+    const FaceKeys k = faceKeysOf(r, 227.36e6, 227.36e6);
+    CHECK(k.keys.size() == 4u);
+    if (k.keys.size() == 4u) {
+        CHECK(k.keys[0].preset && k.keys[0].index == 0 && k.keys[0].label == "DAB 12B" && !k.keys[0].lit);
+        CHECK(k.keys[1].preset && k.keys[1].index == 1 && k.keys[1].lit);
+        CHECK(!k.keys[2].preset && k.keys[2].index == 0 && k.keys[2].label == "SCAN BAND III");
+        CHECK(!k.keys[3].preset && k.keys[3].index == 1 && k.keys[3].label == "NEXT STATION");
+    }
+    CHECK(k.askTune);   // not granted: the question is there, and nothing is granted by asking
+    r.tuneAllowed = true;
+    CHECK(!faceKeysOf(r, 0.0, 0.0).askTune);
+    r.tuneAllowed = false;
+    r.stopped = true;   // stopped: the presets stay (pressing one starts it, as in Standard), the plugin's own keys are gone
+    const FaceKeys stopped = faceKeysOf(r, 0.0, 0.0);
+    CHECK(stopped.keys.size() == 2u && !stopped.askTune);
+    r.stopped = false;
+    r.commands.clear();
+    CHECK(!faceKeysOf(r, 0.0, 0.0).askTune);   // presets need no grant: the person presses them
+    r.caps &= ~static_cast<std::uint32_t>(CASCADE_CAP_HOST_CLIENT);
+    r.commands = {scan};
+    CHECK(!faceKeysOf(r, 0.0, 0.0).askTune);
+    // the rate
+    CHECK(faceRateToSet(r, {1.024e6, 2.048e6}) == 0.0);   // nothing waited for
+    r.wantRateHz = 2.048e6;
+    CHECK(faceRateToSet(r, {1.024e6, 2.048e6, 2.4e6}) == 2.048e6);
+    CHECK(faceRateToSet(r, {2.5e6, 10e6}) == 0.0);   // a radio without the rate is left as it is
+    CHECK(faceRateToSet(r, {}) == 0.0);
+}
+
 // WHERE THE AIRCRAFT MAP OPENS (the first "+" zooms round this centre, so it must not be the middle of the world)
 void framing() {
     const auto heardAt = [](double lat, double lon) { cascade::core::HostTrack h; h.t.latDeg = lat; h.t.lonDeg = lon; return h; };
@@ -1106,5 +1161,6 @@ int main() {
     amBand();
     afterSoundStop();
     leavingGivesTheSoundBack();
+    pluginKeys();
     return testSummary("test_slint_host_simple_view");
 }

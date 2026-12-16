@@ -310,6 +310,26 @@ void noteRecent(Memory& m, const std::string& runId) {
     if (m.recent.size() > kShortList) { m.recent.resize(kShortList); }
 }
 
+// ---- the keys of a plugin's page ----
+FaceKeys faceKeysOf(const slintkit::PluginRow& r, double centreHz, double tunedHz) {
+    FaceKeys out;
+    if (!r.loaded) { return out; }
+    for (std::size_t i = 0; i < r.presets.size(); ++i) {
+        out.keys.push_back({r.presets[i].label, slintkit::presetLit(r.presets[i], centreHz, tunedHz), true, static_cast<int>(i)});
+    }
+    if (r.stopped) { return out; }   // a stopped plugin has no keys of its own (as on its Standard page)
+    const std::vector<cascade::core::HostCommand> plate = cascade::core::plateCommands(r.commands);
+    for (std::size_t i = 0; i < plate.size(); ++i) { out.keys.push_back({plate[i].label, false, false, static_cast<int>(i)}); }
+    out.askTune = !plate.empty() && (r.caps & CASCADE_CAP_HOST_CLIENT) != 0u && !r.tuneAllowed;
+    return out;
+}
+
+double faceRateToSet(const slintkit::PluginRow& r, const std::vector<double>& offeredHz) {
+    if (!(r.wantRateHz > 0.0)) { return 0.0; }
+    for (const double hz : offeredHz) { if (std::fabs(hz - r.wantRateHz) <= 1.0) { return r.wantRateHz; } }
+    return 0.0;
+}
+
 // ---- switching ----
 void runSwitch(const SwitchPlan& plan, const SwitchSteps& steps) {
     if (steps.closePages) {
