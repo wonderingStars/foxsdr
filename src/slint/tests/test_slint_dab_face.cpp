@@ -183,11 +183,28 @@ int main() {
         songH[size] = heightOf("DabLcd::main-line");
         artistH[size] = heightOf("DabLcd::artist-line");
         ++size;
-        // every station is in sight above the channels, without scrolling
-        for (const DabKey& k : stations) {
+        // Every station can be had above the channels. Wide: all of them without scrolling. Narrow: the volume and gain take a line of their own, so at least two whole
+        // rows are in sight and the rest come with the station area's own scrolling.
+        const auto above = [&](const DabKey& k) {
             const auto b = button(std::string(k.full));
             const auto ch = button("DAB 11A - SDL National");
-            CHECKV(b && ch && b->y1 <= ch->y0, "%.0f: '%s' is not in sight", w, std::string(k.full).c_str());
+            return b && ch && b->y1 <= ch->y0;
+        };
+        for (std::size_t i = 0; i < (w > 1200.f ? stations.size() : std::size_t{6}); ++i) {
+            CHECKV(above(stations[i]), "%.0f: '%s' is not in sight", w, std::string(stations[i].full).c_str());
+        }
+        if (w <= 1200.f) {
+            const auto first = button(std::string(stations[0].full));
+            if (first) {
+                const float x = first->cx(), y = first->cy();
+                for (int i = 0; i < 20; ++i) { scroll(win, x, y, 0.f, -120.f); settle(milliseconds(10)); }
+                show(w, h);
+                CHECKV(above(stations.back()), "%.0f: the last station cannot be scrolled to", w);
+                for (int i = 0; i < 20; ++i) { scroll(win, x, y, 0.f, 120.f); settle(milliseconds(10)); }
+                moveTo(win, 2.f, 2.f);
+                show(w, h);
+                CHECKV(above(stations[0]), "%.0f: the first station does not come back", w);
+            }
         }
         // no tip of its own comes up over a key whose name fits
         for (const char* name : {"BBC Radio 1", "DAB 11D - Digital One"}) {
@@ -211,7 +228,6 @@ int main() {
         clickOn(button("Next station"), "Next station");
         clickOn(button("Stop"), "Stop");
         clickOn(button("Louder"), "Louder");
-        CHECKV(button("BBC R5LiveSpX").has_value() && button("BBC R5LiveSpX")->y1 <= H, "%.0f: the last station is not on the window", w);
         const auto last = button("DAB 11A - SDL National");
         CHECKV(last && last->y1 <= H && last->x1 <= W, "%.0f: the channel row leaves the window", w);
         // columns: four to five at 1600, three at 1024
