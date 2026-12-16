@@ -400,24 +400,30 @@ bool transportSaysGone(const std::string& text) {
 // only caller of readBulk, so nothing is inside the ring endBulkStream frees). The order is startStreamLocked's: the endpoint FIFO reset, then the
 // pipe (which resets the pipe itself first). False with `why` when the device would not take it - which is how a dongle that really left says so.
 //
+// THE ENDPOINT RESET, WITH ONE OTHER TRY (field reports: an open radio closed because one of the two reset writes was refused). Every place that starts a stream uses
+// it: a start and a rate change (openStreamLocked), the restart of a stalled stream (rearmStream) and the end of a re-open (reopenDevice). A moment is left, the chip
+// object is given a new operation (a write that timed out would otherwise fail the second try without reaching USB) and both writes are made again. The device lock is
+// the caller's.
+bool resetEndpointLocked(RtlSdrSource::Link& link) {
+    if (link.rtl->resetBuffer()) { return true; }
+    const std::string first = link.transport->lastError();
+    std::this_thread::sleep_for(kResetRetryWait);
+    link.rtl->clearError();
+    link.rtl->beginOperation();
+    if (!link.rtl->resetBuffer()) { return false; }
+    core::diagLogf("source: the RTL-SDR refused the endpoint reset and took it on a second try (%s)", first.c_str());
+    return true;
+}
+
 // THE STREAM'S START, over the link: the endpoint FIFO reset and then the pipe. Empty when it is up, otherwise the words of what refused. The device lock is
 // the caller's.
 //
 // THE FIFO RESET must be the last thing before the pipe opens. The endpoint FIFO holds whatever the demodulator produced since the last stream; reading it
 // would deliver a buffer that begins halfway through an I/Q pair, and every sample after it would have I and Q swapped.
 //
-// ONE OTHER TRY (field reports: an open radio closed at a stream start because one of the two reset writes was refused). A moment is left, the chip object is
-// given a new operation (a write that timed out would otherwise fail the second try without reaching USB) and both writes are made again. A refusal that stays
-// carries the transport's own words, the last call's: a report can then tell a timeout from a refusal from a device that has gone.
+// A refusal that stays carries the transport's own words, the last call's: a report can then tell a timeout from a refusal from a device that has gone.
 std::string openStreamLocked(RtlSdrSource::Link& link) {
-    if (!link.rtl->resetBuffer()) {
-        const std::string first = link.transport->lastError();
-        std::this_thread::sleep_for(kResetRetryWait);
-        link.rtl->clearError();
-        link.rtl->beginOperation();
-        if (!link.rtl->resetBuffer()) { return std::string(kResetRefused) + ": " + link.transport->lastError(); }
-        core::diagLogf("source: the RTL-SDR refused the endpoint reset and took it on a second try (%s)", first.c_str());
-    }
+    if (!resetEndpointLocked(link)) { return std::string(kResetRefused) + ": " + link.transport->lastError(); }
     if (!link.transport->beginBulkStream(kBulkEndpoint, kBulkBufferBytes, kBulkBufferCount)) {
         return "the radio's bulk endpoint would not start: " + link.transport->lastError();
     }
@@ -484,7 +490,7 @@ Rearm rearmStream(RtlSdrSource::Link& link, std::string& why) {
     link.rtl->clearError();
     link.rtl->beginOperation();
     link.readerStep.store("a stream restart: the endpoint reset", std::memory_order_relaxed);
-    if (!link.rtl->resetBuffer()) {
+    if (!resetEndpointLocked(link)) {
         // The TRANSPORT's text, not the chip object's: Rtl2832u keeps only the first error since its last clear, the transport keeps the last one, and
         // the last one is the call that just failed.
         why = "the radio would not reset its endpoint: " + link.transport->lastError();
@@ -1052,7 +1058,7 @@ Reopen reopenDevice(RtlSdrSource::Link& link, std::string& why, bool& biasWithhe
     }
     // THE STREAM, in startStreamLocked's order, into the same ring: the endpoint FIFO reset, then the pipe.
     phase = "the stream restart";
-    if (!link.rtl->resetBuffer()) { return fail("the radio would not reset its endpoint"); }
+    if (!resetEndpointLocked(link)) { return fail("the radio would not reset its endpoint"); }
     if (!link.transport->beginBulkStream(kBulkEndpoint, kBulkBufferBytes, kBulkBufferCount)) {
         if (stopped()) { why = "stopped"; return Reopen::Stopped; }
         why = "the radio's bulk endpoint would not start: " + link.transport->lastError();
