@@ -1111,6 +1111,29 @@ void testAfterTheSetupTheChosenRadioIsPlayed() {
     drive(h, hand, 40.0, [](Radio& m, double s) { if (s > 1.0 && m.picks == 3) { ++m.picks; } });
     CHECK(h.result() == fsn::Result::UserTookOver);
 
+    // the person turns the dial while it looks: it stops, and leaves them where they went
+    Radio dial;
+    dial.air = r.air;
+    dial.open = true;
+    fsn::Controller d;
+    d.playTheOpenRadio();
+    bool turned = false;
+    drive(d, dial, 40.0, [&turned](Radio& m, double s) { if (!turned && s > 1.5) { turned = true; m.centre = 145.0e6; m.tuned = 145.0e6; } });
+    CHECK(d.result() == fsn::Result::UserTookOver);
+    CHECK_NEAR(dial.tuned, 145.0e6, 1.0);
+
+    // a chosen radio that cannot tune FM: nothing is looked for and nothing about it is changed
+    Radio air1090;
+    air1090.open = true;
+    air1090.rangeKnown = true;
+    air1090.rangeLo = 978.0e6;
+    air1090.rangeHi = 1100.0e6;
+    fsn::Controller n;
+    n.playTheOpenRadio();
+    drive(n, air1090);
+    CHECK(n.result() == fsn::Result::NotFmRadio);
+    CHECK(air1090.log.empty());
+
     // the chosen radio did not open: no OTHER radio is opened in its place
     Radio gone;
     fsn::Controller g;
