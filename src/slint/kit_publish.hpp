@@ -74,6 +74,8 @@ public:
     const cascade::core::tracklist::Layout& listColumns() const { return listLayout_; }
     // slint-gaps.md item 7: a bounded run's answer for the BROWSE FILES key (FOXSDR_FILE_PICK): no dialog, the answer is this path (empty = a cancel)
     void setFilePickSeam(const std::string& path) { filePickSeam_ = path; }
+    // A bounded (scripted) run counts the map's tile folders on the spot: its scripts expect the line at once.
+    void setInlineFolderReads(bool on) { inlineFolderReads_ = on; }
     // the plugin setup walkthrough (docs/setup-walkthrough.md): with a sink set, a module that has a guide gets "Set up what it needs" above its panel and among its page's keys
     void setSetupSink(std::function<void(const std::string&)> f) { setupSink_ = std::move(f); }
     // PLUGINS' NOTICES (0.99.118; notices_publish.hpp): the "Notices" heading of a module's page, and the notices sheet before a retired module's UPDATE.
@@ -392,6 +394,7 @@ private:
     ::ChipTone storeChipTone_ = ::ChipTone::Neutral;
     bool storeLit_ = false;
     foxsdr::slintmapj::MapJShared mj_;                 // screen lane J
+    bool inlineFolderReads_ = false;
     std::function<std::string(const std::string&)> sessionFact_;   // sessions (RB1)
     std::function<void(const std::string&)> sessionPlay_;
     std::vector<cascade::core::HostTrack> sessionTracks_;          // the open session's objects at its position, from the fact session.tracks

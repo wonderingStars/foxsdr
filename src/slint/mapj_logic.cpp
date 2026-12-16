@@ -759,6 +759,41 @@ void eachImageryTile(const std::string& root, const std::function<void(const std
 }
 }  // namespace
 
+TileFigures readTileFigures(const std::filesystem::path& hostRoot, const std::string& imageryRoot) {
+    TileFigures f;
+    f.imagery = imageryTilesOnDisk(imageryRoot);
+    std::error_code ec;
+    if (!hostRoot.empty() && std::filesystem::exists(hostRoot, ec)) {
+        cascade::core::tilecache::TileCache cache(hostRoot);
+        f.hostCache = true;
+        f.hostTiles = cache.tileCount();
+        f.hostBytes = cache.totalBytes();
+        f.hostStats = cache.stats();
+    }
+    return f;
+}
+
+bool TileFigureCache::poll(double nowSec) {
+    if (nowSec - askedSec_ > 5.0) {
+        askedSec_ = nowSec;
+        list_->ask();
+    }
+    std::vector<TileFigures> got;
+    if (!list_->take(got) || got.empty()) { return false; }
+    shown_ = std::move(got.front());
+    known_ = true;
+    return true;
+}
+void TileFigureCache::restart() {
+    list_ = std::make_unique<foxsdr::slintasync::AsyncList<TileFigures>>([read = read_] { return std::vector<TileFigures>{read()}; }, inline_);
+}
+void TileFigureCache::invalidate() {
+    restart();
+    shown_ = TileFigures{};
+    known_ = false;
+    askedSec_ = -100.0;
+}
+
 ImageryTiles imageryTilesOnDisk(const std::string& root) {
     ImageryTiles t;
     eachImageryTile(root, [&](const std::filesystem::path&, std::uint64_t size) { ++t.tiles; t.bytes += size; });

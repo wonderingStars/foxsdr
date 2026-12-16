@@ -50,7 +50,7 @@ import { OfLayout, TapeMark, TapeLetter, StripPen, PagerObject, TeleprinterObjec
 // `signal` / `signal-note` are the radio's level figure ("-31 dBFS") and its SNR note, `bars` the 0..20 segments lit (-1 = no level).
 export struct InstrumentState { have: bool, alert: bool, lock: bool, low-batt: bool, unread: bool, seq: int, values: [float], texts: [string], now-ms: int, chart: image, chart-complete: bool,
     digits: [string], unit: string, readouts: [string], gate: string, tape-marks: [TapeMark], tape-letters: [TapeLetter], pens: [StripPen], bars: int, radio-line: string,
-    figures: [string], signal: string, signal-note: string }
+    figures: [string], meter-text: string, meter-cells: int, meter-over: bool, signal: string, signal-note: string }
 
 struct LampSpec { caption: string, state: LampState }
 struct ReadRow { label: string, value: string, ink: color }
@@ -1540,9 +1540,11 @@ component MeterFace inherits Rectangle {
     property <bool> gas: root.comm.starts-with("GAS");   // not-translated: compared with the plugin-sent commodity word, byte for byte
     property <bool> water: root.comm.starts-with("WATER");   // not-translated: compared with the plugin-sent commodity word, byte for byte
     property <float> reading: root.state.values[0];
-    property <bool> reading-ok: root.have && root.reading >= 0 && root.reading <= 99999999;
-    property <bool> over: root.have && root.reading > 99999999;
-    property <int> digits: root.reading-ok && root.reading >= 10000000 ? 8 : 7;
+    // the cells come from the host as text, made from the 64-bit reading (`reading` is a 32-bit float, which rounds a count above 16 777 216)
+    property <bool> given: root.state.meter-text != "";
+    property <bool> reading-ok: root.have && !root.state.meter-over && (root.given || (root.reading >= 0 && root.reading <= 99999999));
+    property <bool> over: root.have && (root.state.meter-over || (!root.given && root.reading > 99999999));
+    property <int> digits: root.given ? root.state.meter-cells : root.reading-ok && root.reading >= 10000000 ? 8 : 7;
     property <bool> tamper-known: root.have && root.state.values[1] >= 0 && root.state.values[1] < 1000000;
     property <int> physical: root.tamper-known ? Math.mod(Math.round(root.state.values[1]), 4) : 0;
     property <int> encoder: root.tamper-known ? Math.mod(Math.floor(Math.round(root.state.values[1]) / 4), 4) : 0;
@@ -1562,7 +1564,7 @@ component MeterFace inherits Rectangle {
         width: root.lw;
         cells: root.digits;
         nameplate: root.electric ? @tr("ELECTRICITY") : root.gas ? @tr("GAS") : root.water ? @tr("WATER") : @tr("UTILITY METER");
-        text: root.reading-ok ? Fmt.pad-n(root.reading, root.digits) : "";
+        text: !root.reading-ok ? "" : root.given ? root.state.meter-text : Fmt.pad-n(root.reading, root.digits);
         ghost: !root.reading-ok;
         ghost-text: "88888888";
         unit: root.electric ? "kWh" : @tr("UNITS");   // not-translated: unit

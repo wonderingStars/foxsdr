@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -152,6 +153,31 @@ struct SyncReport {
 
 // THE SETTINGS-BUNDLES FOLDER IS LISTED OFF THE WINDOW THREAD (async_list.hpp: the window asks and takes, never waits; 0.99.120 field report at SettingsKeeper::listBundles).
 using BundleLister = foxsdr::slintasync::AsyncList<std::string>;
+
+// THE BACKUP SHEET'S THREE LISTS - the exports folder's bundles, the profiles (each file is read and hashed) and the "reset-" folders - for the window thread, which only asks and takes
+// (0.99.122: the profiles and the reset folders were still read on it every third tick, after the bundles had moved off in 0.99.121).
+struct BackupListing {
+    std::vector<std::string> bundles, profiles, resetStamps;
+};
+
+class BackupFolders {
+public:
+    using ReadFn = std::function<BackupListing()>;
+    BackupFolders(ReadFn read, bool inlineRun) : read_(std::move(read)), inline_(inlineRun) { reread(); }
+    // Window thread, every few ticks and after a change: starts a read unless one is running, and takes what an earlier one found. True when new lists arrived.
+    bool refresh();
+    const BackupListing& shown() const { return shown_; }
+    // The folders were just changed by this program: an answer read before that is dropped (it finishes on its own, into nothing).
+    void reread();
+    // A profile the person has just deleted is not offered while the next read is out.
+    void forgetProfile(const std::string& name);
+
+private:
+    ReadFn read_;
+    bool inline_;
+    BackupListing shown_;
+    std::unique_ptr<foxsdr::slintasync::AsyncList<BackupListing>> list_;
+};
 
 class SettingsKeeper {
 public:
