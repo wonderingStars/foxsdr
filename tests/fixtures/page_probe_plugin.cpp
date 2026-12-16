@@ -8,6 +8,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <new>
 
@@ -65,6 +66,8 @@ int32_t presetGet(uint32_t index, CascadePreset* out) {
     out->frequencyHz = PAGE_PROBE_HZ;
     out->demodMode = PAGE_PROBE_DEMOD;
     out->bandwidthHz = PAGE_PROBE_BW;
+    // A preset with a sample rate of its own, for a test that asks for one (test_engine_api_retune_undo); no rate otherwise.
+    if (const char* rate = std::getenv("FOXSDR_TEST_PROBE_RATE")) { out->sampleRateHz = std::atof(rate); }
     return 1;
 }
 

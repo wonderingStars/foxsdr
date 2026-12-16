@@ -13,6 +13,13 @@
 //   G9  an open recording's lock holds GO BACK as it holds a typed retune, and keeps the offer
 //   G10 on a radio (not the generator) a retune the pacing HOLDS BACK is waited for: the offer survives it, and GO BACK restores
 //   G11 a retune the radio answers LATE (its lane, 700 ms) keeps its way back, and GO BACK restores
+//   G12 a preset with a SAMPLE RATE of its own: GO BACK puts the rate back too, and the station is where it was (PI1: it lay outside the preset's 0.25 MS/s)
+//   G13 another rate chosen by hand since stays, and the station still lies inside the sampled span
+//   G14 a radio that refuses the old rate: the tune still comes back, inside the span it has
+//   G15 an open recording's lock is asked for the rate as well, before anything moves
+//   G16 two radios: only the offer's radio is touched
+//   G17 a preset without a rate is as before: the rate is not written
+//   G18 a radio that takes its time over a rate: the way back waits for it, and a hand on the tune meanwhile wins
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <chrono>
@@ -385,6 +392,247 @@ void testALateAnsweredRetune() {
     Access::fakeRadioOffControlThread(false);
 }
 
+// A real (fake) radio, open: only one has sample rates to change.
+void openFakeRadio(Rig& r) {
+    CHECK_EQ(r.status(FOXAPI_OP_SCAN_DEVICES), FOXAPI_OK);
+    bool selected = false;
+    for (int i = 0; i < 500 && !selected; ++i) {
+        selected = r.status(FOXAPI_OP_SELECT_SOURCE, 0.0, 0, engine_api_test::kFakeRadioId) == FOXAPI_OK;
+        if (!selected) { std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+    }
+    CHECK(selected);
+    for (int i = 0; i < 500 && (r.state().flags & FOXAPI_RX_DEVICE_OPEN) == 0u; ++i) {
+        r.pass(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+    CHECK((r.state().flags & FOXAPI_RX_DEVICE_OPEN) != 0u);
+}
+
+void settle(Rig& r, int n = 30) {
+    for (int i = 0; i < n; ++i) {
+        r.pass(1);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
+}
+
+double rateNow(Rig& r) { return r.state().sampleRateHz; }
+
+// The tester's station with the radio's centre beside it: 2.4 MS/s, centre 100.0 MHz, VFO +300 kHz (so 100.3 MHz, outside what 0.25 MS/s samples).
+void tuneOffCentre(Rig& r, double offsetHz = 300000.0) {
+    r.tune();
+    CHECK_EQ(r.status(FOXAPI_OP_SET_SAMPLE_RATE, 2400000.0), FOXAPI_OK);
+    settle(r);
+    CHECK_EQ(r.status(FOXAPI_OP_SET_CENTRE, 100.3e6 - offsetHz), FOXAPI_OK);
+    settle(r);
+    CHECK_EQ(r.status(FOXAPI_OP_SET_VFO_OFFSET, offsetHz), FOXAPI_OK);
+    settle(r);
+    CHECK(r.atTheTunedState());
+    CHECK(std::fabs(rateNow(r) - 2400000.0) < 1.0);
+}
+
+// Whether the station's whole passband is inside what the radio samples.
+bool heard(Rig& r) {
+    const FoxReceiverState s = r.state();
+    const double off = std::fabs(s.tunedHz - s.centreHz);
+    const bool in = off + 0.5 * s.bandwidthHz <= 0.5 * s.sampleRateHz;
+    if (!in) { std::printf("    %.0f Hz off a centre sampled at %.0f: outside\n", off, s.sampleRateHz); }
+    return in;
+}
+
+struct ProbeRate {
+    explicit ProbeRate(const char* hz) {
+        Access::installFakeRadio();
+        engine_api_test::setEnv("FOXSDR_TEST_PROBE_RATE", hz);
+    }
+    ~ProbeRate() {
+        engine_api_test::setEnv("FOXSDR_TEST_PROBE_RATE", "");
+        engine_api_test::fakeRadioRefusesRate().store(false);
+        engine_api_test::fakeRadioRateDelayMs().store(0);
+        Access::fakeRadioOffControlThread(false);
+    }
+};
+
+void testThePresetsRateGoesBack() {
+    std::printf("G12: a preset with its own rate: Go back puts the rate back too\n");
+    const ProbeRate probe("250000");
+    Rig r;
+    openFakeRadio(r);
+    tuneOffCentre(r);
+    CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+    settle(r);
+    CHECK(std::fabs(rateNow(r) - 250000.0) < 1.0);
+    CHECK_EQ(r.offered(), std::string("Page Probe B"));
+    CHECK_EQ(r.goBack(), FOXAPI_OK);
+    settle(r);
+    CHECK(std::fabs(rateNow(r) - 2400000.0) < 1.0);
+    CHECK(r.atTheTunedState());
+    CHECK(std::fabs(r.state().centreHz - 100.0e6) < 1.0);
+    CHECK(heard(r));
+    CHECK_EQ(r.offered(), std::string(""));
+}
+
+void testAHandsRateStays() {
+    std::printf("G13: a rate chosen by hand since the preset stays, and the station is still sampled\n");
+    const ProbeRate probe("250000");
+    for (const double offset : {300000.0, 600000.0}) {   // fits the hand's 1.024 MS/s as it was; does not, so the centre moves
+        Rig r;
+        openFakeRadio(r);
+        tuneOffCentre(r, offset);
+        CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+        settle(r);
+        CHECK_EQ(r.status(FOXAPI_OP_SET_SAMPLE_RATE, 1024000.0), FOXAPI_OK);
+        settle(r);
+        CHECK_EQ(r.offered(), std::string("Page Probe B"));
+        CHECK_EQ(r.goBack(), FOXAPI_OK);
+        settle(r);
+        CHECK(std::fabs(rateNow(r) - 1024000.0) < 1.0);
+        CHECK(r.atTheTunedState());
+        CHECK(heard(r));
+        if (offset < 400000.0) { CHECK(std::fabs(r.state().centreHz - 100.0e6) < 1.0); }
+    }
+}
+
+void testARefusedRate() {
+    std::printf("G14: a radio that refuses the old rate: the tune still comes back, inside the span\n");
+    const ProbeRate probe("250000");
+    Rig r;
+    openFakeRadio(r);
+    tuneOffCentre(r);
+    CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+    settle(r);
+    engine_api_test::fakeRadioRefusesRate().store(true);
+    CHECK_EQ(r.goBack(), FOXAPI_OK);
+    settle(r);
+    CHECK(std::fabs(rateNow(r) - 250000.0) < 1.0);
+    CHECK(r.atTheTunedState());
+    CHECK(heard(r));
+    CHECK_EQ(r.offered(), std::string(""));
+}
+
+void testARecordingHoldsTheRate() {
+    std::printf("G15: an open recording's lock is asked for the rate as well\n");
+    const ProbeRate probe("250000");
+    Rig r;
+    openFakeRadio(r);
+    // Already on the preset's frequency, so only mode, passband and rate move: the rate is what an I/Q recording cannot survive.
+    r.tune();
+    CHECK_EQ(r.status(FOXAPI_OP_SET_SAMPLE_RATE, 2400000.0), FOXAPI_OK);
+    settle(r);
+    CHECK_EQ(r.status(FOXAPI_OP_SET_CENTRE, 446.0e6), FOXAPI_OK);
+    CHECK_EQ(r.status(FOXAPI_OP_SET_VFO_OFFSET, 0.0), FOXAPI_OK);
+    settle(r);
+    CHECK_EQ(r.status(FOXAPP_OP_RECORD_LOCK, 0.0, 1), FOXAPI_OK);
+    CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+    settle(r);
+    CHECK(std::fabs(rateNow(r) - 250000.0) < 1.0);
+    CHECK_EQ(r.offered(), std::string("Page Probe B"));
+    CHECK_EQ(r.status(FOXAPI_OP_RUN, 0.0, 1), FOXAPI_OK);
+    CHECK_EQ(r.status(FOXAPI_OP_RECORD_IQ, 0.0, 1), FOXAPI_OK);
+    for (int i = 0; i < 200 && (r.state().flags & FOXAPI_RX_RECORDING_IQ) == 0u; ++i) { settle(r, 1); }
+    CHECK((r.state().flags & FOXAPI_RX_RECORDING_IQ) != 0u);
+    const double width = r.state().bandwidthHz;
+    CHECK_EQ(r.goBack(), FOXAPI_DENIED);
+    CHECK_EQ(r.offered(), std::string("Page Probe B"));
+    CHECK(std::fabs(rateNow(r) - 250000.0) < 1.0);
+    CHECK(std::fabs(r.state().bandwidthHz - width) < 1.0);   // refused as a whole
+    CHECK((r.state().flags & FOXAPI_RX_RECORDING_IQ) != 0u);
+    CHECK_EQ(r.status(FOXAPI_OP_RECORD_IQ, 0.0, 0), FOXAPI_OK);
+    settle(r);
+    CHECK_EQ(r.goBack(), FOXAPI_OK);
+    settle(r);
+    CHECK(std::fabs(rateNow(r) - 2400000.0) < 1.0);
+}
+
+void testOnlyTheOffersRadio() {
+    std::printf("G16: two radios: Go back touches the radio of the offer only\n");
+    const ProbeRate probe("250000");
+    Rig r;
+    openFakeRadio(r);
+    tuneOffCentre(r);
+    CHECK_EQ(r.status(FOXAPI_OP_RADIO_ADD, 0.0, 2, ""), FOXAPI_OK);
+    settle(r);
+    CHECK_EQ(r.status(FOXAPI_OP_SET_FREQUENCY, 101.0e6, 0, "", 2), FOXAPI_OK);
+    CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+    settle(r);
+    const FoxReceiverState two = r.state(2);
+    CHECK_EQ(r.goBack(), FOXAPI_OK);
+    settle(r);
+    CHECK(std::fabs(rateNow(r) - 2400000.0) < 1.0);
+    CHECK(r.atTheTunedState());
+    CHECK(std::fabs(r.state(2).tunedHz - two.tunedHz) < 1.0);
+    CHECK(std::fabs(r.state(2).sampleRateHz - two.sampleRateHz) < 1.0);
+}
+
+void testAPresetWithoutARate() {
+    std::printf("G17: a preset without a rate: the rate is not written\n");
+    Access::installFakeRadio();
+    Rig r;
+    openFakeRadio(r);
+    tuneOffCentre(r);
+    CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+    settle(r);
+    auto& calls = engine_api_test::fakeRadioCalls();
+    calls.on.store(true);
+    CHECK_EQ(r.goBack(), FOXAPI_OK);
+    settle(r);
+    calls.on.store(false);
+    int rateWrites = 0;
+    {
+        std::lock_guard<std::mutex> lk(calls.mutex);
+        for (const auto& c : calls.calls) {
+            if (c.first == "setSampleRateHz") { ++rateWrites; }
+        }
+        calls.calls.clear();
+    }
+    CHECK_EQ(rateWrites, 0);
+    CHECK(std::fabs(rateNow(r) - 2400000.0) < 1.0);
+    CHECK(r.atTheTunedState());
+    CHECK(std::fabs(r.state().centreHz - 100.0e6) < 1.0);
+}
+
+void testASlowRate() {
+    std::printf("G18: a radio slow over a rate: the way back waits for it; a hand on the tune meanwhile wins\n");
+    const ProbeRate probe("250000");
+    for (const bool hand : {false, true}) {
+        Access::fakeRadioOffControlThread(true);
+        Rig r;
+        openFakeRadio(r);
+        tuneOffCentre(r);
+        engine_api_test::fakeRadioRateDelayMs().store(700);
+        CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+        settle(r, 150);
+        CHECK(std::fabs(rateNow(r) - 250000.0) < 1.0);
+        CHECK_EQ(r.offered(), std::string("Page Probe B"));
+        CHECK_EQ(r.goBack(), FOXAPI_OK);
+        CHECK_EQ(r.offered(), std::string(""));
+        if (hand) { CHECK_EQ(r.status(FOXAPI_OP_SET_FREQUENCY, 101.5e6), FOXAPI_OK); }
+        settle(r, 150);
+        engine_api_test::fakeRadioRateDelayMs().store(0);
+        CHECK(std::fabs(rateNow(r) - 2400000.0) < 1.0);
+        if (hand) {
+            CHECK(std::fabs(r.state().tunedHz - 101.5e6) < 1.0);
+        } else {
+            CHECK(r.atTheTunedState());
+            CHECK(heard(r));
+            CHECK(std::fabs(r.state().centreHz - 100.0e6) < 1.0);   // tuned AFTER the rate landed, so to where it was
+        }
+        CHECK_EQ(r.goBack(), FOXAPI_NO_CHANGE);
+    }
+    // Pressed while the preset's own rate is still on its way: that change is the retune's, so it is undone too.
+    Access::fakeRadioOffControlThread(true);
+    Rig r;
+    openFakeRadio(r);
+    tuneOffCentre(r);
+    engine_api_test::fakeRadioRateDelayMs().store(700);
+    CHECK_EQ(r.pressPreset("Page Probe B"), FOXAPI_OK);
+    CHECK_EQ(r.goBack(), FOXAPI_OK);
+    settle(r, 250);
+    engine_api_test::fakeRadioRateDelayMs().store(0);
+    CHECK(std::fabs(rateNow(r) - 2400000.0) < 1.0);
+    CHECK(r.atTheTunedState());
+    CHECK(std::fabs(r.state().centreHz - 100.0e6) < 1.0);
+}
+
 void testAMoveThatIsNoCommand() {
     std::printf("G8: a move that is no command clears the offer\n");
     Rig r;
@@ -431,5 +679,12 @@ int main() {
     testARecordingsLock();
     testAHeldRetune();
     testALateAnsweredRetune();
+    testThePresetsRateGoesBack();
+    testAHandsRateStays();
+    testARefusedRate();
+    testARecordingHoldsTheRate();
+    testOnlyTheOffersRadio();
+    testAPresetWithoutARate();
+    testASlowRate();
     return check::finish("test_engine_api_retune_undo");
 }
