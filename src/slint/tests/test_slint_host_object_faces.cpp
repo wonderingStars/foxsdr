@@ -353,7 +353,24 @@ void radio() {
 
 }  // namespace
 
+// THE METER'S DRUM (0.99.122): the count the plugin sent, to the last figure.
+void meterDrum() {
+    EQS(meterCells(48213.0).digits, "0048213");
+    CHECK(meterCells(48213.0).cells == 7 && !meterCells(48213.0).over);
+    EQS(meterCells(0.0).digits, "0000000");
+    EQS(meterCells(2850500.0).digits, "2850500");
+    EQS(meterCells(16777217.0).digits, "16777217");       // a 32-bit float has no such number
+    CHECK(meterCells(16777217.0).cells == 8);
+    EQS(meterCells(33554431.0).digits, "33554431");
+    EQS(meterCells(99999999.0).digits, "99999999");
+    CHECK(!meterCells(99999999.0).over);
+    CHECK(meterCells(100000000.0).over && meterCells(100000000.0).digits.empty());
+    CHECK(meterCells(-1.0).digits.empty() && !meterCells(-1.0).over);
+    CHECK(meterCells(std::nan("")).digits.empty());
+}
+
 int main() {
+    meterDrum();
     figures();
     counter();
     readouts();
