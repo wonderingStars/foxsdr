@@ -25,6 +25,7 @@
 #endif
 
 #include "core/config.hpp"
+#include "core/setup_flow.hpp"
 #include "fm_fixture_radio.hpp"
 #include "gui/app_window.hpp"   // named here so tests/CMakeLists.txt links the window's library (it reads a test's own include lines)
 #include "test_check.hpp"
@@ -178,6 +179,35 @@ int main(int argc, char** argv) {
     CHECK(old.opens == 0);
     CHECK(!old.line);
     CHECK(old.saved.sourceKind == "siggen");
+
+    // A NEW PERSON WHO PICKED CLASSIC IN THE SETUP (0.99.122): the choice brings this window from the next start, when there is a settings file and the profile
+    // is no longer "new" - the search is still owed to them, and its answer is written here too.
+    namespace cs = cascade::core::setup;
+    std::printf("owed: a settings file is there and the search is still owed (no radio left selected)\n");
+    fs::create_directories(scratch / "owed", ec);
+    CHECK(cs::markNewProfile(scratch / "owed"));
+    const Result owed = once(self, scratch / "owed", true);
+    std::printf("  opens %d, line drawn %d, owed after %d\n", owed.opens, owed.line ? 1 : 0, cs::firstSoundOwed(scratch / "owed") ? 1 : 0);
+    CHECK(owed.finished);
+    CHECK(owed.opens == 1);
+    CHECK(owed.line);
+    CHECK(std::fabs(owed.saved.centerHz + owed.saved.vfoOffsetHz - 98.8e6) < 2000.0);
+    CHECK(!cs::firstSoundOwed(scratch / "owed"));
+    const Result again = once(self, scratch / "owed", false);
+    std::printf("  and the start after: line drawn %d\n", again.line ? 1 : 0);
+    CHECK(again.finished);
+    CHECK(!again.line);
+
+    std::printf("left: the setup left a radio selected\n");
+    fs::create_directories(scratch / "left", ec);
+    fs::copy_file(scratch / "new" / "config.json", scratch / "left" / "config.json", ec);
+    CHECK(cs::markNewProfile(scratch / "left"));
+    const Result left = once(self, scratch / "left", false);
+    std::printf("  opens %d, line drawn %d, owed after %d\n", left.opens, left.line ? 1 : 0, cs::firstSoundOwed(scratch / "left") ? 1 : 0);
+    CHECK(left.finished);
+    CHECK(left.opens == 1);   // the remembered radio, opened once by the program: the search takes it and opens no other
+    CHECK(left.line);
+    CHECK(!cs::firstSoundOwed(scratch / "left"));
 
     fs::remove_all(scratch, ec);
     return testSummary("test_first_sound_app");
