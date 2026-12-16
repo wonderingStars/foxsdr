@@ -4406,7 +4406,13 @@ int main(int argc, char** argv) {
         const bool biasPresent = (state.flags & FOXAPI_RX_BIAS_TEE_PRESENT) != 0, biasOn = (state.flags & FOXAPI_RX_BIAS_TEE_ON) != 0;
         ui->set_bias_tee_present(biasPresent); ui->set_bias_tee_on(biasOn);
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
-        ui->set_bias_question_text(ss(std::string(state.deviceName) + ": " + cascade::i18n::tr("FoxSDR will switch it on again whenever this radio is opened, until you turn it off.")));
+        {   // THE QUESTION PROMISES ONLY WHAT WILL HAPPEN, in the classic window's two sentences (app_window_bias_key.cpp): an "on" is not put back for every radio
+            std::string mayRemember;
+            world.fact("fact.biasTee.mayRemember", mayRemember);
+            const char* after = mayRemember == "1" ? cascade::i18n::tr("FoxSDR will switch it on again whenever this radio is opened, until you turn it off.")
+                                                   : cascade::i18n::tr("FoxSDR cannot remember this for this radio: it will not switch it on again when the radio is next opened.");
+            ui->set_bias_question_text(ss(std::string(state.deviceName) + ": " + after));
+        }
         ui->set_muted_by(ss(cascade::gui::pluginMuteDown(state) ? state.audioMutedBy : ""));   // the mute is really down (gui/tuning_reads.hpp)
         {   // WHICH OF THE HOLDERS HAVE SOUND OF THEIR OWN, and which are data decoders (lane MU2): two facts, read with the state
             std::string ownFact, dataFact;

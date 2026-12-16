@@ -161,6 +161,55 @@ FakeUsbDevice* openDongle(RtlSdrSource& src, BiasTeePanel& panel, Eeprom eeprom,
     return f;
 }
 
+// 0.99.122: TWO STICKS THAT SAY THE SAME SERIAL SHARE ONE MEMORY. While the other is there, a remembered "on" may be its, and 4.5 V must not reach the wrong aerial.
+void testWhichSerialsAreShared() {
+    using cascade::core::biasTeeSerialShared;
+    using Listed = std::vector<std::string>;
+    const std::string a = "serial=00000001";
+    CHECK(!biasTeeSerialShared("rtlsdr", a, Listed({a})));                              // alone
+    CHECK(!biasTeeSerialShared("rtlsdr", a, Listed({a, "serial=00000002"})));           // two that differ
+    CHECK(biasTeeSerialShared("rtlsdr", a, Listed({a, a})));                            // two that do not (Linux lists both)
+    CHECK(biasTeeSerialShared("rtlsdr", a, Listed({a, "index=1"})));                    // Windows gives the second no serial
+    CHECK(biasTeeSerialShared("rtlsdr", a, Listed()));                                  // the list is not known
+    CHECK(biasTeeSerialShared("rtlsdr", a, Listed({"serial=00000002"})));               // it does not hold this radio: "only one" cannot be told
+    CHECK(biasTeeSerialShared("hackrf", "serial=77", Listed({"serial=77", "serial=77"})));
+    CHECK(!biasTeeSerialShared("hackrf", "serial=77", Listed({"serial=77", "index=1"})));   // only RTL-SDR sticks leave the factory alike
+    CHECK(!biasTeeSerialShared("rtlsdr", "index=0", Listed({"index=0", "index=1"})));       // no serial: nothing is restored to it anyway
+    CHECK(biasTeeSerialShared("mirisdr", "serial=1", Listed({"serial=1", "index=1"})));
+    CHECK(!biasTeeSerialShared("rtlsdr", a, Listed({a, "serial=00000000"})));               // a sibling that says another serial is not the twin
+}
+
+void testASharedSerialIsNotSwitchedOnAtOpen() {
+    const std::string args = "serial=00000001";
+    BiasTeePanel panel;
+    panel.remembered[cascade::core::biasTeeRadioKey("rtlsdr", args)] = true;
+    {
+        RtlSdrSource src;
+        auto fake = makeDongle(Eeprom::Plain);
+        CHECK(src.openWithTransport(std::move(fake), "twin"));
+        biasTeeAfterOpen(panel, src, args, /*serialShared=*/true);
+        CHECK(!src.biasT());
+        CHECK(!panel.shown);
+        CHECK(!cascade::gui::biasTeeWillRestoreOn(panel, src, args));
+        CHECK(cascade::gui::biasTeeRecalled(panel, "rtlsdr", args) == 1);   // not erased
+    }
+    {
+        RtlSdrSource src;
+        auto fake = makeDongle(Eeprom::Plain);
+        CHECK(src.openWithTransport(std::move(fake), "alone again"));
+        biasTeeAfterOpen(panel, src, args, /*serialShared=*/false);
+        CHECK(src.biasT());
+    }
+    {
+        panel.remembered[cascade::core::biasTeeRadioKey("rtlsdr", args)] = false;   // an "off" is still applied, to a stick wired permanently on
+        RtlSdrSource src;
+        auto fake = makeDongle(Eeprom::ForcedOn);
+        CHECK(src.openWithTransport(std::move(fake), "forced twin"));
+        biasTeeAfterOpen(panel, src, args, /*serialShared=*/true);
+        CHECK(!src.biasT());
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -494,5 +543,7 @@ int main() {
         src.closeDevice();
     }
 
+    testWhichSerialsAreShared();
+    testASharedSerialIsNotSwitchedOnAtOpen();
     return testSummary("test_rtl_bias_tee");
 }

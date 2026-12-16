@@ -197,12 +197,16 @@ std::unique_ptr<cascade::source::DeviceSource> makeFake(const std::string& kind)
 // nothing, the engine waits for an arrival, and the key stays gone. SH1's own reopen is tests/test_native_drop_reopen.cpp's.
 std::atomic<bool> g_busEmpty{false};
 
+bool g_twinListed = false;   // a second radio that says A's serial is plugged in
+
 std::vector<cascade::source::NativeDeviceInfo> fakeScan() {
     if (g_busEmpty.load()) { return {}; }
-    return {{"hackrf", "HackRF One", kHackArgs},
-            {"hackrf", "HackRF One (by index)", kHackIndexArgs},
-            {"hackrf", "HackRF One B", kHackArgsB},
-            {"airspy", "Airspy R2", kAirspyArgs}};
+    std::vector<cascade::source::NativeDeviceInfo> rows = {{"hackrf", "HackRF One", kHackArgs},
+                                                           {"hackrf", "HackRF One (by index)", kHackIndexArgs},
+                                                           {"hackrf", "HackRF One B", kHackArgsB},
+                                                           {"airspy", "Airspy R2", kAirspyArgs}};
+    if (g_twinListed) { rows.push_back({"hackrf", "HackRF One (twin)", kHackArgs}); }
+    return rows;
 }
 
 FakeHackRfUsb* hack() {
@@ -937,6 +941,30 @@ void testPositionNamedRadioIsAlwaysAsked() {
     CHECK(biasRequests().empty());
 }
 
+// 0.99.122: while another radio of the driver says the same serial, a remembered "on" is not applied: it may be the other's, and so may the aerial.
+void testATwinSerialIsNotSwitchedOnAtOpen() {
+    std::printf("  [twin] an on remembered for a serial two radios say is not applied at open\n");
+    th::TestWindow app;
+    CHECK(Access::selectNative(app, kHackArgs));
+    Access::press(app);
+    Access::clearQueued(app);
+    Access::answer(app, true);
+    CHECK(Access::radioBiasT(app));
+    g_twinListed = true;                             // plugged in while the first one runs
+    CHECK(Access::selectNative(app, kHackArgsB));    // the first is closed
+    CHECK(Access::selectNative(app, kHackArgs));     // and one of that serial opened
+    CHECK(Access::keyShown(app));
+    CHECK(!Access::radioBiasT(app));
+    CHECK(!Access::keyLit(app));
+    CHECK(!Access::promisesRestore(app));                // the dialog says it will not be switched on again
+    Access::tick(app, true);                         // by hand, as ever
+    CHECK(Access::radioBiasT(app));
+    g_twinListed = false;                            // and alone again, it comes on
+    CHECK(Access::selectNative(app, kHackArgsB));
+    CHECK(Access::selectNative(app, kHackArgs));
+    CHECK(Access::radioBiasT(app));
+}
+
 }  // namespace
 
 int main() {
@@ -952,6 +980,7 @@ int main() {
     testPositionNamedRadioIsAlwaysAsked();
     testOnIsRememberedForThatRadioOnly();
     testRememberedAcrossALaunch();
+    testATwinSerialIsNotSwitchedOnAtOpen();
     testPositionNamedRadioIsNeverRemembered();
     testOldGlobalSettingIgnored();
     testCheckboxSharesTheRule();
