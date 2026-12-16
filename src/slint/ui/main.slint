@@ -533,6 +533,8 @@ export component MainWindow inherits Window {
     in property <string> simple-visit-label;
     in property <string> simple-visit-tip;
     callback simple-visit-ended();
+    // where a saved screenshot went (or why it was not saved), for a few seconds, over whatever view is up
+    in property <string> saved-note;
     callback minimise-clicked;
     callback maximise-clicked;
     callback close-clicked;
@@ -1442,6 +1444,19 @@ export component MainWindow inherits Window {
     // THE SOUND-MUTED AND RETUNED-FOR NOTES are in the status bar (StatusNote, beside its keys): they used to be bars drawn over the bottom of the page area, which hid the bottom 28 px of every page
     // (the map's zoom-out key could not be clicked) - and they had been overlays so that the page did not jump by their height when a plugin muted (drive fixes 3, item 10). In the status bar, whose
     // height is fixed, they cover nothing and move nothing.
+    if root.saved-note != "" : Rectangle {
+        width: min(note-text.preferred-width + 32px, root.width - 32px);
+        height: 36px;
+        x: (root.width - self.width) / 2;
+        y: root.height - self.height - 40px;
+        background: Theme.menu;
+        border-width: Theme.hairline;
+        border-color: Theme.knob-ring;
+        border-radius: Theme.radius;
+        accessible-role: text;
+        accessible-label: root.saved-note;
+        note-text := Text { x: 16px; width: parent.width - 32px; height: parent.height; text: root.saved-note; color: Theme.fg; font-family: Theme.font-ui; font-size: Theme.font-small; vertical-alignment: center; horizontal-alignment: center; overflow: elide; accessible-role: none; }
+    }
     TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
     // VEHICLE MODE (CV1c, ui/vehicle.slint): over everything the window draws - every page, sheet, card and tip - so nothing under it can be pressed and nothing asks a
     // question on top of it. The notice comes first and has its own tick.

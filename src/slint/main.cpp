@@ -3497,10 +3497,15 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "foxsdr-slint: screenshot %s\n", path.string().c_str());
         return std::string();
     };
+    std::chrono::steady_clock::time_point savedNoteUntil{};
     const auto screenshot = [&] {
         const std::time_t t = std::time(nullptr); char stamp[32]; std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", std::localtime(&t));
-        const std::string why = screenshotTo(std::string("foxsdr-") + stamp + ".png");
+        const std::string name = std::string("foxsdr-") + stamp + ".png";
+        const std::string why = screenshotTo(name);
         if (!why.empty()) { std::fprintf(stderr, "foxsdr-slint: %s\n", why.c_str()); }
+        const std::string path = (std::filesystem::path(configPath).parent_path() / "screenshots" / name).string();
+        ui->set_saved_note(ss(why.empty() ? cascade::core::formatText(cascade::i18n::tr("Saved %s"), path.c_str()) : cascade::core::formatText(cascade::i18n::tr("The file could not be written: %s"), why.c_str())));
+        savedNoteUntil = std::chrono::steady_clock::now() + std::chrono::seconds(6);
     };
     ui->on_shortcut([&](slint::SharedString idS) {
         const std::string id(idS);
@@ -4620,6 +4625,7 @@ int main(int argc, char** argv) {
         // as the classic window bounds them (map_compositor.hpp mapLookOf). The kit republishes the maps only when the look changed.
         simpleBank->tick(state);   // THE SIMPLE VIEW: before the kit publishes, so a page its face asks for is built this tick
         modeSwitch.tick();         // THE MODE CONTROL: the face in front, republished only when it or the words changed
+        if (savedNoteUntil != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= savedNoteUntil) { savedNoteUntil = {}; ui->set_saved_note(ss("")); }
         if (simpleVisit && simpleBank->simple()) { endVisit(); }   // back in the Simple view by any way (the view key, the search box)
         publisher.setRadios(workspace.mask());
         publisher.setMapLook(foxsdr::slintmap::mapLookOf(duties.interfaceHalf().aircraftIconPx, duties.interfaceHalf().mapTrailWidthPx, duties.interfaceHalf().mapTrailStyle));
@@ -5084,6 +5090,7 @@ int main(int argc, char** argv) {
             if (what == "about") { out = ui->get_about_open() ? "1" : "0"; return std::string(); }
             return "shown.import|storePlugin|about, not " + name;
         }
+        if (name == "saved.note") { out = std::string(ui->get_saved_note()); return std::string(); }   // where the last screenshot went (the note over the view)
         if (name == "focus.place") { out = std::string(ui->global<FocusProbe>().get_place()); return std::string(); }   // which of the strip's and title bar's keyboard scopes took the focus last (drive fixes 2, item 9)
         if (name == "palette.count") { out = std::to_string(paletteActions.size()); return std::string(); }   // the command palette's rows for the query last typed (drive fixes 2, item 6)
         if (name == "palette.first") { out = paletteActions.empty() ? std::string() : std::string(paletteActions.front().kind) + " " + paletteActions.front().title; return std::string(); }

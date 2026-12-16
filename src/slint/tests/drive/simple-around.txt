@@ -1,0 +1,128 @@
+#! frames=900 size=1280x800 FOXSDR_SLINT_MENU=200:602;300:650;380:651;460:601;540:660 restart=simple-around-2.txt
+# simple-around (0.99.122, lane PI1): the things AROUND the Simple view's own faces, in the real window. A shortcut with nothing to show there does nothing; a menu entry, a layout or a search row whose
+# page lies behind the Simple view is shown in the Standard view with a key at the top that goes back (the saved choice stays Simple); Escape closes the vehicle notice; a saved screenshot says so.
+# The released 0.99.121 changed the mode on Ctrl+A with nothing to show it, opened Key bindings, Sky positions and the antenna calculator behind the view, and said nothing about a screenshot.
+20 press "View: Standard. Press to change it."
++8 press "Simple. Big buttons, the things most people do"
++15 state simple.state contains "view=simple"
+state mode != "AM"
+state running == 1
+# Tab never walks into the Standard controls the view covers (the released one went to Stop, the frequency counter, the mode list and the sliders first)
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
++2 key tab
++3 state focus.place != "stop"
+state focus.place != "counter"
+state focus.place != "slider:Squelch"
+state focus.place != "slider:VOLUME"
+# keys with nothing to show in the Simple view: the mode, a bank, the settings page
++1 key ctrl+a
++8 state mode != "AM"
++1 key f2
++8 state bank != "1"
++1 key f7
++8 state bank != "4"
+state simple.state contains "view=simple"
+# the App menu's Key bindings (tick 200): shown, with the way back
+215 state simple.state contains "view=standard"
+state bank == "4"
+expect "< Simple view" bottom <= "36"
++25 expect "Key bindings" bottom < "772"
++1 shot "simple-around-visit-key-bindings.png"
++1 press "< Simple view"
++10 state simple.state contains "view=simple"
+# Sky positions (tick 300) and the antenna calculator (tick 380)
+315 state simple.state contains "view=standard"
++1 shot "simple-around-visit-sky.png"
++1 press "< Simple view"
++10 state simple.state contains "view=simple"
+395 state simple.state contains "view=standard"
++1 press "< Simple view"
++10 state simple.state contains "view=simple"
+# About (tick 460) is a sheet OVER the view: no visit
+475 state simple.state contains "view=simple"
++1 key escape
+# the vehicle notice (tick 540) closes on Escape: the Stop / Start key, which the notice holds, works again
+555 key escape
++10 key ctrl+f2
++15 state running == 0
++1 key ctrl+f2
++15 state running == 1
+# a layout of the Layouts menu
++1 click "Layouts"
++8 click "Airband"
++15 state simple.state contains "view=standard"
++1 press "< Simple view"
++10 state simple.state contains "view=simple"
+# a saved screenshot says where it went
++1 key f12
++10 state saved.note contains "foxsdr-"
++1 shot "simple-around-saved.png"
+# the search box, by typing: and the run ends during the visit, which must not change the saved choice
++1 type "Find a setting, plugin, frequency or bookmark…" "Key bindings"
++4 key enter
++15 state simple.state contains "view=standard"
++1 shot "simple-around-visit-search.png"
