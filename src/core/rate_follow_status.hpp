@@ -135,7 +135,10 @@ struct RateSetOutcome {
 // carries no number: the rate is not part of what is reported.
 inline RateSetOutcome applySourceRate(cascade::source::IqSource& src, double requestedHz,
                                       const std::string& currentError,
-                                      bool explicitRequest = false, const char* why = nullptr) {
+                                      bool explicitRequest = false, const char* why = nullptr, double saidAskedHz = 0.0) {
+    // `saidAskedHz` (0.99.122): the rate the CALLER was asked for, when `requestedHz` is the listed rate chosen in its place (core/preset_rate.hpp). The
+    // panel's line and the refused-setting row speak of that one, exactly as when it was handed to the driver.
+    const double askedHz = saidAskedHz > 0.0 ? saidAskedHz : requestedHz;
     const std::string errBefore = src.lastError();
     const std::uint64_t refusalsBefore = cascade::core::radioreport::refusalSequence();
     RateSetOutcome out;
@@ -155,7 +158,7 @@ inline RateSetOutcome applySourceRate(cascade::source::IqSource& src, double req
             cascade::core::radioreport::noteRateApplied(&src, dev->driverKey(), out.landedHz);
         }
     }
-    if (out.ok && rateLandedElsewhere(requestedHz, out.landedHz)) {
+    if (out.ok && rateLandedElsewhere(askedHz, out.landedHz)) {
         if (const cascade::source::DeviceSource* dev = dynamic_cast<const cascade::source::DeviceSource*>(&src)) {
             std::unique_ptr<cascade::core::radioreport::ControlWhyScope> scope;
             if (why != nullptr) { scope = std::make_unique<cascade::core::radioreport::ControlWhyScope>(why); }
@@ -164,10 +167,10 @@ inline RateSetOutcome applySourceRate(cascade::source::IqSource& src, double req
         }
     }
     std::vector<double> supported;
-    if (out.ok && rateLandedElsewhere(requestedHz, out.landedHz)) {
+    if (out.ok && rateLandedElsewhere(askedHz, out.landedHz)) {
         if (const cascade::source::DeviceSource* dev = dynamic_cast<const cascade::source::DeviceSource*>(&src)) { supported = dev->supportedSampleRatesHz(); }
     }
-    out.sourceError = out.ok ? sourceErrorAfterRateSet(currentError, requestedHz, out.landedHz,
+    out.sourceError = out.ok ? sourceErrorAfterRateSet(currentError, askedHz, out.landedHz,
                                                        errBefore, errAfter, supported)
                              : errAfter;
     return out;
