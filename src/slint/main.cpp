@@ -439,15 +439,7 @@ int main(int argc, char** argv) {
             w.global<Theme>().set_cjk_family(ss(faces.family));
         };
         // SV1's saved Simple / Standard choice (store 2 of the chosen look, core/setup_look.hpp): told Simple (on) or Standard (off) by the one rule (windowmode::setMode); never told Classic.
-        ri.saveViewChoice = [&](cascade::core::setup::Look look) {
-            const bool simple = look == cascade::core::setup::Look::Simple;
-            if (simpleChoiceLive) { simpleChoiceLive(simple); return true; }
-            cascade::core::AppConfig half = duties.interfaceHalf();
-            const std::string text = foxsdr::simpleview::withSimpleChoice(half.view3d, simple);
-            if (text == half.view3d) { return true; }
-            half.view3d = text;
-            return duties.saveInterfaceHalf(half);
-        };
+        ri.saveViewChoice = [&](cascade::core::setup::Look look) { return foxsdr::setupwin::saveSetupViewChoice(duties, look, simpleChoiceLive); };
         return ri;
     };
     bool setupOffered = false, setupPlays = false;

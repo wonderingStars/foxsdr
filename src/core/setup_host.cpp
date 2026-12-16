@@ -278,6 +278,21 @@ bool readCurrentSettings(const std::string& configPath, const std::string& plugi
 
 void SetupHost::noteClosed() {
     if (mode_ == Mode::Setup && offering()) { (void)markSetupOffered(p_.settingsDir); }
+    else { keepLookOnClose(); }
+}
+
+// A NEW PERSON WHO CLOSES THE SETUP still gets a main window: in the look the Look page offers (flow_.look(): Simple until another is picked there). Nothing is written over a look chosen since by
+// other means (the window's own mode key, between two starts), and nothing for Classic: that is another program's window, the next start would open it, and the setup would never resume.
+void SetupHost::keepLookOnClose() {
+    if (mode_ != Mode::Setup || flow_.origin() != Origin::NewProfile || flow_.blocked() || flow_.finished() || flow_.look() == Look::Classic) { return; }
+    const std::string& path = p_.finish.configPath;
+    if (!lookPicked_ && !path.empty() && !readLookStoresFromFiles(path).uiLook.empty()) { return; }
+    LookPorts lp;
+    lp.configPath = path;
+    lp.saveUiLook = p_.finish.saveUiLook;
+    lp.saveViewChoice = p_.finish.saveViewChoice;
+    lp.saveWindowChoice = p_.finish.saveWindowChoice;
+    (void)setLook(flow_.look(), lp);
 }
 
 bool SetupHost::radioToRestore() const {
@@ -1406,9 +1421,12 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
         }
         return false;
     }
-    if (id == "loc.decline") {
+    if (id == "loc.decline") {   // a key at the foot of the page, not a choice on it: one press keeps nothing about the place and goes on
+        if (flow_.step() != Step::Location) { return false; }
         flow_.declineLocation();
-        return true;
+        const bool ok = flow_.next();
+        syncStep();
+        return ok;
     }
     if (id == "plug.all") {
         if (!flow_.chooseInstallAll()) { return false; }
@@ -1440,6 +1458,7 @@ bool SetupHost::act(const std::string& idIn, int arg, const std::string& text) {
         Look l;
         if (!lookFromWord(text, l)) { return false; }
         flow_.chooseLook(l);
+        lookPicked_ = true;
         return true;
     }
     if (id == "privacy") {
