@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <mutex>
 #include <thread>
 
 #include "core/app_commands.hpp"
@@ -326,6 +327,38 @@ std::string rowOfStick(EngineIo& io, const sc::Candidate& c, const std::function
 
 }  // namespace
 
+namespace {
+
+// WHAT EACH RADIO ID OF THIS RUN'S SETUP WAS OPENED AS. The pick at the end of setup is made through another EngineIo, so it is kept here. In memory only.
+struct Tested {
+    sc::Candidate radio;
+    std::function<std::optional<std::vector<StickRow>>(const std::string&)> stickRows;
+};
+std::mutex g_testedMutex;
+std::map<std::string, Tested> g_tested;
+
+std::string radioIdOf(const sc::Candidate& c) {   // the form of core::setup::radioIdsFor
+    char id[96];
+    std::snprintf(id, sizeof(id), "%s:%04x:%04x:%d", c.family.c_str(), static_cast<unsigned>(c.vid), static_cast<unsigned>(c.pid), c.twin);
+    return id;
+}
+
+}  // namespace
+
+std::string rowForRadioId(EngineIo& io, const std::string& radioId) {
+    Tested tested;
+    {
+        const std::lock_guard<std::mutex> lock(g_testedMutex);
+        const auto it = g_tested.find(radioId);
+        if (it != g_tested.end()) { tested = it->second; }
+    }
+    if (!tested.radio.family.empty()) { return rowOfStick(io, tested.radio, tested.stickRows); }
+    const std::size_t first = radioId.find(':');
+    const std::size_t last = radioId.rfind(':');
+    if (first == std::string::npos || last == first) { return std::string(); }
+    return rowFor(io, radioId.substr(0, first), std::atoi(radioId.c_str() + last + 1));
+}
+
 sc::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt) {
     sc::Hooks h;
     h.platform = sc::Platform::Windows;
@@ -373,6 +406,10 @@ sc::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt) {
     const std::function<std::optional<std::vector<StickRow>>(const std::string&)> stickRows =
         opt.stickRows ? opt.stickRows : std::function<std::optional<std::vector<StickRow>>(const std::string&)>(&stickRowsFromBus);
     auto scanned = std::make_shared<bool>(false);
+    {
+        const std::lock_guard<std::mutex> lock(g_testedMutex);
+        g_tested.clear();
+    }
 
     h.open = [io, stickRows, scanned, opt](const sc::Candidate& c) {
         sc::OpenResult r;
@@ -380,6 +417,10 @@ sc::Hooks makeEngineHooks(std::shared_ptr<EngineIo> io, EngineHookOptions opt) {
             *scanned = true;
             send(*io, cmd(FOXAPP_OP_SCAN_NATIVE_ONLY));   // the native walk only: it opens nothing and never starts the vendor search
             sleepFor(*io, 400);
+        }
+        {
+            const std::lock_guard<std::mutex> lock(g_testedMutex);
+            g_tested[radioIdOf(c)] = Tested{c, stickRows};
         }
         const std::string id = rowOfStick(*io, c, stickRows);
         if (id.empty()) {

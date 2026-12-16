@@ -125,14 +125,9 @@ private:
     std::shared_ptr<cascade::core::PluginRepo> repo_;
 };
 
-// "<family>:<vid>:<pid>:<n>" is the n-th radio of that family in the engine's own list: select it.
+// "<family>:<vid>:<pid>:<n>" is setup's name for a radio it tested: select that one's row.
 void selectRadioById(EngineIo& io, const std::string& radioId) {
-    const std::size_t first = radioId.find(':');
-    const std::size_t last = radioId.rfind(':');
-    if (first == std::string::npos || last == first) { return; }
-    const std::string family = radioId.substr(0, first);
-    const int nth = std::atoi(radioId.c_str() + last + 1);
-    const std::string row = rowFor(io, family, nth);
+    const std::string row = rowForRadioId(io, radioId);
     if (row.empty()) { return; }
     FoxCommand c{};
     c.structSize = sizeof(c);

@@ -71,6 +71,10 @@ cascade::core::setupcheck::ListenResult listenWith(EngineIo& io, int look);
 // The row of the n-th radio of `family` in the DEVICES list ("" when none): its SELECT_SOURCE text (the row's fact fact.source.id.<id>).
 std::string rowFor(EngineIo& io, const std::string& family, int nth);
 
+// The row of the radio this run's setup calls `radioId` ("rtlsdr:0bda:2838:1"), in the program's list now ("" = none): the stick that was tested, never another. An id
+// nothing was opened for goes by its place in its family.
+std::string rowForRadioId(EngineIo& io, const std::string& radioId);
+
 // THE CHOSEN SOUND OUTPUT, applied through the engine's own AUDIO_DEVICE command (0.99.121 join, from lane SW1's gap): the engine's list of sound outputs (FOXAPI_LIST_AUDIO_DEVICES) is read, the
 // device with exactly this name is found, and the number the engine gave it (value[0], what AUDIO_DEVICE takes) is sent. False, and nothing sent, for an empty name (the Windows default stands),
 // a name the engine does not list, or an engine with no list.

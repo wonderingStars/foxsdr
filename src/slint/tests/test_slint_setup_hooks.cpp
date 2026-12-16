@@ -25,6 +25,7 @@
 #include "core/config.hpp"
 #include "core/engine_vocab.hpp"   // kNativeRowBase
 #include "core/radio_setup.hpp"
+#include "core/setup_host.hpp"
 #include "core/setup_radio_check.hpp"
 #include "setup_win_hooks.hpp"
 #include "test_check.hpp"
@@ -412,6 +413,60 @@ void testAStickTheListDoesNotHoldYetIsLookedForAgain() {
     CHECK(opened(h2, never, c[1], "2C1A9F0").empty());
 }
 
+// ---- AND THE ONE PICKED AT THE END OF SETUP IS THAT STICK ---------------------------------------------------------------------------------------------------
+using foxsdr::setupwin::rowForRadioId;
+
+std::vector<std::string> radioIds(const std::vector<sc::Candidate>& candidates) {
+    std::vector<sc::RadioEntry> entries;
+    for (const sc::Candidate& c : candidates) {
+        sc::RadioEntry e;
+        e.radio = c;
+        entries.push_back(e);
+    }
+    return cascade::core::setup::radioIdsFor(entries);
+}
+
+void testThePickAtTheEndIsTheStickThatWasTested() {
+    rs::Inventory inv;
+    rtl(inv, kA, true);
+    rtl(inv, kB, true);
+    const std::vector<sc::Candidate> c = candidatesOf(inv);
+    if (c.size() != 2) { CHECK(c.size() == 2); return; }
+    const std::vector<std::string> ids = radioIds(c);
+    ListEngine e;
+    e.ids = {kRowB, kRowA};
+    auto present = std::make_shared<std::vector<StickRow>>(std::vector<StickRow>{{kB, kRowB}, {kA, kRowA}});
+    foxsdr::setupwin::EngineHookOptions o;
+    const std::shared_ptr<EngineIo> io = e.io();
+    o.nowMs = [io] { return io->nowMs(); };
+    o.stickRows = [present](const std::string&) { return Sticks(*present); };
+    const sc::Hooks h = foxsdr::setupwin::makeEngineHooks(io, o);
+    CHECK(opened(h, e, c[1]) == kRowB);
+    CHECK(opened(h, e, c[0]) == kRowA);
+    CHECK(rowForRadioId(*e.io(), ids[1]) == kRowB);   // (another EngineIo, as the end of setup uses)
+    CHECK(rowForRadioId(*e.io(), ids[0]) == kRowA);
+    present->erase(present->begin());                  // the second is pulled out before setup is finished
+    CHECK(rowForRadioId(*e.io(), ids[1]).empty());
+}
+
+void testTwoModelsOfOneFamilyAtTheEnd() {
+    const std::string other = "USB\\VID_0BDA&PID_2832\\77";
+    rs::Inventory inv;
+    node(inv, 0x0bda, 0x2832, other, "", "WinUSB");
+    rtl(inv, kA, true);
+    const std::vector<sc::Candidate> c = candidatesOf(inv);
+    if (c.size() != 2) { CHECK(c.size() == 2); return; }
+    const std::vector<std::string> ids = radioIds(c);
+    CHECK(ids[0] != ids[1]);
+    ListEngine e;
+    e.ids = {"rtlsdr:serial=77", kRowA};
+    const sc::Hooks h = hooksOver(e.io(), Sticks({{other, "rtlsdr:serial=77"}, {kA, kRowA}}));
+    CHECK(opened(h, e, c[0]) == "rtlsdr:serial=77");
+    CHECK(opened(h, e, c[1]) == kRowA);
+    CHECK(rowForRadioId(*e.io(), ids[1]) == kRowA);
+    CHECK(rowForRadioId(*e.io(), ids[0]) == "rtlsdr:serial=77");
+}
+
 // ---- the radio an existing person has, put back after a check (0.99.122) ---------------------------------------------------------------------------------------------------------
 struct SourceEngine {
     std::int64_t now = 0;
@@ -543,6 +598,8 @@ int main() {
     testAnotherFamilyBetweenTwoSticks();
     testAStickThatHasGoneIsNotReplacedByAnother();
     testAStickTheListDoesNotHoldYetIsLookedForAgain();
+    testThePickAtTheEndIsTheStickThatWasTested();
+    testTwoModelsOfOneFamilyAtTheEnd();
     testNothingOnTheAir();
     testAStationIsHeard();
     testALookCutShortIsUndecided();
