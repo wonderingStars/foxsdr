@@ -266,6 +266,9 @@ target_compile_definitions(test_slint_duties PRIVATE FOXSDR_SLINT_SOURCE_DIR="${
 add_test(NAME test_slint_duties COMMAND test_slint_duties)
 set_tests_properties(test_slint_duties PROPERTIES LABELS "slint" TIMEOUT 120)
 
+# CLOSING THE SETUP (0.99.122), in a folder of its own: its build writes setup_window.h, which the program's own folder must never hold (setup_win_publish.hpp takes that header in place of main.h).
+add_subdirectory(tests/setup_close)
+
 # THE SCREEN'S LISTS ARE THE SELECTED RADIO'S (screen stage S6, B1; docs/multi-radio-records/screen-s6.md): the real engine, a fake RTL-SDR as radio 2, and the host's own list reader (host_logic.cpp
 # readListFor), without a window. Built here for the reason test_slint_duties is: it needs the engine library, and tests/CMakeLists.txt registers only what needs nothing but the Slint SDK.
 add_executable(test_slint_lists_engine tests/test_slint_lists_engine.cpp host_logic.cpp)

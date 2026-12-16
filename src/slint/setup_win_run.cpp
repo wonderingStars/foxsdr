@@ -282,7 +282,12 @@ bool SetupSession::start() {
     p.finish.configPath = in.configPath;
     p.finish.storePackage = packaged;
     p.finish.saveViewChoice = in.saveViewChoice;
-    p.finish.saveUiLook = [api = in.api, s = in.session](cs::Look l) { return saveUiLookLive(api, s, l); };
+    p.finish.saveUiLook = [api = in.api, s = in.session, own = in.saveViewChoice](cs::Look l) {
+        const bool ok = saveUiLookLive(api, s, l);
+        // Classic reaches no view writer by the look's rule, yet the program's own copy of the settings must carry the word too, or its next save puts the old one back.
+        if (l == cs::Look::Classic && own) { (void)own(l); }
+        return ok;
+    };
     p.finish.setPosition = [api = in.api, s = in.session](double lat, double lon) { return setPositionLive(api, s, lat, lon); };
     p.finish.applyToEngine = [api = in.api, s = in.session](const cs::SetupOutcome& o) { return applyToEngine(api, s, o); };
     // AN EXISTING PERSON (the one offer after an update, or "run the setup again"): the setup starts from what they have, and changes only what they change
