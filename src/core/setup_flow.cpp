@@ -369,6 +369,13 @@ bool markFirstSoundAnswered(const fs::path& dir) {
     return writeAtomic(dir / kSetupFile, j.dump(2, ' ', false, json::error_handler_t::replace));
 }
 
+bool setupWasShown(const fs::path& dir) {
+    std::error_code ec;
+    if (fs::exists(dir / kSetupOfferedFile, ec)) { return true; }
+    json j;
+    return readAnswers(dir, j) && (j.contains("step") || jget<std::string>(j, "status", "") == kStatusDone);
+}
+
 SetupNeed setupNeed(const fs::path& dir) {
     std::error_code ec;
     if (fs::exists(dir / kSetupOfferedFile, ec)) { return SetupNeed::NotNeeded; }          // offered once: never again by itself

@@ -182,6 +182,9 @@ inline constexpr const char* kSetupOfferedFile = "setup-offered";
 bool markSetupOffered(const std::filesystem::path& settingsDir);
 // The question the program asks at every start, before it opens its window.
 SetupNeed setupNeed(const std::filesystem::path& settingsDir);
+// THE SETUP HAS BEEN ON THIS PROFILE'S SCREEN (0.99.122): finished, skipped, "Not now" or closed early. The record a start writes for a new profile before anything is shown
+// has no step and does not count; the setup itself writes its step as soon as its first radio check has run.
+bool setupWasShown(const std::filesystem::path& settingsDir);
 // WHOSE PROFILE THIS IS, DECIDED ONCE (0.99.122): the restore that finds nothing of a person's here writes this record before anything else of the run can write into the
 // folder, so every later setupNeed() answers Resume - whatever settings file has appeared since. Writes nothing over a record that is there.
 bool markNewProfile(const std::filesystem::path& settingsDir);
