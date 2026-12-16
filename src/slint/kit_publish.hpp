@@ -411,6 +411,7 @@ private:
     std::map<std::string, std::int64_t> fedSince_;      // lane E36: by module file, the tick (nowMs_) from which the window has seen it fed without a break; erased when it is not fed
     std::string envSpec_;
     bool envApplied_ = false;
+    std::string faceNewestFirst_;                                     // Simple's text page: the plugin whose lines it lists newest on top ("" none)
     bool simpleMenus_ = false;                                        // setMenus; false until the host says (Expert is what the publisher always did)
     std::function<void(bool)> menusSink_;
     std::string simpleSearch_;

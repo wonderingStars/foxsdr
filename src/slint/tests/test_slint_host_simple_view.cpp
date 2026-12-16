@@ -623,6 +623,32 @@ void toolsUnderMore() {
     CHECK(byRunId(s, "effect-chain") == nullptr && byRunId(s, "adsb-decoder") != nullptr && s.back().id == kMoreId);
 }
 
+// WHICH PAGE each plugin gets, from what it declares (the capability words read from the 111 modules of the test set, the categories from the catalogue)
+void pagePerPlugin() {
+    using foxsdr::slintkit::Section;
+    constexpr std::uint32_t D = CASCADE_CAP_DECODER, Q = CASCADE_CAP_IQ_DECODER, I = CASCADE_CAP_IMAGE_DECODER, M = CASCADE_CAP_TRACK_SOURCE, P = CASCADE_CAP_PANEL, G = CASCADE_CAP_INSTRUMENT, A = CASCADE_CAP_AUDIO_OUT;
+    struct Want { const char* id; std::uint32_t caps; const char* category; Section page; };
+    const Want wants[] = {
+        {"adsb-decoder", Q | M, "aircraft", Section::Map},          {"uat-978", Q | M, "aircraft", Section::Map},
+        {"ais-decoder", Q | M | P, "marine", Section::Map},         {"radiosonde-decoder", Q | M | P, "satellites-weather", Section::Map},
+        {"radar-sweep", Q | M | P, "aircraft", Section::Map},       {"satellites", M | P, "satellites-weather", Section::Map},
+        {"radiosonde-decoder", Q | M | P, "", Section::Map},        // no catalogue record (a hand-fitted module)
+        {"dab", Q | I | M | P | A, "broadcast", Section::Table},    {"dab", Q | I | M | P | A, "", Section::Table},
+        {"pocsag-decoder", D | M | P, "meters-paging", Section::Table}, {"ft8-decoder", D | M | P, "broadcast", Section::Table},
+        {"gsm-broadcast", Q | M | P, "broadcast", Section::Table},  {"lora-monitor", Q | M | P, "meters-paging", Section::Table},
+        {"acars-decoder", D | Q | M | G, "aircraft", Section::Instrument}, {"navtex-dsc-decoder", D | M | G, "marine", Section::Instrument},
+        {"apt-decoder", I, "satellites-weather", Section::Picture}, {"sstv-decoder", I, "broadcast", Section::Picture},
+        {"ccir-selcall", D, "marine", Section::Output},             {"m17-decoder", D | M, "broadcast", Section::Output},
+        {"lte-cell-search", Q, "broadcast", Section::Output},
+    };
+    for (const Want& w : wants) {
+        PluginRow r = row(w.id, (std::string(w.id) + "-1.0.0.dll").c_str(), w.id, w.caps);
+        r.category = w.category;
+        const Section got = faceSectionOf(r);
+        CHECKV(got == w.page, "%s (%s): page %s, want %s", w.id, w.category, foxsdr::slintkit::sectionWord(got), foxsdr::slintkit::sectionWord(w.page));
+    }
+}
+
 void switching() {
     std::vector<PluginRow> rows = fullSet(8);   // [0] ADS-B, [1] AIS, [2] ACARS, all AUTO and asleep
     const std::string adsb = rows[0].file, acars = rows[2].file;
@@ -911,6 +937,7 @@ int main() {
     soundNotePlace();
     everydayWords();
     toolsUnderMore();
+    pagePerPlugin();
     lookingAround();
     meter();
     meterOnNarrowCaptures();

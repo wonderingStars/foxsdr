@@ -470,7 +470,8 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
     const bool haveHome = (state.flags & FOXAPI_RX_POSITION_SET) != 0u;
     const bool askPlace = faceNeedsPlace(kind, section) && !haveHome;
     int index = kit_.faceIndex(row.file, section);
-    if (index < 0) { index = kit_.faceOpen(row.file, section, kind == FaceKind::Aircraft); }
+    // the text page is one page for every plugin in Standard: asked every time, so that it lists this plugin's lines, newest on top
+    if (index < 0 || section == foxsdr::slintkit::Section::Output) { index = kit_.faceOpen(row.file, section, kind == FaceKind::Aircraft); }
     std::string sig = "plugin|" + row.file + "|" + std::to_string(index) + "|" + (running ? "r" : "s") + (key == foxsdr::slintkit::SimpleKey::None ? "n" : "") + (askPlace ? "?" : "");
     if (changed("face", sig)) {
         g.set_face(kind == FaceKind::Aircraft ? 1 : 2);

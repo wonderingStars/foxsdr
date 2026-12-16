@@ -54,10 +54,21 @@ FaceKind faceKindOf(const PluginRow& r) {
     return id.rfind("adsb", 0) == 0 ? FaceKind::Aircraft : FaceKind::Generic;
 }
 
+// A MAP ONLY WHERE POSITIONS ARE THE RESULT (0.99.122; a map came first for anything that declared one, so DAB, ACARS, POCSAG and FT8 showed an empty world). It declares a map, does not turn audio into
+// text, draw an instrument or a picture or play sound, and the catalogue does not file it under paging and meters or broadcast (no record: the declarations decide).
+static bool positionsFirst(const PluginRow& r) {
+    constexpr std::uint32_t kElsewise = CASCADE_CAP_DECODER | CASCADE_CAP_INSTRUMENT | CASCADE_CAP_IMAGE_DECODER | CASCADE_CAP_AUDIO_OUT;
+    return (r.caps & CASCADE_CAP_TRACK_SOURCE) != 0u && (r.caps & kElsewise) == 0u && r.category != "meters-paging" && r.category != "broadcast";
+}
+
 Section faceSectionOf(const PluginRow& r) {
     const std::vector<Section> have = slintkit::sectionsOf(r, false);
-    for (const Section want : {Section::Map, Section::Picture, Section::Instrument, Section::Table, Section::Output}) {
-        if (std::find(have.begin(), have.end(), want) != have.end()) { return want; }
+    const auto has = [&](Section s) { return std::find(have.begin(), have.end(), s) != have.end(); };
+    if (positionsFirst(r) && has(Section::Map)) { return Section::Map; }
+    // something a person listens to (DAB, DMR, HD Radio) is its list of stations or calls; any other: its picture, instrument or table, else its decoded lines, else whatever map it has
+    if ((r.caps & CASCADE_CAP_AUDIO_OUT) != 0u && has(Section::Table)) { return Section::Table; }
+    for (const Section want : {Section::Picture, Section::Instrument, Section::Table, Section::Output, Section::Map}) {
+        if (has(want)) { return want; }
     }
     return Section::About;
 }
