@@ -39,6 +39,7 @@ public:
     bool feed(const float* bins, std::size_t n, double nowS);
     const std::vector<float>& row() const { return row_; }
     void reset() { acc_.clear(); row_.clear(); lastS_ = -1e18; lines_ = 0; }
+    void dropPending() { acc_.clear(); }   // the view moved: what was gathered for the next line is of the old one
     std::uint64_t lines() const { return lines_; }
 private:
     double lps_ = 0.0;
