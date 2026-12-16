@@ -4279,6 +4279,10 @@ int main(int argc, char** argv) {
                         moment.foundNoRadio = signalBank.setupFoundNoRadio();
                         moment.programLaunches = signalBank.programLaunches();
                     }
+                    if (moment.foundNoRadio && signalBank.setupNoRadioOnUsb() && !setupDir.empty() && cascade::core::setup::setupWasShown(std::filesystem::path(setupDir))) {
+                        moment.noRadioOnUsb = moment.setupShown = setupAutoDone = true;   // the Classic window's rule: after the setup, "no radio at all" is not news
+                        cascade::core::diagLogf("radio setup: not opened on its own - no radio on the USB ports, and the first-time setup has been finished or closed here");
+                    }
                     if (foxsdr::slintsetup::openByItself(moment)) {
                         setupAutoDone = true;
                         ui->global<SignalEvents>().invoke_source_setup();   // the route the RADIO SETUP key takes
