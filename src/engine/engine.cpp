@@ -1714,6 +1714,9 @@ void Engine::pollAudioHealth() {
     (void)requestAudioOpen(target, true, /*wait=*/false);
 }
 
+// Which Windows interface listed an output, as the settings file says it (AudioDevice::windowsInterface).
+static const char* audioInterfaceName(int windowsInterface) { return windowsInterface == 1 ? "mme" : windowsInterface == 2 ? "wasapi" : ""; }
+
 bool Engine::requestAudioOpen(int deviceIndex, bool recovery, bool wait) {
     const int tag = recovery ? kAudioOpenByWatchdog : kAudioOpenByUser;
     const cascade::gui::AudioOpen::Outcome outcome = wait ? rx().audioOpen_.request(deviceIndex, tag) : rx().audioOpen_.requestNoWait(deviceIndex, tag);
@@ -11681,6 +11684,12 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
             for (int i = 0; i < static_cast<int>(devices_.size()); ++i) {
                 if (devices_[static_cast<std::size_t>(i)].index != c.ival[0]) { continue; }
                 deviceIndex_ = i;
+                // Remembered for the next start (0.99.122). The Sound Mapper is "Windows default": no choice. An added radio's own output is not this setting.
+                if (scopedSlot() == 0) {
+                    const cascade::sink::AudioDevice& d = devices_[static_cast<std::size_t>(i)];
+                    audioOutputName_ = d.soundMapper ? std::string() : d.name;
+                    audioOutputInterface_ = d.soundMapper ? std::string() : std::string(audioInterfaceName(d.windowsInterface));
+                }
                 // Through audioOpen_, never straight at the sink: waveOutOpen
                 // has no timeout (the 0.96.4 field hang).
                 (void)requestAudioOpen(static_cast<int>(c.ival[0]), false);
@@ -12529,6 +12538,17 @@ void Engine::applyConfig(const cascade::core::AppConfig& cfg) {
     // The audio buffer (0.99.73): a fixed value is applied at once, before the
     // first prime has had time to matter; AUTOMATIC leaves the 120 ms start.
     setAudioBufferMs(cfg.audioBufferMs);
+    // The output the person chose (0.99.122), by name and interface: the first that matches. Not there (unplugged): the Windows default plays, as it
+    // does already, nothing is said, and the choice stays saved.
+    audioOutputName_ = cfg.audioOutputName;
+    audioOutputInterface_ = cfg.audioOutputInterface;
+    for (int i = 0; !audioOutputName_.empty() && i < static_cast<int>(devices_.size()); ++i) {
+        const cascade::sink::AudioDevice& d = devices_[static_cast<std::size_t>(i)];
+        if (d.name != audioOutputName_ || audioOutputInterface_ != audioInterfaceName(d.windowsInterface)) { continue; }
+        deviceIndex_ = i;
+        (void)requestAudioOpen(d.index, false);
+        break;
+    }
     // THE DEPTH AUTOMATIC REACHED LAST TIME (audioBufferAutoMs): an AUTOMATIC session starts there
     // - never below the 120 ms it would start at, never above 960 - so a slow computer does not
     // pay the same bad minutes at every launch. A fixed setting ignores it (and keeps it for the
@@ -13222,6 +13242,8 @@ void Engine::fillConfig(cascade::core::AppConfig& cfg) {
     // Each radio's Auto gain switch (0.99.73) and manual gain (0.99.75): kept in the radio's own map, open now or not.
     // The audio buffer: the chosen value (0 = AUTOMATIC) and the depth automatic reached (0.99.73).
     cfg.audioBufferMs = audioBufferMs_;
+    cfg.audioOutputName = audioOutputName_;
+    cfg.audioOutputInterface = audioOutputInterface_;
     cfg.audioBufferAutoMs = rx().audioBufferAutoMs_;
     // The crystal correction (0.99.56): the switch and every radio's value.
     cfg.ppmCorrection = ppmCorrectionOn_;

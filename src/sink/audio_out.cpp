@@ -134,7 +134,14 @@ AudioOut::~AudioOut() {
     if (paOk_) { paTerminateShared(); }
 }
 
+namespace {
+std::atomic<const std::vector<AudioDevice>*> g_testOutputs{nullptr};   // setOutputListForTest
+}
+
+void AudioOut::setOutputListForTest(const std::vector<AudioDevice>* list) { g_testOutputs.store(list); }
+
 std::vector<AudioDevice> AudioOut::listOutputDevices() {
+    if (const std::vector<AudioDevice>* list = g_testOutputs.load(); list != nullptr && nullAudioRequested()) { return *list; }
     std::vector<AudioDevice> devices;
     if (!paOk_) { return devices; }
     // NEVER WHILE AN OPEN IS IN PROGRESS. Enumeration is a PortAudio call and
@@ -259,7 +266,13 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
         const PaDeviceInfo* device = (wanted >= 0 && wanted < Pa_GetDeviceCount())
                                          ? Pa_GetDeviceInfo(wanted)
                                          : nullptr;
-        if (deviceIndex >= 0 && (device == nullptr || device->maxOutputChannels < channels)) {
+        const AudioDevice* standIn = nullptr;
+        if (const std::vector<AudioDevice>* list = g_testOutputs.load(); list != nullptr && deviceIndex >= 0) {
+            for (const AudioDevice& d : *list) {
+                if (d.index == deviceIndex) { standIn = &d; }
+            }
+            if (standIn == nullptr) { return refuse("no such output device", SoundReason::NoDevice); }
+        } else if (deviceIndex >= 0 && (device == nullptr || device->maxOutputChannels < channels)) {
             return refuse("no such output device", SoundReason::NoDevice);
         }
         closeLocked();
@@ -268,8 +281,9 @@ bool AudioOut::openLocked(int deviceIndex, double sampleRateHz, int channels, Op
         openedRequested_ = deviceIndex;
         // The device's name is remembered as it would be (recoveryDeviceIndex
         // pairs a number with it); like every device name it is never logged.
-        openedName_ = (device != nullptr && device->name != nullptr) ? std::string(device->name)
-                                                                     : std::string();
+        openedName_ = standIn != nullptr ? standIn->name
+                      : (device != nullptr && device->name != nullptr) ? std::string(device->name)
+                                                                       : std::string();
         channels_ = channels;   // before the thread: pullBlock() reads it
         openedHostApi_ = kNullAudioApi;
         running_ = true;

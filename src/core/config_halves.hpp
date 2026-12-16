@@ -78,6 +78,8 @@ struct ConfigFieldInfo {
     X(squelchAuto,             Engine,    false) \
     X(volume,                  Engine,    false) \
     X(audioBufferMs,           Engine,    false) \
+    X(audioOutputName,         Engine,    false) \
+    X(audioOutputInterface,    Engine,    false) \
     X(audioBufferAutoMs,       Engine,    false) \
     X(dbMin,                   Shared,    false) \
     X(dbMax,                   Shared,    false) \

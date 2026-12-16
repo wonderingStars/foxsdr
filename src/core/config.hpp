@@ -489,6 +489,11 @@ struct AppConfig {
     // (sink::audioLeadAfterQuietMinutes); 120, 240, 480 or 960 is a FIXED buffer
     // that never steps. Anything else on load becomes 0.
     int audioBufferMs = 0;
+    // THE OUTPUT THE PERSON CHOSE (0.99.122): its name and which Windows interface listed it ("mme" or "wasapi"), never its number, which changes.
+    // Both empty - also what a file without them says - is "no choice": the Windows default, followed. A saved output that is not there stays saved.
+    // The name stays in this file: it goes into no log line and no report.
+    std::string audioOutputName;
+    std::string audioOutputInterface;
     // THE DEPTH AUTOMATIC HAD REACHED (0.99.73, a follow-up to the item above): written when a
     // minute's starved callbacks deepened the buffer - and lowered again, since 0.99.83, when a
     // quiet quarter hour stepped the buffer back down (at the 120 ms floor it is 0 once more) - so
