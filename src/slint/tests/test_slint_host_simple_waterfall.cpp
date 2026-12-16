@@ -149,7 +149,7 @@ void whatARadioCanReceive() {
         const Reach r = reachOf(kB200);
         CHECK(!amReachable(r, gb));
         const std::string why = amRefusal(r, gb);
-        CHECKV(why.find("70") != std::string::npos && why.find("AM") != std::string::npos, "%s", why.c_str());
+        CHECKV(why == "This radio cannot receive AM.", "%s", why.c_str());   // plain: no frequencies or driver words in Simple
     }
     {   // a HackRF starts at 1 MHz: the top of the AM band is reachable
         const Reach r = reachOf(rangeOf(1.0e6, 6.0e9));
@@ -157,9 +157,9 @@ void whatARadioCanReceive() {
     }
     {   // an RTL-SDR that is not a V4, direct sampling left automatic: the driver REFUSES a tune below 24 MHz (rtlsdr_source.cpp setCenterFrequencyHz; seen on a real Blog V4L, 15 Dec 2026)
         const Reach r = reachOf(rangeOf(24.0e6, 1766.0e6, 0));
-        CHECK(!amReachable(r, gb) && !r.directSampling && r.directOff);
+        CHECK(!amReachable(r, gb) && !r.directSampling);
         const std::string why = amRefusal(r, gb);
-        CHECKV(why.find("24") != std::string::npos && why.find("direct sampling") != std::string::npos, "%s", why.c_str());
+        CHECKV(why == "This radio cannot receive AM.", "%s", why.c_str());
     }
     {   // ...switched to the Q branch by hand (the driver's range is then 100 kHz to 14.4 MHz)
         const Reach r = reachOf(rangeOf(100000.0, 14.4e6, 3));
@@ -171,9 +171,9 @@ void whatARadioCanReceive() {
     }
     {   // ...and switched off: it cannot, and the sentence says what would change that
         const Reach r = reachOf(rangeOf(24.0e6, 1766.0e6, 1));
-        CHECK(!amReachable(r, gb) && r.directOff);
+        CHECK(!amReachable(r, gb));
         const std::string why = amRefusal(r, gb);
-        CHECKV(why.find("direct sampling") != std::string::npos, "%s", why.c_str());
+        CHECKV(why == "This radio cannot receive AM.", "%s", why.c_str());
     }
     {   // a 125 MHz up-converter in front of a radio that starts at 24 MHz: the whole AM band is on the air for it
         ReachIn in = rangeOf(24.0e6, 1766.0e6, 1);
@@ -483,7 +483,7 @@ void aRadioWithoutAm() {
     CHECK(r.in.demod == kDemodWfm && std::fabs(r.in.tunedHz - 94.8e6) < 1.0);
     CHECK(c.view().band == BandKind::Fm && c.view().lit == 1);
     CHECK_NEAR(c.view().window.loHz, before.loHz, 1.0);
-    CHECKV(c.view().note.find("70") != std::string::npos, "%s", c.view().note.c_str());
+    CHECKV(c.view().note == "This radio cannot receive AM.", "%s", c.view().note.c_str());
     CHECK(c.chooseBand(BandKind::Fm).empty() && c.view().note.empty());   // already on FM: the sentence goes at once, not at the next tick
     r.apply(c.chooseBand(BandKind::Am));
     r.apply(c.chooseBand(BandKind::Fm));
@@ -506,7 +506,7 @@ void amByDirectSamplingSaysSo() {
     r.apply(c.chooseBand(BandKind::Am));
     r.run(c, 0.5);
     CHECK(c.view().band == BandKind::Am);
-    CHECKV(c.view().note.find("direct sampling") != std::string::npos, "%s", c.view().note.c_str());
+    CHECKV(c.view().note == "If you hear only hiss, this radio cannot receive AM.", "%s", c.view().note.c_str());
     CHECK(r.in.centreHz >= 100000.0 && r.in.centreHz <= 14.4e6);
     // left on automatic the driver refuses the whole AM band: the key says so and nothing is tuned
     Controller c2(regionFor("GB"));
@@ -515,7 +515,7 @@ void amByDirectSamplingSaysSo() {
     r2.run(c2, 0.5);
     CHECK(!c2.view().amOk);
     CHECK(c2.chooseBand(BandKind::Am).empty());
-    CHECKV(c2.view().note.find("24") != std::string::npos, "%s", c2.view().note.c_str());
+    CHECKV(c2.view().note == "This radio cannot receive AM.", "%s", c2.view().note.c_str());
 }
 
 void theRadioStops() {
@@ -692,38 +692,53 @@ void amStationsAreFound() {
     AmFinder f;
     std::vector<float> bins(2048, -80.0f);
     const double centre = 1066500.0, lo = centre - kRate / 2, bin = kRate / 2048.0;
-    const auto put = [&](double hz, float db) { bins[static_cast<std::size_t>((hz - lo) / bin)] = db; };
-    put(720000.0, -45.0f);
-    put(1215000.0, -30.0f);
-    for (int i = 0; i < 2; ++i) { f.addFrame(bins.data(), bins.size(), centre, kRate, gb); }
-    CHECK(f.listed().empty());                 // two frames are not enough
-    f.addFrame(bins.data(), bins.size(), centre, kRate, gb);
+    const auto put = [&](std::vector<float>& v, double hz, float db) { v[static_cast<std::size_t>((hz - lo) / bin)] = db; };
+    const auto feed = [&](AmFinder& to, const std::vector<float>& v, int frames) { for (int i = 0; i < frames; ++i) { to.addFrame(v.data(), v.size(), centre, kRate, gb); } };
+    put(bins, 720000.0, -45.0f);
+    put(bins, 1215000.0, -30.0f);
+    feed(f, bins, 44);
+    CHECK(f.listed().empty());                 // a second and a half is listened to before anything is called a station
+    feed(f, bins, 1);
     const std::vector<Known> k = f.listed();
     CHECKV(k.size() == 2, "%zu", k.size());
     CHECK(!k.empty() && std::fabs(k.front().hz - 720000.0) < 1.0 && std::fabs(k.back().hz - 1215000.0) < 1.0);
     CHECK(k.size() == 2 && k[1].snrDb > k[0].snrDb);
     AmFinder quiet;
-    std::vector<float> noise(2048, -80.0f);
-    for (int i = 0; i < 6; ++i) { quiet.addFrame(noise.data(), noise.size(), centre, kRate, gb); }
+    feed(quiet, std::vector<float>(2048, -80.0f), 90);
     CHECK(quiet.listed().empty());
     f.addFrame(nullptr, 0, centre, kRate, gb);
+    // INTERFERENCE, as a real Blog V4L showed it on 16 Dec 2026: the top of the band is noisier than the rest and carries a comb that comes and goes. None of it is a
+    // station; a steady carrier elsewhere still is.
+    AmFinder dirty;
+    for (int frame = 0; frame < 90; ++frame) {
+        std::vector<float> v(2048, -80.0f);
+        for (std::size_t i = 0; i < v.size(); ++i) {
+            const double at = lo + static_cast<double>(i) * bin;   // the noisy part is the top of the band only
+            if (at > 1380000.0 && at < 1630000.0) { v[i] = -64.0f + static_cast<float>((i * 7919u + static_cast<unsigned>(frame) * 104729u) % 9u); }
+        }
+        /* present in the last frame of each block, so one frame alone would be fooled */ if (frame % 3 == 2) { for (double hz = 1386000.0; hz <= 1602000.0; hz += 18000.0) { put(v, hz, -38.0f); } }
+        put(v, 909000.0, -55.0f);
+        dirty.addFrame(v.data(), v.size(), centre, kRate, gb);
+    }
+    const std::vector<Known> found = dirty.listed();
+    CHECKV(found.size() == 1, "%zu", found.size());
+    CHECK(found.size() == 1 && std::fabs(found[0].hz - 909000.0) < 1.0);
     // one strong signal spills into the channel beside it: that is one station, not two
     AmFinder spill;
     std::vector<float> wide(2048, -80.0f);
-    const auto at = [&](double hz, float db) { wide[static_cast<std::size_t>((hz - lo) / bin)] = db; };
-    at(1368000.0, -30.0f);
-    at(1359000.0, -52.0f);
-    at(1377000.0, -55.0f);
-    for (int i = 0; i < 4; ++i) { spill.addFrame(wide.data(), wide.size(), centre, kRate, gb); }
+    put(wide, 1368000.0, -30.0f);
+    put(wide, 1359000.0, -52.0f);
+    put(wide, 1377000.0, -55.0f);
+    feed(spill, wide, 45);
     const std::vector<Known> one = spill.listed();
     CHECKV(one.size() == 1, "%zu", one.size());
     CHECK(one.size() == 1 && std::fabs(one[0].hz - 1368000.0) < 1.0);
     // two stations of like strength on neighbouring channels stay two
     AmFinder two;
     std::vector<float> pair(2048, -80.0f);
-    pair[static_cast<std::size_t>((1359000.0 - lo) / bin)] = -40.0f;
-    pair[static_cast<std::size_t>((1368000.0 - lo) / bin)] = -38.0f;
-    for (int i = 0; i < 4; ++i) { two.addFrame(pair.data(), pair.size(), centre, kRate, gb); }
+    put(pair, 1359000.0, -40.0f);
+    put(pair, 1368000.0, -38.0f);
+    feed(two, pair, 45);
     CHECKV(two.listed().size() == 2, "%zu", two.listed().size());
     f.clear();
     CHECK(f.listed().empty());

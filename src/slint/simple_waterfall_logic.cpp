@@ -98,7 +98,6 @@ Reach reachOf(const ReachIn& in) {
     }
     if (antenna && !cc::converterActive(in.converter)) {
         out.directSampling = forced;
-        out.directOff = !forced;
     }
     return out;
 }
@@ -111,16 +110,8 @@ bool amReachable(const Reach& reach, const Region& r) {
 
 std::string amRefusal(const Reach& reach, const Region& r) {
     if (amReachable(reach, r)) { return {}; }
-    char mhz[32];
-    std::snprintf(mhz, sizeof(mhz), "%.0f", reach.loHz / 1.0e6);
-    if (reach.loHz > r.amHiHz) {
-        // (true of a stick built for direct sampling and of one that is not: a Blog V4L reads as the first and is the second)
-        if (reach.directOff) {
-            return cc::formatText(cascade::i18n::tr("This radio cannot receive AM as it is set: it reaches no lower than %s MHz unless it is built for direct sampling and that is turned on in the full view."), mhz);
-        }
-        return cc::formatText(cascade::i18n::tr("This radio cannot receive AM: the lowest frequency it reaches is %s MHz."), mhz);
-    }
-    return cascade::i18n::tr("This radio cannot receive the AM band.");
+    // One plain sentence (MAIN, 16 Dec 2026): the frequencies and the driver's words mean nothing to the person this view is for, and there is no step here that is certain to work.
+    return cascade::i18n::tr("This radio cannot receive AM.");
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
@@ -249,39 +240,70 @@ std::vector<Mark> layoutMarks(std::vector<Known> known, const Window& w, double 
 }
 
 constexpr double kSpillDb = 12.0;
+constexpr double kAmStandsDb = 6.0;            // above the neighbourhood's middle value
+constexpr double kAmNeighbourhoodHz = 40000.0; // either side
 
 void AmFinder::addFrame(const float* bins, std::size_t n, double centreHz, double spanHz, const Region& r) {
     if (bins == nullptr || n < 64 || !(spanHz > 0.0)) { return; }
     const double lo = centreHz - spanHz / 2.0, bin = spanHz / static_cast<double>(n);
     const auto indexOf = [&](double hz) { return static_cast<long long>(std::floor((hz - lo) / bin)); };
-    const long long from = std::max<long long>(0, indexOf(r.amLoHz - r.amStepHz)), to = std::min<long long>(static_cast<long long>(n), indexOf(r.amHiHz + r.amStepHz) + 1);
+    const long long from = std::max<long long>(0, indexOf(r.amLoHz - kAmNeighbourhoodHz)), to = std::min<long long>(static_cast<long long>(n), indexOf(r.amHiHz + kAmNeighbourhoodHz) + 1);
     if (to - from < 32) { return; }
-    std::vector<float> in(bins + from, bins + to);
-    std::nth_element(in.begin(), in.begin() + static_cast<std::ptrdiff_t>(in.size() / 4), in.end());
-    const double floorDb = in[in.size() / 4];
+    const double heldLo = lo + static_cast<double>(from) * bin;
+    if (frames_ > 0 && (to - from != heldBins_ || std::fabs(heldLo - heldLoHz_) > 1.0 || std::fabs(bin - heldBinHz_) > 0.01)) {   // the radio moved: start listening again
+        held_.clear();
+        frames_ = 0;
+    }
+    heldBins_ = to - from;
+    heldLoHz_ = heldLo;
+    heldBinHz_ = bin;
+    heldCentreHz_ = centreHz;
+    held_.insert(held_.end(), bins + from, bins + to);
+    if (++frames_ < kFrames) { return; }
+    judge(r);
+    held_.clear();
+    frames_ = 0;
+}
+
+void AmFinder::judge(const Region& r) {
+    const std::size_t w = static_cast<std::size_t>(heldBins_);
+    std::vector<float> middle(w), column(static_cast<std::size_t>(frames_));
+    for (std::size_t i = 0; i < w; ++i) {
+        for (int f = 0; f < frames_; ++f) { column[static_cast<std::size_t>(f)] = held_[static_cast<std::size_t>(f) * w + i]; }
+        std::nth_element(column.begin(), column.begin() + frames_ / 2, column.end());
+        middle[i] = column[static_cast<std::size_t>(frames_ / 2)];
+    }
+    const auto indexOf = [&](double hz) { return static_cast<long long>(std::floor((hz - heldLoHz_) / heldBinHz_)); };
+    const auto span = [&](double fromHz, double toHz) {
+        const long long a = std::max<long long>(0, indexOf(fromHz)), z = std::min<long long>(static_cast<long long>(w) - 1, indexOf(toHz));
+        return std::make_pair(a, z);
+    };
     const auto peakAt = [&](double hz) {
-        if (std::fabs(hz - centreHz) < 3000.0) { return -1000.0; }   // the radio's own centre spike is not a station
-        const long long a = std::max<long long>(0, indexOf(hz - 1500.0)), z = std::min<long long>(static_cast<long long>(n) - 1, indexOf(hz + 1500.0));
+        if (std::fabs(hz - heldCentreHz_) < 3000.0) { return -1000.0; }   // the radio's own centre spike is not a station
+        const auto [a, z] = span(hz - 1500.0, hz + 1500.0);
         double peak = -1000.0;
-        for (long long i = a; i <= z; ++i) { peak = std::max(peak, static_cast<double>(bins[i])); }
+        for (long long i = a; i <= z; ++i) { peak = std::max(peak, static_cast<double>(middle[static_cast<std::size_t>(i)])); }
         return peak;
     };
+    std::vector<float> near;
     for (double hz = r.amLoHz; hz <= r.amHiHz + 1.0; hz += r.amStepHz) {
-        const double peak = peakAt(hz), snr = peak - floorDb;
-        if (snr < 18.0) { continue; }
+        const double peak = peakAt(hz);
+        const auto [a, z] = span(hz - kAmNeighbourhoodHz, hz + kAmNeighbourhoodHz);
+        if (z - a < 8 || peak <= -999.0) { continue; }
+        near.assign(middle.begin() + static_cast<std::ptrdiff_t>(a), middle.begin() + static_cast<std::ptrdiff_t>(z) + 1);
+        std::nth_element(near.begin(), near.begin() + static_cast<std::ptrdiff_t>(near.size() / 2), near.end());
+        const double stands = peak - static_cast<double>(near[near.size() / 2]);
+        if (stands < kAmStandsDb) { continue; }
         // what a much stronger signal next door spills into this channel is that station again, not one of its own
         if (std::max(peakAt(hz - r.amStepHz), peakAt(hz + r.amStepHz)) > peak + kSpillDb) { continue; }
-        Seen& s = seen_[static_cast<std::int64_t>(std::llround(hz))];
-        s.snrDb = s.hits == 0 ? snr : std::max(s.snrDb, snr);
-        ++s.hits;
+        double& best = seen_[static_cast<std::int64_t>(std::llround(hz))];
+        best = std::max(best, stands);
     }
 }
 
 std::vector<Known> AmFinder::listed() const {
     std::vector<Known> out;
-    for (const auto& [hz, s] : seen_) {
-        if (s.hits >= 3) { out.push_back(Known{static_cast<double>(hz), s.snrDb, "", false}); }
-    }
+    for (const auto& [hz, stands] : seen_) { out.push_back(Known{static_cast<double>(hz), stands, "", false}); }
     return out;
 }
 
@@ -551,7 +573,7 @@ void Controller::rebuild(double widthPx) {
     if (amRefused_) {
         view_.note = amRefusal(reach, region_);
     } else if (b == BandKind::Am && reach.directSampling) {
-        view_.note = cascade::i18n::tr("AM comes through this radio's direct sampling. If you hear only hiss, the radio has no input for it.");
+        view_.note = cascade::i18n::tr("If you hear only hiss, this radio cannot receive AM.");
     }
 }
 

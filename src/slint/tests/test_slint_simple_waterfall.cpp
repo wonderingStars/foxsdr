@@ -358,7 +358,7 @@ int main() {
         refused.savePng(shotDir() + "swf-am-refused.png");
         CHECKV(radio.acts.empty(), "a radio without AM was sent %s", radio.sent().c_str());
         const std::string note = std::string(model.get_note());
-        CHECKV(note.find("70") != std::string::npos && note.find("AM") != std::string::npos, "note '%s'", note.c_str());
+        CHECKV(note == "This radio cannot receive AM.", "note '%s'", note.c_str());
         CHECK(model.get_lit() == 1);
         click(win, fm->cx(), fm->cy());
         settle(milliseconds(20));

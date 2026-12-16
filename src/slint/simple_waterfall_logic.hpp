@@ -53,7 +53,6 @@ struct Reach {
     bool known = false;                // false: nothing published, so nothing is refused
     double loHz = 0.0, hiHz = 0.0;     // ON THE AIR
     bool directSampling = false;       // medium wave is heard through the radio's direct-sampling input (an RTL-SDR that is not a Blog V4)
-    bool directOff = false;            // ...which the person has switched off
 };
 Reach reachOf(const ReachIn& in);
 bool amReachable(const Reach& reach, const Region& r);             // at least 100 kHz of the AM band can be tuned
@@ -108,15 +107,22 @@ struct Mark {
 std::string frequencyLabel(double hz, BandKind b);   // "94.8" (MHz), "909" (kHz)
 std::vector<Mark> layoutMarks(std::vector<Known> known, const Window& w, double widthPx, double charPx, BandKind b);
 
-// AM STATIONS: the FM look's judge is for 150 kHz signals, so medium wave has its own: a channel whose carrier stands well above the floor in three frames.
+// AM STATIONS: the FM look's judge is for 150 kHz signals, so medium wave has its own. A station is a STEADY carrier that stands above ITS NEIGHBOURHOOD: each frequency's
+// middle value over a second and a half is taken first (what comes and goes is not a station), and a channel is judged against the middle of the 40 kHz either side of it
+// (one part of the band is often much noisier than another). Measured on a real Blog V4L, 16 Dec 2026: 909, 1089 and 1260 kHz stood 8 to 13 dB up; nothing else above 6.
 class AmFinder {
 public:
+    static constexpr int kFrames = 45;   // frames judged together (30 a second)
     void addFrame(const float* bins, std::size_t n, double centreHz, double spanHz, const Region& r);
-    void clear() { seen_.clear(); }
+    void clear() { seen_.clear(); held_.clear(); frames_ = 0; }
     std::vector<Known> listed() const;
 private:
-    struct Seen { double snrDb = 0.0; int hits = 0; };
-    std::map<std::int64_t, Seen> seen_;
+    void judge(const Region& r);
+    std::map<std::int64_t, double> seen_;   // frequency -> the most it has stood above its neighbourhood, dB
+    std::vector<float> held_;               // the frames being listened to, the part of each that covers the band, one after another
+    int frames_ = 0;
+    double heldLoHz_ = 0.0, heldBinHz_ = 0.0, heldCentreHz_ = 0.0;
+    long long heldBins_ = 0;
 };
 
 // ---------------------------------------------------------------------------------------------------------------------------------
