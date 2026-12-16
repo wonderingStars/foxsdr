@@ -988,6 +988,64 @@ void testAnRx888WithoutWinUsbIsNamed() {
     }
 }
 
+// THE SAME, OBSERVED (0.99.122; FW6's f8122fd8, fitted to the ids being named since): what noteFindings() puts in the health ledger and in the report folder for an FX3
+// device on its own is the "no radio on the ports" count and no radio_found report. An RTL-SDR with no driver is the control: the same call counts something else and files
+// the report, so the silence is the rule's and not a ledger or a reporter that was never on.
+void testNothingNewIsCountedOrReportedForAnFx3Device() {
+    namespace health = cascade::core::health;
+    namespace rr = cascade::core::radioreport;
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "foxsdr_radio_setup_fx3";
+    fs::remove_all(dir);
+    fs::create_directories(dir / "radio-reports");
+    const std::string id = cascade::core::newInstallId();   // a made-up one is refused, and a refused id counts nothing: the silence would be the test's own
+    rr::Reporter::Options o;
+    o.dir = (dir / "radio-reports").string();
+    o.endpoint = "http://127.0.0.1:9/";
+    o.liveSend = true;
+    o.transport = [](const std::string&, const std::string&) { return rr::PostResult{true, 204, 0, ""}; };
+    o.identity.installId = id;
+    o.identity.version = "0.99.122";
+    rr::global().configure(o);
+    const auto written = [&dir] {
+        CHECK(rr::global().waitDiskIdleForTest(30000));
+        std::string all;
+        for (const auto& f : fs::recursive_directory_iterator(dir / "radio-reports")) {
+            if (!f.is_regular_file()) { continue; }
+            std::ifstream in(f.path(), std::ios::binary);
+            all.append(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        return all;
+    };
+    const auto countedBy = [&dir, &id](const char* folder, const std::function<void()>& file) {
+        fs::create_directories(dir / folder);
+        auto g = health::globalLedger();
+        g->reset();
+        g->arm(health::HealthLedger::pathIn((dir / folder).string()), id, false);
+        file();
+        const health::Counts c = g->counts();
+        g->reset();
+        return c;
+    };
+    const health::Counts noRadio = countedBy("none", [] { health::noteSetupFinding("no-device", ""); });
+    CHECK(!noRadio.empty());
+    const health::Counts fx3Counts = countedBy("fx3", [] {
+        Inventory inv = machine();
+        inv.usb.push_back(node(0x04b4, 0x00f3, "USB\\VID_04B4\\1", -1, "", "", 28));
+        rs::noteFindings(rs::assess(inv));
+    });
+    CHECK(fx3Counts == noRadio);
+    CHECK(written().find("radio_found") == std::string::npos);
+    const health::Counts rtlCounts = countedBy("rtl", [] {
+        Inventory inv = machine();
+        addRtl(inv, "USB\\VID_0BDA&PID_2838\\1", "", "", 28);
+        rs::noteFindings(rs::assess(inv));
+    });
+    CHECK(!rtlCounts.empty() && rtlCounts != noRadio);
+    CHECK(written().find("radio_found") != std::string::npos);
+    rr::global().configure(rr::Reporter::Options{});
+}
+
 // ON A REAL PC (0.99.122): the bus walk keeps only the ids it is asked about, so without the two FX3 ids the guess above could never appear; a machine built by hand does not show that.
 void testTheBusWalkKeepsTheFx3IdsAndAGuessIsFollowedUp() {
     CHECK(rs::busNodeWanted(0x04b4, 0x00f3));
@@ -1329,6 +1387,7 @@ int main() {
     testTheNoticeClearsWhenTheDeviceGoes();
     testAnRx888WithoutWinUsbIsNamed();
     testTheBusWalkKeepsTheFx3IdsAndAGuessIsFollowedUp();
+    testNothingNewIsCountedOrReportedForAnFx3Device();
     testTheRealProbe();
     return testSummary("test_radio_setup");
 }
