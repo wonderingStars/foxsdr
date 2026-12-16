@@ -411,7 +411,7 @@ RunOutcome runSetup(RunInputs in) {
 RunOutcome runAtStart(RunInputs in) {
     RunOutcome none;
     const fs::path dir = fs::path(in.configPath).parent_path();
-    const cs::RunGuard guard = cs::checkRunIdentity(cs::systemIdentityPort());
+    const cs::RunGuard guard = cs::checkRunIdentity(in.identity != nullptr ? *in.identity : cs::systemIdentityPort());
     const cs::SetupNeed need = cs::setupNeed(dir);
     if (need == cs::SetupNeed::Update) {   // the one offer to a person who updated
         const bool legacy = in.handedFromLegacy || cascade::core::handover::readChoice(in.configPath) == cascade::core::handover::Window::Legacy;

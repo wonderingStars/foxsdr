@@ -29,6 +29,7 @@ struct RunInputs {
     cascade::core::setup::SetupHost::Mode mode = cascade::core::setup::SetupHost::Mode::Setup;
     cascade::core::setup::Origin origin = cascade::core::setup::Origin::NewProfile;
     cascade::core::setup::RunGuard guard = cascade::core::setup::RunGuard::Ok;
+    cascade::core::setup::IdentityPort* identity = nullptr;   // who runAtStart asks about the account; null = this machine's own answer (a test hands its own: a desktop without a shell has no owner)
     bool storePackage = false;
     // SV1's one writer of the saved view choice (Simple / Standard): the seam the merge binds. null: nothing is written (the choice is only recorded in the answers file).
     std::function<bool(cascade::core::setup::Look)> saveViewChoice;

@@ -128,6 +128,14 @@ int32_t FOXAPI_CALL noMapDownload(FoxSession* session, const FoxCommand* command
     return g_api->submit(session, commands, count, results);
 }
 
+// The account question is answered here: this PC's own answer depends on where the test runs (a hidden desktop has no shell, so nobody owns it, and the setup rightly does nothing).
+struct TestIdentity final : cascade::core::setup::IdentityPort {
+    bool elevated = false;
+    cascade::core::setup::Identity processIdentity() override { return {"S-1-5-21-1", "person", elevated}; }
+    cascade::core::setup::Identity desktopOwner() override { return {"S-1-5-21-1", "person", false}; }
+};
+TestIdentity g_identity;
+
 struct Saved {
     std::string uiLook;      // AppConfig::uiLook
     bool simple = false;     // the Simple view's saved entry: what the window opens in
@@ -182,6 +190,7 @@ Saved start(const fs::path& profile, const std::function<void(SetupWindow&)>& pe
             ri.engine = service.engine().apiHandle();
             ri.session = session;
             ri.configPath = configPath;
+            ri.identity = &g_identity;
             ri.createWindow = [&] {
                 auto w = SetupWindow::create();
                 handle = w;
@@ -315,6 +324,14 @@ void testExistingPerson(const char* name, bool skip) {
         CHECK(cascade::core::ConfigStore::save((p / "config.json").string(), cfg, err));
     }
     CHECK(cascade::core::setup::setupNeed(p) == cascade::core::setup::SetupNeed::Update);
+    {   // started as administrator: no window, nothing written, and the one offer is kept for the next ordinary start
+        g_identity.elevated = true;
+        const Saved e = start(p, {});
+        g_identity.elevated = false;
+        CHECK(!e.ran);
+        CHECK(e.uiLook.empty());
+        CHECK(cascade::core::setup::setupNeed(p) == cascade::core::setup::SetupNeed::Update);
+    }
     const Saved s = start(p, [skip](SetupWindow& w) {
         if (skip) {
             w.invoke_act("skip", 0, "");
