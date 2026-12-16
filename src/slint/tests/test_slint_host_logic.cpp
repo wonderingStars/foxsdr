@@ -3,6 +3,7 @@
 // No Slint, no engine: FoxReceiverState is filled by hand.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "core/typed_number.hpp"
+#include "core/i18n.hpp"
 #include "host_logic.hpp"
 #include "test_check.hpp"
 
@@ -533,6 +534,19 @@ int main() {
         CHECK(rateLine(s) == "2.400 MS/s \xC2\xB7 ch 12.5 kHz \xC2\xB7 underruns 0");
         CHECK(sourceLine(s, "2 m amateur") == "Signal generator \xC2\xB7 2 m amateur");
         CHECK(sourceLine(s, "") == "Signal generator");
+        // THE WINDOW'S LANGUAGE (MAIN, 16 Dec 2026: the line under the bank and the status strip said "Signal generator" beside a list that said "Signalgenerator"): FoxSDR's own words for
+        // what the receiver is on are translated, by the same words the Source list uses; a radio's own name never is
+        cascade::i18n::setLanguage("de");
+        const std::string gen = cascade::i18n::tr("Signal generator");
+        CHECK(gen == "Signalgenerator");
+        CHECK(sourceLine(s, "") == gen);
+        const auto de = statusCards(s, HostExtras{});
+        CHECK(!de.empty() && !de[0].lines.empty() && de[0].lines[0] == gen && de[0].detail.find(gen) == 0);
+        std::snprintf(s.deviceName, sizeof(s.deviceName), "%s", "I/Q file");
+        CHECK(sourceLine(s, "") == std::string(cascade::i18n::tr("I/Q file")));
+        std::snprintf(s.deviceName, sizeof(s.deviceName), "%s", "Stop");   // a radio whose own name happens to be a word of ours
+        CHECK(sourceLine(s, "") == "Stop");
+        cascade::i18n::setLanguage("en");
         CHECK(modeHint(s) == "Passband 12.5 kHz \xC2\xB7 step 12.5 kHz \xC2\xB7 more in Signal \xE2\x80\xBA Radio");
         CHECK(tuneHint(false) == "Scroll a digit to tune \xC2\xB7 click to type (T) \xC2\xB7 no converter");
         CHECK(tuneHint(true) == "Scroll a digit to tune \xC2\xB7 click to type (T)");

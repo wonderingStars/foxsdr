@@ -36,7 +36,8 @@ import { TipLayer } from "../tooltip.slint";
 export { Theme, Skin, Workbench, TraceMode, AxisTick, DbTick, BandSegment, BookmarkMark, PluginMark, UserMarker, AirbandChannel }
 
 export component SpectrumSpecimen inherits Window {
-    width: 1024px;
+    in-out property <length> win-width: 1024px;   // a test narrows it to a window's spectrum pane
+    width: root.win-width;
     height: 424px;
     background: Theme.bg;
 
@@ -84,6 +85,12 @@ export component SpectrumSpecimen inherits Window {
         { pos: 0.6, label: "145.8" }, { pos: 0.7, label: "146.0" }, { pos: 0.8, label: "146.2" },
         { pos: 0.9, label: "146.4" },
     ];
+    in-out property <string> caption: "Spectrum · 4096 bin · EMA 0.35";   // the header and peak words, so that a test can put a language's in
+    in-out property <string> caveat: "average of the last frames, not the audio";
+    in-out property <string> trace-mode-label: "Peak hold";
+    in-out property <string> peak-caption: "PEAK IN PASSBAND";
+    in-out property <string> peak-text: "-41.2 dBFS";
+    in-out property <string> peak-age: "0.1 s ago";
     in-out property <float> vfo-pos: 0.456122;   // the tuned band's place: a test moves it as the host does after a click that tunes
     out property <int> zone: view.pointer-zone;
     out property <string> tip: view.active-tooltip;
@@ -98,11 +105,12 @@ export component SpectrumSpecimen inherits Window {
         height: parent.height;
         trace: root.trace;
         trace-mode: root.trace-mode;
-        caption: "Spectrum · 4096 bin · EMA 0.35";
-        caveat: "average of the last frames, not the audio";
-        trace-mode-label: "Peak hold";
-        peak-text: "-41.2 dBFS";
-        peak-age: "0.1 s ago";
+        caption: root.caption;
+        caveat: root.caveat;
+        trace-mode-label: root.trace-mode-label;
+        peak-caption: root.peak-caption;
+        peak-text: root.peak-text;
+        peak-age: root.peak-age;
         show-peak: root.show-peak;
         span-text: "SPAN 2.400 MHz";
         axis-unit: "MHz";
