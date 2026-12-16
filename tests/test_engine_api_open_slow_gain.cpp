@@ -39,6 +39,8 @@ const std::string kArgs = "serial=00000009";
 std::atomic<int> g_slowMs{0};        // how long each gain or automatic-gain write takes
 std::atomic<bool> g_release{false};  // ends the writes being waited out
 std::atomic<int> g_inside{0};        // writes inside the radio now
+std::atomic<bool> g_destroyedUnderAWrite{false};  // a radio was destroyed with a write still inside it
+std::atomic<int> g_radiosDestroyed{0};
 std::mutex g_writesMutex;
 std::vector<std::pair<std::string, std::thread::id>> g_writes;
 
@@ -56,10 +58,15 @@ void slowWrite(const std::string& what) {
 class SlowGainRadio : public engine_api_test::FakeRadio {
 public:
     explicit SlowGainRadio(const std::string& kind) : FakeRadio(kind) {}
+    ~SlowGainRadio() override {
+        if (g_inside.load() > 0) { g_destroyedUnderAWrite = true; }
+        ++g_radiosDestroyed;
+    }
     bool setGainDb(const std::string& name, double db) override {
         char buf[64];
         std::snprintf(buf, sizeof buf, "gain %.1f", db);
         slowWrite(buf);
+        if (g_destroyedUnderAWrite.load()) { return true; }   // (nothing of this object may be touched: it is gone)
         return FakeRadio::setGainDb(name, db);
     }
     bool setAutoGain(bool on) override {
@@ -269,6 +276,37 @@ void testCancelOfAGainWriteThatHangs() {
     Access::openLimit(0);
 }
 
+void testEngineEndsWithAWriteInsideTheRadio() {
+    std::printf("  G5 an engine that is destroyed while a gain write is inside the radio\n");
+    g_slowMs = 0;
+    g_release = false;
+    g_destroyedUnderAWrite = false;
+    forgetWrites();
+    int destroyedBefore = 0;
+    {
+        cascade::engine::Engine eng;   // not a Rig: nothing here waits for the radio before the engine goes
+        Access::installRadio();
+        eng.configureApi(kHooks);
+        eng.initialise();
+        Access::chooseSoapy(eng);
+        for (int i = 0; i < 4000 && (Access::opening(eng) || !Access::deviceOpen(eng)); ++i) {
+            eng.controlPass();
+            std::this_thread::sleep_for(Ms(5));
+        }
+        CHECK(Access::deviceOpen(eng));
+        g_slowMs = 20000;
+        CHECK(Access::setGain(eng, 12.0));
+        for (int i = 0; i < 1000 && g_inside.load() == 0; ++i) { std::this_thread::sleep_for(Ms(5)); }
+        CHECK(g_inside.load() > 0);
+        destroyedBefore = g_radiosDestroyed.load();
+    }
+    CHECK(!g_destroyedUnderAWrite.load());
+    CHECK(g_radiosDestroyed.load() == destroyedBefore);   // (still alive: the write holds it)
+    g_release = true;
+    for (int i = 0; i < 1000 && g_radiosDestroyed.load() == destroyedBefore; ++i) { std::this_thread::sleep_for(Ms(5)); }
+    CHECK(g_radiosDestroyed.load() == destroyedBefore + 1);   // and released once the write came back
+}
+
 }  // namespace
 
 int main() {
@@ -278,5 +316,6 @@ int main() {
     testWhatIsRememberedComesBack();
     testReopenAfterADriverFault();
     testCancelOfAGainWriteThatHangs();
+    testEngineEndsWithAWriteInsideTheRadio();
     return check::finish("test_engine_api_open_slow_gain");
 }

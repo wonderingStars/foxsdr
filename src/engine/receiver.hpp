@@ -269,6 +269,15 @@ struct Receiver {
     cascade::core::RetuneCoalescer retuneCoalescer_{50.0};
     // This radio's settings, off the control thread (CF3, engine/engine_radio_ops.cpp). It is abandoned before the radio it calls into is closed.
     cascade::core::RadioOpLane radioOps_;
+    // A SETTING STILL INSIDE THE RADIO WHEN THIS RECEIVER ENDS. radioOps_ is declared after pipeline_, so it goes first, and its destructor abandons with nothing to keep
+    // the radio: the pipeline would then destroy it under the lane's worker. The quit (shutdownStop) and a radio's removal hand it over before that; an engine destroyed
+    // without them (teardown() alone, or ~Engine) comes here.
+    ~Receiver() {
+        if (!radioOps_.busy()) { return; }
+        std::unique_ptr<cascade::source::IqSource> old;
+        pipeline_.setSource(nullptr, &old);
+        radioOps_.abandon(std::shared_ptr<cascade::source::IqSource>(std::move(old)));
+    }
     // The AIR frequency of the newest retune given to that lane; it means something only while the lane still holds a "frequency" call (Engine::askedCentreHz).
     double tuneAskedHz_ = 0.0;
     // THE SLOW-OPEN BANNER (CF3): the pending open's driver and arguments, when it began, when it is next called slow, and what the user chose.
