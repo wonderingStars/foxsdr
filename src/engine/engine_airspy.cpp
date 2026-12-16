@@ -253,34 +253,6 @@ void Engine::rememberManualGain(std::size_t stage) {
     stages.insert(at, std::make_pair(name, db));
 }
 
-void Engine::restoreManualGain(cascade::source::DeviceSource& dev, const std::string& args) {
-    const auto mem = manualGainMemory_.find(cascade::core::biasTeeRadioKey(dev.driverKey(), args));
-    if (mem == manualGainMemory_.end()) { return; }
-    std::string restored;
-    for (const auto& [stage, wantDb] : mem->second) {
-        std::size_t i = 0;
-        while (i < rx().deviceGainNames_.size() && rx().deviceGainNames_[i] != stage) { ++i; }
-        if (i >= rx().deviceGainNames_.size()) { continue; }  // the radio no longer has it
-        double db = wantDb;
-        if (i < rx().deviceGainRanges_.size() && rx().deviceGainRanges_[i].maxDb > rx().deviceGainRanges_[i].minDb) {
-            db = std::min(std::max(db, rx().deviceGainRanges_[i].minDb), rx().deviceGainRanges_[i].maxDb);
-        }
-        if (dev.lastCallDidNotAnswer()) {   // the radio has just not answered: the rest are not tried (drivers finding 1 of the 0.99.118 review)
-            cascade::core::diagLogf("source: manual gain not put back: the radio did not answer");
-            break;
-        }
-        if (!dev.setGainDb(stage, db)) { continue; }
-        const double took = dev.gainDb(stage);
-        if (i < rx().deviceGainsDb_.size()) { rx().deviceGainsDb_[i] = static_cast<float>(took); }
-        char one[96];
-        std::snprintf(one, sizeof one, "%s%s %.1f", restored.empty() ? "" : ", ", stage.c_str(), took);
-        restored += one;
-    }
-    if (!restored.empty()) {
-        cascade::core::diagLogf("source: manual gain restored - %s", restored.c_str());
-    }
-}
-
 void Engine::rememberAutoGain(cascade::source::DeviceSource& dev, const std::string& args, bool on) {
     // An Airspy's AGC switches are part of its gain mode, remembered in
     // airspyMemory_ by airspyRememberOpen; a second record here would be a

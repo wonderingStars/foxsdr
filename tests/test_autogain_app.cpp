@@ -383,6 +383,16 @@ struct AppWindowTestAccess {
         cascade::engine::Engine::testHooks_.makeDevice = &makeFake;
         cascade::engine::Engine::testHooks_.nativeScan = &fakeScan;
     }
+    // THE RADIO'S LANE HAS ANSWERED. A setting that is not answered inside the lane's 250 ms is "accepted, not answered yet", and the steps that follow it (every
+    // stage after automatic gain goes off) each need a pass: a check made before that reads the radio half written. Waited for, with a limit.
+    static void settle(AppWindow& a) {
+        const auto t0 = std::chrono::steady_clock::now();
+        while (passseam::read<bool>(th::engine(a), [&] { return th::engine(a).receivers_[0]->radioOps_.busy(); })) {
+            passseam::custom(th::engine(a), [&] { th::engine(a).pollRadioOps(); });
+            if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return; }
+            std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+    }
     static bool waitOpen(AppWindow& a) {
         const auto t0 = std::chrono::steady_clock::now();
         while (passseam::read<bool>(th::engine(a), [&] { return th::engine(a).deviceOpenPending_; })) {
@@ -390,6 +400,7 @@ struct AppWindowTestAccess {
             if (std::chrono::steady_clock::now() - t0 > std::chrono::seconds(20)) { return false; }
             std::this_thread::sleep_for(std::chrono::milliseconds(2));
         }
+        settle(a);
         return true;
     }
     static bool selectNative(AppWindow& a, const std::string& args) {
@@ -417,6 +428,7 @@ struct AppWindowTestAccess {
     static void reopen(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).reopenAfterDriverFault(); }); }
     static void restore(AppWindow& a, const cascade::core::AppConfig& cfg) { passseam::on(th::engine(a), [&] { th::applyConfig(a, cfg); }); }
     static cascade::core::AppConfig saved(AppWindow& a) {
+        settle(a);
         passseam::on(th::engine(a), [&] { th::engine(a).publishConfig(); });
         return th::currentConfig(a);
     }
@@ -434,7 +446,10 @@ struct AppWindowTestAccess {
     }
     // The box's own path (the SET_DEVICE_AGC op's handler).
     static bool toggle(AppWindow& a, bool want) {
-        return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).changeAutoGain(want); });
+        const bool said = passseam::read<bool>(th::engine(a), [&] { return th::engine(a).changeAutoGain(want); });
+        if (!passseam::read<bool>(th::engine(a), [&] { return th::engine(a).receivers_[0]->radioOps_.busy(); })) { return said; }
+        settle(a);
+        return agc(a) == want;   // (answered late: a refusal leaves the box where it was)
     }
 
     // The gain mirrors (what the Source section's sliders and the top bar's GAIN dial show), and the user's hand on a slider: the radio is
@@ -742,6 +757,7 @@ void testRecoveryReopen() {
 // The radio holds (lna, pga) AND the window's mirror says the same - the dial and the sliders
 // are showing what the radio really has.
 bool holds(cascade::gui::AppWindow& app, std::size_t r, double lna, double pga) {
+    Access::settle(app);
     const Record rec = made(r);
     const std::vector<float> m = Access::gainMirror(app);
     const auto at = [&rec](const char* n) {

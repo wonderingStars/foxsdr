@@ -1494,8 +1494,9 @@ private:
     void dropRefusedMiricsSoapyRows();
 
     // Fills every panel mirror (rates, gains and their ranges, AGC, antenna)
-    // from an open DeviceSource, priming the hardware where the panel has to
-    // push a value to agree with it. Shared by finishDeviceOpen and
+    // from an open DeviceSource. `written` is what the open's worker did to the
+    // gains (writeOpenGains, receiver.hpp); null, for the synchronous open,
+    // writes them here. Shared by finishDeviceOpen and
     // openDeviceSync so the async and synchronous opens cannot drift apart -
     // they had two copies of this before, and they had already drifted.
     // `args` is what the device was opened with; the RTL-SDR's bias tee rule
@@ -1506,7 +1507,8 @@ private:
     // the reports, which all read the row, say it too. Nothing for any other radio.
     void adoptHackRfBoardName(const cascade::source::IqSource& dev, const std::string& args);
     void adoptDeviceMirrors(cascade::source::DeviceSource& dev, const std::string& kind,
-                            const std::string& args, double requestRateHz, bool restoreRemembered = true);
+                            const std::string& args, double requestRateHz, bool restoreRemembered = true, const OpenGains* written = nullptr);
+    [[nodiscard]] OpenGainRequest openGainRequest(bool restoreRemembered) const;  // copies of the two gain memories, for writeOpenGains
 
     // Makes the DSP chain follow activeSource().sampleRateHz() (rate-follow).
     // A pipeline refusal — fractional channel rate — keeps the old chain and
@@ -2004,8 +2006,6 @@ private:
     // The radio's stage `stage`, as the radio holds it now, into manualGainMemory_ (not an Airspy's, not while the radio gains itself).
     void rememberManualGain(std::size_t stage);
     void rememberAutoGain(cascade::source::DeviceSource& dev, const std::string& args, bool on);
-    // Puts the remembered manual gain back on `dev` after an ordinary open (adoptDeviceMirrors).
-    void restoreManualGain(cascade::source::DeviceSource& dev, const std::string& args);
 
     // THE BIAS TEE. Present only when the OPEN device is one of the native
     // drivers that has one and can say so (see withBiasTee in
