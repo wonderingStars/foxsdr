@@ -345,7 +345,9 @@ void testLocation() {
     CHECK(f.setCountry("GB") && !f.location().declined);             // typing again takes the decline back
     f.clearLocation();
     CHECK(!f.canNext());
-    CHECK(std::string(kLocationPrivacyDraft).find("stays on your computer") != std::string::npos);
+    // The owner approved this wording on 16 Dec 2026, word for word. The old line ("never sends it anywhere") stopped being the whole truth when the
+    // setup began installing street maps.
+    CHECK(std::string(kLocationPrivacyDraft) == "FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.");
 }
 
 void testPluginsStep() {

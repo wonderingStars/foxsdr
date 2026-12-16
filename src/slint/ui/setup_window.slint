@@ -532,8 +532,10 @@ export component SetupWindow inherits Window {
                 // location
                 if root.screen == "location" : VerticalLayout {   // not-translated: the host's own action word
                     spacing: 8px;
+                    // ABOVE the lists (0.99.122): under them, the town matches pushed most of it below the foot on a small window
+                    Text { text: root.privacy-line; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
                     Rectangle {
-                        height: 150px;
+                        height: root.items.length > 0 ? 100px : 150px;   // shorter while town matches show, so they stay on screen
                         border-radius: 8px;
                         background: Theme.field;
                         border-width: 1px;
@@ -576,7 +578,6 @@ export component SetupWindow inherits Window {
                         }
                     }
                     for it[i] in root.items : ItemRow { item: it; mode: 1; pressed => { root.act("loc.place", i, ""); } }   // not-translated: the host's own action word
-                    Text { text: root.privacy-line; color: Theme.dim; font-size: 12px; wrap: word-wrap; }
                 }
             }
         }

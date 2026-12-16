@@ -124,8 +124,8 @@ std::vector<Place> placesForCountry(const std::string& countryCode);          //
 bool nearestPlace(const std::string& countryCode, double latDeg, double lonDeg, Place& out);
 bool validPosition(double latDeg, double lonDeg);
 
-// The sentence the Location screen shows under the fields. A DRAFT the owner has not read: the main session swaps in his approved text here and nowhere else.
-inline constexpr const char* kLocationPrivacyDraft = FOX_TR_NOOP("This stays on your computer. FoxSDR never sends it anywhere.");
+// The sentence the Location screen shows under the fields: the owner's own wording (approved 16 Dec 2026). Not to be changed without him.
+inline constexpr const char* kLocationPrivacyDraft = FOX_TR_NOOP("FoxSDR keeps your position on your computer. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows, down to about a street when you zoom right in. You can turn street maps off in Standard view, under Plugins.");
 
 struct SetupOutcome {
     RadioOutcome radio = RadioOutcome::Unset;

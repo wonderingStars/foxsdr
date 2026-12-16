@@ -28,6 +28,7 @@
 #include "source/hackrf_source.hpp"   // hackRfUsbName is called on every platform (plain C++ header; it was Windows-only, which broke the Linux compile)
 #include "source/msi2500.hpp"
 #include "source/rtlsdr_source.hpp"
+#include "usb/test_usb_switch.hpp"
 #include "usb/usb_device.hpp"
 
 #if defined(_WIN32)
@@ -1005,6 +1006,7 @@ std::vector<UsbBusDevice> readUsbBus() {
     const std::string standIn = env("FOXSDR_FAKE_USB_BUS");   // a bounded run's synthetic bus (the header)
     if (!standIn.empty()) { return standInUsbBus(standIn); }
     std::vector<UsbBusDevice> out;
+    if (cascade::usb::testUsb() != cascade::usb::TestUsb::Real) { return out; }
     const HDEVINFO set = ::SetupDiGetClassDevsW(nullptr, L"USB", nullptr, DIGCF_ALLCLASSES | DIGCF_PRESENT);
     if (set == INVALID_HANDLE_VALUE) { return out; }
     SP_DEVINFO_DATA info{};
@@ -1022,6 +1024,10 @@ Inventory collectInventory() {
     usb::noteUsbListing();   // the listing clock: the RTL-SDR reader's "stream stopped" line says how long before the drop the last scan was
     Inventory inv;
     inv.probed = true;
+    if (cascade::usb::testUsb() != cascade::usb::TestUsb::Real) {   // a test or a drive: an empty bus, nothing of this PC read
+        inv.usbListed = true;
+        return inv;
+    }
 
     // THE BUS WALK: every present devnode under the USB enumerator, kept only
     // when its VID/PID is a known radio's. Properties only; nothing is opened.

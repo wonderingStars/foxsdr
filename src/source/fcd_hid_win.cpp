@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "source/fcd_control.hpp"
+#include "usb/test_usb_switch.hpp"
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -123,6 +124,7 @@ bool pathHas(const std::string& lowerPath, std::uint16_t vid, std::uint16_t pid)
 
 std::vector<FcdDeviceInfo> enumerateFcdHid() {
     std::vector<FcdDeviceInfo> out;
+    if (cascade::usb::testUsb() != cascade::usb::TestUsb::Real) { return out; }
     GUID hidGuid{};
     ::HidD_GetHidGuid(&hidGuid);
     HDEVINFO set = ::SetupDiGetClassDevsW(&hidGuid, nullptr, nullptr, DIGCF_PRESENT | DIGCF_DEVICEINTERFACE);

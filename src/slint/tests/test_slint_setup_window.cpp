@@ -85,6 +85,37 @@ struct Updated {
     }
 };
 
+// THE APPROVED PRIVACY TEXT IS ON SCREEN, ALL OF IT, AT THE SMALLEST WINDOW, with town matches showing (0.99.122). Its LAST words are changed and the window drawn
+// again: if nothing changes above the foot, the person could not see them.
+void privacyIsReadable(slint::ComponentHandle<SetupWindow>& win) {
+    const slint::SharedString text = win->get_privacy_line();
+    const std::string full(text.data(), text.size());
+    CHECK(full.size() > 100);
+    if (full.size() <= 100) { return; }
+    const slint::SharedString town = win->get_town();
+    const auto countries = win->get_countries();
+    CHECK(countries->row_count() > 0);
+    auto places = std::make_shared<slint::VectorModel<SetupItem>>();   // two town matches, as typing "Man" gives
+    for (const char* n : {"Manchester Airport", "Manchester Barton Aerodrome"}) {
+        SetupItem it{};
+        it.title = n;
+        places->push_back(it);
+    }
+    const auto items = win->get_items();
+    win->set_items(places);
+    const Frame a = foxsdr::slinttest::render(win->window(), 640, 560);
+    win->set_privacy_line(slint::SharedString(full.substr(0, full.size() - 12) + "WWWWWWWWWWW."));
+    const Frame b = foxsdr::slinttest::render(win->window(), 640, 560);
+    bool seen = false;
+    for (int y = 0; y < 560 - 70 && !seen; ++y) {
+        for (int x = 0; x < 640 && !seen; ++x) { seen = !b.near(x, y, a.at(x, y), 0); }
+    }
+    CHECK(seen);
+    win->set_privacy_line(text);
+    win->set_items(items);
+    (void)foxsdr::slinttest::render(win->window(), kW, kH);
+}
+
 void updatedPictures(slint::ComponentHandle<SetupWindow>& win) {
     Updated u("u01");
     const auto shot = [&](const char* name) {
@@ -114,6 +145,7 @@ void updatedPictures(slint::ComponentHandle<SetupWindow>& win) {
     shot("U10-antennas");
     next();
     shot("U11-location");
+    privacyIsReadable(win);
     next();
     shot("U12-plugins");
     CHECK(u.host->act("plug.choose"));
