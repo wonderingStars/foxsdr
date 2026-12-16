@@ -245,6 +245,7 @@ std::unique_ptr<FirstSoundHost> startFirstSound(Startup start, const std::string
     }
     auto host = std::make_unique<FirstSoundHost>(std::move(io), fmBandFor(systemCountry()), std::move(allowedDrivers), std::move(traceDir));
     if (start.setupPlays) { host->playTheOpenRadio(); }
+    if (start.setupRan) { host->countPicksFromNow(); }
     return host;
 }
 

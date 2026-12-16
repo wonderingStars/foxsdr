@@ -4308,6 +4308,7 @@ int main(int argc, char** argv) {
                 start.settingsLoaded = restored.loaded;
                 start.bounded = bounded.bounded();
                 start.setupPlays = setupPlays;
+                start.setupRan = setupOffered;
                 start.savedRadioKept = !keep.empty();
                 start.radioOpen = (state.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u;
                 firstSoundTable = std::make_unique<foxsdr::slintkit::LiveTable>(api, session);
