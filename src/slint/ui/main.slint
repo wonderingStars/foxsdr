@@ -557,6 +557,8 @@ export component MainWindow inherits Window {
     // is then rejected, so a field or a parent may have it. "palette" (Ctrl+K) is the one answer that is this window's own.
     callback key-answer(string, bool, bool, bool, bool) -> string;   // key name, Ctrl, Shift, Alt, the glyph was typed with Shift
     property <int> focus-released: KeyFocus.released;
+    property <bool> simple-up: SimpleView.active;
+    changed simple-up => { if (self.simple-up) { keys.focus(); } }   // 0.99.122: a control that had the keyboard is covered now
     changed focus-released => { keys.focus(); }   // a control that held the keyboard for a moment (a listening key cap) gave it back
     keys := FocusScope {   // AN ANCESTOR OF THE WINDOW'S CONTENT (drive fixes 4, item 8): a key a focused field does not use bubbles up to here, so Shift+F1 and Ctrl+Up work with a text field focused
         x: 0px; y: 0px; width: parent.width; height: parent.height;
@@ -622,6 +624,7 @@ export component MainWindow inherits Window {
 
         // ===================== RECEIVER STRIP (104) =====================
         Rectangle {
+            visible: !SimpleView.active;   // 0.99.122: covered by the Simple view, and so out of the keyboard's way too
             height: Theme.strip-h + sb.row2-h; background: Theme.strip;
             Rectangle { y: parent.height - Theme.hairline; height: Theme.hairline; width: parent.width; background: Theme.line; }
             // THE ROW HOLDS ITS WIDTH (6.38.3): a layout's minimum width travels up through every parent that has no width of its own,
@@ -771,6 +774,7 @@ export component MainWindow inherits Window {
 
         // ===================== BODY =====================
         HorizontalLayout {
+            visible: !SimpleView.active;   // 0.99.122: covered by the Simple view, and so out of the keyboard's way too
             spacing: 0px;
 
             Rectangle { // ICON RAIL (64)
@@ -1092,6 +1096,7 @@ export component MainWindow inherits Window {
 
         // ===================== STATUS BAR (28) =====================
         Rectangle {
+            visible: !SimpleView.active;   // 0.99.122: covered by the Simple view, and so out of the keyboard's way too
             height: Theme.status-h; background: Theme.strip;
             Rectangle { y: 0; height: Theme.hairline; width: parent.width; background: Theme.line; }
             // THE ROW HOLDS ITS WIDTH (6.38.3): a layout's minimum width travels up through every parent that has no width of its own,
@@ -1206,7 +1211,7 @@ export component MainWindow inherits Window {
     Rectangle { x: parent.width - 12px; y: parent.height - 12px; width: 12px; height: 12px; TouchArea { mouse-cursor: nwse-resize; moved => { if (self.pressed) { root.resize-drag(3, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y); } } pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.resize-drag-began(3); } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.resize-drag-ended(); } } } }
 
     // ===================== the torn-off pages: in-window TornWindows over the screen (an OS-level window is a later step) =====================
-    for p[i] in root.pages : Rectangle { x: 0; y: 0; width: 0px; height: 0px;
+    for p[i] in root.pages : Rectangle { x: 0; y: 0; width: 0px; height: 0px; visible: !SimpleView.active;
         if p.torn : TornWindow { x: p.tx; y: p.ty; width: p.tw; height: p.th; title: p.title; rolled-up: p.rolled; tooltip: @tr("Drag to move; double-click to dock the page back as a tab");
             roll-up-clicked => { KitEvents.page-chrome-rollup(i); } maximise-clicked => { KitEvents.page-chrome-dock(i); } close-clicked => { KitEvents.page-chrome-close(i); }
             double-clicked => { KitEvents.page-chrome-dock(i); }   // moving and resizing: the press-anchored pairs below (the old per-move drag / resize reports are no longer wired)

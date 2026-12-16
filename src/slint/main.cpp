@@ -3505,6 +3505,7 @@ int main(int argc, char** argv) {
     ui->on_shortcut([&](slint::SharedString idS) {
         const std::string id(idS);
         if (vehicle.shortcut(id)) { return; }   // vehicle mode: its own STOP / START, the sound keys; nothing else works what its screen covers
+        if (simpleBank->simple() && !foxsdr::simplearound::shortcutShows(id, ui->global<::SimpleView>().get_face() == 0)) { return; }   // the Simple view: a key does something that is seen there, or nothing
         if (id == "startStop") { FoxCommand c = op(FOXAPI_OP_RUN); c.ival[0] = (state.flags & FOXAPI_RX_RUNNING) ? 0 : 1; submit(c); }
         else if (id == "mute") {
             if (cascade::gui::pluginMuteDown(state)) { holdAttentionUntil = std::chrono::steady_clock::now() + kHoldAttention; }
