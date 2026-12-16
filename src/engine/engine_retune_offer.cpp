@@ -98,7 +98,18 @@ void Engine::pollRetuneOffer() {
         if (sameTune(retuneOffer_.before, retuneOffer_.after)) { forgetRetuneOffer(); }   // (a tune the radio refused: nothing to go back from)
         return;
     }
-    if (!sameTune(tunedStateNow(), retuneOffer_.after)) { forgetRetuneOffer(); }
+    const TunedState now = tunedStateNow();
+    if (sameTune(now, retuneOffer_.after)) { return; }
+    // ANOTHER RATE CAN MOVE THE CENTRE UNDER THE SAME STATION (0.99.122, fix122/rate-keeps-station). The radio has not gone anywhere else: the way back stays, and
+    // "where the retune left it" is read again - but for the rate, which stays the retune's, so that the hand's choice is known.
+    const TunedState& was = retuneOffer_.after;
+    if (std::fabs(now.rateHz - was.rateHz) >= 1.0 && std::fabs((now.centreHz + now.offsetHz) - (was.centreHz + was.offsetHz)) < 1.0 && now.mode == was.mode &&
+        std::fabs(now.bandwidthHz - was.bandwidthHz) < 0.5) {
+        retuneOffer_.after.centreHz = now.centreHz;
+        retuneOffer_.after.offsetHz = now.offsetHz;
+        return;
+    }
+    forgetRetuneOffer();
 }
 
 FoxCommandResult Engine::retuneUndoOp(FoxCommandResult res) {
