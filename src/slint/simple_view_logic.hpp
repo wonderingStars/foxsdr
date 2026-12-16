@@ -14,6 +14,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -298,6 +299,15 @@ struct SwitchPlan {
 };
 // `toId` is the rail item pressed; `muteFiles` the module files that hold the sound muted. Changes `m` (the started list and the radio remembered).
 SwitchPlan planSwitch(Memory& m, const std::vector<slintkit::PluginRow>& rows, const std::vector<std::string>& muteFiles, const RadioIn& radio, const std::string& toId);
+// CARRYING A SWITCH OUT, in the one order that works: the pages of the activity being left are closed, the engine is TOLD so, and only then is anything stopped or handed back. (A plugin
+// handed back to AUTO while its page still counted as open was woken again at once: leaving ACARS left the radio silent for 30 s.)
+struct SwitchSteps {
+    std::function<void()> closePages;                              // empty: no page to close
+    std::function<void()> reportPages;                             // the plugin-use table, sent now
+    std::function<void(const std::vector<Act>&)> act;
+    std::function<void(const PluginOp&)> run;
+};
+void runSwitch(const SwitchPlan& plan, const SwitchSteps& steps);
 
 // THE VIEW AND THE RAIL CHOICE. Whether the Simple view is up (the saved choice) and which rail item is chosen. Switching the view never acts on the engine, so a radio that plays keeps playing.
 class Session {
