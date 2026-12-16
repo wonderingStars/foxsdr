@@ -21,7 +21,9 @@
 //     threshold is left where it was; when the monitor stops the tracker starts afresh;
 //   - A HAND ON ANY THRESHOLD IS A MANUAL CHOICE: an accepted SET_SQUELCH (whoever sent it - the dial, the slider, the keys, a web page) and an accepted
 //     AIRBAND squelch or above-the-noise turn it off. The rule's own writes do not go through those ops, so they never do. A threshold restored from the config
-//     does not.
+//     does not;
+//   - OFF BY THE KEY PUTS BACK the threshold that was there when the key switched AUTO on (per radio); after a restore with AUTO on there is none, and OFF
+//     opens the squelch (0.99.122).
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <climits>
@@ -42,6 +44,8 @@ namespace {
 // How often the rule is judged, and the smallest move worth a call.
 constexpr double kSquelchAutoPeriodS = 0.25;
 constexpr double kSquelchAutoMinMoveDb = 0.5;
+// Fully open: what the left end of a squelch slider sends, and what the window words "open".
+constexpr float kSquelchOpenDb = -200.0f;
 }  // namespace
 
 std::int32_t Engine::applySquelchAutoOp(const FoxCommand& c, FoxCommandResult& res, std::string& why) {
@@ -52,6 +56,15 @@ std::int32_t Engine::applySquelchAutoOp(const FoxCommand& c, FoxCommandResult& r
     const bool on = c.ival[0] == 1;
     if (on != rx().squelchAuto_) {
         rx().squelchAuto_ = on;
+        // OFF PUTS BACK WHAT WAS THERE (0.99.122): AUTO pressed on a station learns the station as the floor and shuts the gate, and a switch that left that
+        // threshold behind kept the radio silent with nothing on screen to say why. Set in the pipeline too, so the sound is back at once.
+        if (on) {
+            rx().squelchBeforeAutoDb_ = rx().squelchDb_;
+        } else {
+            rx().squelchDb_ = rx().squelchBeforeAutoDb_.value_or(kSquelchOpenDb);
+            rx().squelchBeforeAutoDb_.reset();
+            rx().pipeline_.setSquelchDb(rx().squelchDb_);
+        }
         // Either way the history is another session's: the floor was measured with the threshold somewhere else, or not at all.
         rx().noiseFloor_.reset();
         rx().squelchAutoSetS_ = -1.0e9;
@@ -65,6 +78,7 @@ std::int32_t Engine::applySquelchAutoOp(const FoxCommand& c, FoxCommandResult& r
 void Engine::squelchAutoOff(const char* why) {
     if (!rx().squelchAuto_) { return; }
     rx().squelchAuto_ = false;
+    rx().squelchBeforeAutoDb_.reset();   // the hand's value stays; the one from before AUTO is never put back over it
     rx().noiseFloor_.reset();
     rx().squelchAutoSetS_ = -1.0e9;
     rx().squelchAutoOnAirband_ = false;
@@ -73,6 +87,7 @@ void Engine::squelchAutoOff(const char* why) {
 
 void Engine::squelchAutoRestore(bool on) {
     rx().squelchAuto_ = on;   // quietly: a restored setting is not a decision to log
+    rx().squelchBeforeAutoDb_.reset();
     rx().noiseFloor_.reset();
     rx().squelchAutoSetS_ = -1.0e9;
     rx().squelchAutoOnAirband_ = false;

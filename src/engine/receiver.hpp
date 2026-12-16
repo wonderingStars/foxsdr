@@ -559,6 +559,9 @@ struct Receiver {
     // re-applies the monitor's own "above the noise" rule. A hand on any threshold - an accepted SET_SQUELCH, the monitor's squelch or its above-the-noise key - turns
     // it off (squelchAutoOff); a threshold restored from the config does not.
     bool squelchAuto_ = false;
+    // What the threshold was when the AUTO key switched it on (0.99.122): OFF puts it back. Empty when there is nothing honest to remember - AUTO came back
+    // with a restored setting, whose stored threshold is AUTO's own last value - and then OFF opens the squelch. A hand on any threshold empties it.
+    std::optional<float> squelchBeforeAutoDb_;
     cascade::core::NoiseFloorTracker noiseFloor_;
     double squelchAutoSetS_ = -1.0e9;       // when the rule last moved a threshold (it is judged four times a second)
     double squelchAutoAbsHz_ = 0.0;         // the channel the floor was measured on: another one is another floor
