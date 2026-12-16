@@ -23,12 +23,11 @@ namespace foxsdr::simpleview {
 namespace {
 
 slint::SharedString ss(const std::string& s, std::source_location loc = std::source_location::current()) { return foxsdr::slintsafe::shared(s, loc); }
-template <class T> std::shared_ptr<slint::Model<T>> model(std::vector<T> v) { return std::make_shared<slint::VectorModel<T>>(std::move(v)); }
 
 static_assert(kDemodWfm == FOXAPI_DEMOD_WFM, "the logic's WFM number is the engine's");
 
 // THE LOCATION SENTENCE (a DRAFT for the owner's reading; one constant, so changing it is one edit and the translators see one key). It says what the position is for and that it stays here.
-constexpr const char* kPlaceBodyDraft = FOX_TR_NOOP("FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC and is never sent anywhere.");
+constexpr const char* kPlaceBodyDraft = FOX_TR_NOOP("FoxSDR uses it to work out how far away each aircraft is. It is kept on this PC. Street maps come from OpenStreetMap, whose server sees your internet address and which area the map shows.");
 
 }  // namespace
 
@@ -93,6 +92,10 @@ void SimpleViewPublisher::wire() {
     resume_ = !memory_.started.empty();
     auto& g = ui_.global<::SimpleView>();
     g.set_active(session_.simple());
+    g.set_rail(railRows_.model());
+    g.set_everything(moreRows_.model());
+    g.set_stations(chipRows_.model());
+    g.set_sel_facts(factRows_.model());
     g.on_show_all([this] { setSimple(false); });
     g.on_pick([this](slint::SharedString id) { pick(std::string(id)); });
     g.on_search([this](slint::SharedString typed) { typed_ = std::string(typed); sigs_.erase("more"); });
@@ -110,24 +113,36 @@ void SimpleViewPublisher::wire() {
     });
     g.on_sound_stop([this] {
         const std::vector<std::string> files = muteFiles();
-        if (!files.empty()) { plugins_.stopList(files, true); }
+        if (files.empty()) { return; }
+        plugins_.stopList(files, true);
+        // the plugin had moved the radio: back to the last station, so that what returns can be heard
+        const double back = band_.am ? 0.0 : returnAfterSoundStop(stations_.band(), state_.tunedHz, lastBandHz_);
+        if (back > 0.0 && hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), back)); }
     });
     g.on_play_toggled([this] { if (hooks_.act) { hooks_.act(actsForPlay((state_.flags & FOXAPI_RX_RUNNING) != 0u)); } });
     g.on_previous_station([this] {
-        if (hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, -1))); }
+        lookNote_.clear();
+        stepStation(-1);
     });
     g.on_next_station([this] {
-        if (hooks_.act) { hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, 1))); }
+        lookNote_.clear();
+        stepStation(1);
     });
     g.on_station_picked([this](int i) {
-        const std::vector<Station> listed = stations_.listed();
-        if (i < 0 || i >= static_cast<int>(listed.size()) || !hooks_.act) { return; }
-        hooks_.act(actsForStation(radioIn(state_), stations_.band(), listed[static_cast<std::size_t>(i)].hz));
+        lookNote_.clear();
+        // the station the KEY shows, not the i-th of a list that may have grown since it was drawn
+        if (i < 0 || i >= static_cast<int>(chipStations_.size()) || !hooks_.act) { return; }
+        const double hz = chipStations_[static_cast<std::size_t>(i)].hz;
+        hooks_.act(band_.am ? actsForBandStation(radioIn(state_), hz) : actsForStation(radioIn(state_), stations_.band(), hz));
     });
     g.on_quieter([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), -1)); } });
     g.on_louder([this] { if (hooks_.act) { hooks_.act(actsForVolume(radioIn(state_), 1)); } });
     g.on_look_again([this] {
-        stations_.clear();
+        if (band_.am) { return; }   // the look is an FM look: in AM it would take the radio away from what is being listened to
+        // the list is emptied only when a sweep can follow (a source that cannot look keeps what was found)
+        if ((state_.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u) { stations_.clear(); }
+        lookAsked_ = true;
+        lookNote_.clear();
         if (hooks_.lookAgain) { hooks_.lookAgain(); }
     });
     g.on_face_toggled([this] {
@@ -165,6 +180,8 @@ void SimpleViewPublisher::pick(const std::string& id) {
     // the key that is already chosen does nothing (the face's own Start / Stop is the control); Radio again still puts away anything Simple left running
     if (id == session_.chosen() && !(id == kRadioId && !memory_.started.empty())) { return; }
     freqNote_.clear();
+    lookNote_.clear();
+    lookAsked_ = false;   // an answer to the look that was asked on another page is not shown later
     if (id != kMoreId) { carryOut(id); }   // looking through "More" stops nothing
     session_.choose(id);
     sigs_.clear();
@@ -196,6 +213,15 @@ void SimpleViewPublisher::carryOut(const std::string& id) {
 }
 
 // A plugin holds the sound: one line in the page and the key that brings it back. Never a box over the page (main.slint does not draw the question while this view is up).
+std::vector<KnownStation> SimpleViewPublisher::knownStations() const {
+    std::vector<KnownStation> out;
+    for (const Station& s : stations_.listed()) {
+        const auto it = names_.find(static_cast<std::int64_t>(std::llround(s.hz / 1e5)));
+        out.push_back({s.hz, it == names_.end() ? std::string() : it->second, s.snrDb});
+    }
+    return out;
+}
+
 void SimpleViewPublisher::publishNote(const FoxReceiverState& state) {
     std::string note, key;
     if (cascade::gui::pluginMuteDown(state)) {
@@ -223,7 +249,7 @@ void SimpleViewPublisher::publishMore() {
         x.running = r.running;
         rows.push_back(x);
     }
-    ui_.global<::SimpleView>().set_everything(model(std::move(rows)));
+    moreRows_.set(rows);
 }
 
 void SimpleViewPublisher::publishRail(const std::vector<RailItem>& rail) {
@@ -240,7 +266,7 @@ void SimpleViewPublisher::publishRail(const std::vector<RailItem>& rail) {
         x.running = r.running;
         rows.push_back(x);
     }
-    ui_.global<::SimpleView>().set_rail(model(std::move(rows)));
+    railRows_.set(rows);
 }
 
 void SimpleViewPublisher::feedStations(const FoxReceiverState& state) {
@@ -250,18 +276,32 @@ void SimpleViewPublisher::feedStations(const FoxReceiverState& state) {
     if (hooks_.spectrum(spectrumSeq_, info, bins_.data(), static_cast<std::uint32_t>(bins_.size())) != FOXAPI_OK) { return; }
     spectrumSeq_ = info.seq;
     if ((state.flags & FOXAPI_RX_RUNNING) == 0u) { return; }
-    stations_.addFrame(bins_.data(), info.copied, info.centreHz, info.spanHz);
+    stations_.addFrame(bins_.data(), info.copied, info.centreHz, info.spanHz, hooks_.looking && hooks_.looking());
+    // the meter: the tuned channel over the noise of this frame, eased over a few frames and started afresh on another channel
+    const double width = state.bandwidthHz > 0.0 ? state.bandwidthHz : 180e3;
+    if (const std::optional<double> snr = channelSnrDb(bins_.data(), info.copied, info.centreHz, info.spanHz, state.tunedHz, width)) {
+        const bool same = meterSnrDb_ && std::fabs(state.tunedHz - meterHz_) < 10e3;
+        meterSnrDb_ = same ? *meterSnrDb_ + 0.3 * (*snr - *meterSnrDb_) : *snr;
+        meterHz_ = state.tunedHz;
+    } else {
+        meterSnrDb_.reset();
+    }
 }
 
 void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     auto& g = ui_.global<::SimpleView>();
     feedStations(state);
+    band_ = hooks_.bandList ? hooks_.bandList() : BandList{};
     const bool playing = (state.flags & FOXAPI_RX_RUNNING) != 0u;
-    const FrequencyText f = frequencyText(state.tunedHz);
-    const int bars = signalBars(state.sMeter, playing);
+    const FrequencyText f = band_.am ? FrequencyText{kiloText(state.tunedHz), "kHz"} : frequencyText(state.tunedHz);
+    const int bars = meterBars(meterSnrDb_, state.sMeter, playing);
     const int vol = volumeStepsOf(state.volume);
-    const std::vector<Station> listed = stations_.listed();
-    const int on = stationOn(listed, state.tunedHz);
+    std::vector<Station> listed = stations_.listed();
+    if (band_.am) {
+        listed.clear();
+        for (const BandStation& b : band_.stations) { Station one; one.hz = b.hz; listed.push_back(one); }
+    }
+    const int on = band_.am ? bandStationOn(band_.stations, state.tunedHz) : stationOn(listed, state.tunedHz);
     const bool looking = hooks_.looking ? hooks_.looking() : false;
     // the name the tuned station sends (RDS), believed once the tuning has stayed on the channel a few ticks
     const std::int64_t channel = static_cast<std::int64_t>(std::llround(state.tunedHz / 1e5));
@@ -277,8 +317,18 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         const auto it = names_.find(static_cast<std::int64_t>(std::llround(hz / 1e5)));
         return it == names_.end() ? std::string() : it->second;
     };
-    std::string sig = std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
-    for (const Station& s : listed) { sig += "|" + stationLabel(s.hz) + nameOf(s.hz); }
+    if (lookAsked_ && !looking) {   // what the look the person asked for came to
+        lookAsked_ = false;
+        lookNote_ = hooks_.lookNote ? hooks_.lookNote() : std::string();
+        if (lookNote_.empty() && !listed.empty()) { lookNote_ = cascade::core::formatText(cascade::i18n::tr("Stations found: %d"), static_cast<int>(listed.size())); }
+    }
+    std::string sig = lookNote_ + "|" + std::string(playing ? "p" : "s") + "|" + f.value + f.unit + "|" + std::to_string(bars) + "|" + std::to_string(vol) + "|" + std::to_string(on) + "|" + (looking ? "l" : "") + "|" + freqNote_;
+    if (band_.am) {
+        sig += "|am";
+        for (const BandStation& b : band_.stations) { sig += "|" + kiloText(b.hz) + b.name; }
+    } else {
+        for (const Station& s : listed) { sig += "|" + stationLabel(s.hz) + nameOf(s.hz); }
+    }
     if (!changed("radio", sig)) { return; }
     g.set_face(0);
     g.set_title(ss(cascade::i18n::tr("Radio")));
@@ -297,6 +347,16 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
     std::vector<SimpleChip> chips;
     for (std::size_t i = 0; i < listed.size(); ++i) {
         SimpleChip c{};
+        if (band_.am) {   // the name, else "1089 kHz"
+            const std::string khz = kiloText(listed[i].hz);
+            const std::string& called = band_.stations[i].name;
+            const std::string tune = cascade::core::formatText(cascade::i18n::tr("Tune %s kHz"), khz.c_str());
+            c.label = ss(called.empty() ? khz + " kHz" : called);
+            c.accessible = ss(called.empty() ? tune : tune + ", " + called);
+            c.on = static_cast<int>(i) == on;
+            chips.push_back(c);
+            continue;
+        }
         const std::string mhz = stationLabel(listed[i].hz);
         const std::string name = nameOf(listed[i].hz);
         c.label = ss(name.empty() ? mhz : mhz + "  " + name);
@@ -305,9 +365,28 @@ void SimpleViewPublisher::publishRadio(const FoxReceiverState& state) {
         c.on = static_cast<int>(i) == on;
         chips.push_back(c);
     }
-    g.set_stations(model(std::move(chips)));
-    g.set_stations_note(ss(looking ? cascade::i18n::tr("Looking for stations...") : cascade::i18n::tr("No stations found so far. Press Play, then choose Look for stations again.")));
+    chipRows_.set(chips);
+    chipStations_ = listed;
+    // one line under the keys: it is looking; what the look asked for came to; or, with nothing listed, what to do (while playing the list fills as stations are heard)
+    std::string note;
+    if (band_.am) { note.clear(); }   // the FM look's sentences do not belong under AM stations
+    else if (looking) { note = cascade::i18n::tr("Looking for stations..."); }
+    else if (!lookNote_.empty()) { note = lookNote_; }
+    else if (listed.empty()) {
+        note = playing ? cascade::i18n::tr("Listening for stations. Look for stations again searches the whole band.")
+                       : cascade::i18n::tr("No stations found so far. Press Play, then choose Look for stations again.");
+    }
+    g.set_stations_note(ss(note));
     g.set_looking(looking);
+}
+
+void SimpleViewPublisher::stepStation(int dir) {
+    if (!hooks_.act) { return; }
+    if (band_.am) {
+        if (!band_.stations.empty()) { hooks_.act(actsForBandStation(radioIn(state_), bandNeighbour(band_.stations, state_.tunedHz, dir))); }
+        return;
+    }
+    hooks_.act(actsForStation(radioIn(state_), stations_.band(), neighbourStation(stations_.listed(), stations_.band(), state_.tunedHz, dir)));
 }
 
 void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state) {
@@ -362,7 +441,7 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
         add(cascade::i18n::tr("Speed"), chosen->speed);
         add(cascade::i18n::tr("Distance"), chosen->distance);
         add(cascade::i18n::tr("Direction"), chosen->direction);
-        g.set_sel_facts(model(std::move(facts)));
+        factRows_.set(facts);
     }
     g.set_hint_text(ss(chosen != nullptr ? std::string() : std::string(cascade::i18n::tr("Choose an aircraft in the list to see its details."))));
 }
@@ -413,6 +492,8 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
 
 void SimpleViewPublisher::tick(const FoxReceiverState& state) {
     state_ = state;
+    // remembered in every view: a plugin started in Standard may be stopped from here
+    if ((state.flags & FOXAPI_RX_RUNNING) != 0u && !cascade::gui::pluginMuteDown(state) && state.tunedHz >= stations_.band().loHz && state.tunedHz <= stations_.band().hiHz) { lastBandHz_ = state.tunedHz; }
     const bool up = session_.simple();
     auto& g = ui_.global<::SimpleView>();
     if (g.get_active() != up) { g.set_active(up); }

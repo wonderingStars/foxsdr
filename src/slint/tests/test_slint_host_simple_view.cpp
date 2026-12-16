@@ -11,8 +11,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
+#include <optional>
 #include <string>
+#include <cstdio>
+// a check that also says what was read
+#define CHECKV(cond, ...) do { const bool ok_ = (cond); CHECK(ok_); if (!ok_) { std::printf("      "); std::printf(__VA_ARGS__); std::printf("\n"); } } while (0)
 #include <vector>
 
 using namespace foxsdr::simpleview;
@@ -64,11 +69,13 @@ void rail() {
     // with nothing installed the rail is the radio alone
     CHECK(railOf({}).size() == 1u);
     CHECK(railOf({})[0].id == kRadioId);
-    // a plugin that is being run says so (its one key reads Stop)
+    // a plugin the person STARTED says so (Start pins it); one the engine only woke for a moment (on Auto) does not
     std::vector<PluginRow> rows = bench();
     rows[1].fed = true;
     rows[1].stopped = false;
     rows[1].asleep = false;
+    CHECK(!railOf(rows)[1].running);      // awake on Auto: a manual tune wakes five audio decoders for 30 s, and they filled the short list
+    rows[1].runMode = 1;
     const std::vector<RailItem> r2 = railOf(rows);
     CHECK(r2[1].running);
     CHECK(!r2[2].running || rows[0].stopped == false);
@@ -109,13 +116,6 @@ void radioFace() {
     CHECK(frequencyText(810e3).value == "810.0" && frequencyText(810e3).unit == "kHz");
     CHECK(frequencyText(0.0).value.empty() && frequencyText(-5.0).value.empty());
     CHECK(frequencyText(std::numeric_limits<double>::quiet_NaN()).value.empty());
-    // signal bars: none when nothing plays; full at 1
-    CHECK(signalBars(0.5, false) == 0);
-    CHECK(signalBars(0.0, true) == 0);
-    CHECK(signalBars(1.0, true) == kSignalBars);
-    CHECK(signalBars(0.5, true) == kSignalBars / 2);
-    CHECK(signalBars(7.0, true) == kSignalBars && signalBars(-3.0, true) == 0);
-    CHECK(signalBars(std::numeric_limits<double>::quiet_NaN(), true) == 0);
     // volume: ten steps, nearest, clamped
     CHECK(volumeStepsOf(0.0) == 0 && volumeStepsOf(1.0) == kVolumeSteps && volumeStepsOf(0.52) == 5 && volumeStepsOf(0.97) == 10);
     CHECK(std::fabs(volumeAfter(0.52, +1) - 0.6) < 1e-9);
@@ -186,6 +186,18 @@ void stations() {
     skirt.addFrame(wide.data(), wide.size(), centre, span);
     CHECK(skirt.count() == 1u);
     if (skirt.count() == 1u) { CHECK(std::fabs(skirt.listed()[0].hz - 98.4e6) < 1.0); }
+    // THE RADIO'S OWN CENTRE IS NOT A STATION (PI1: "94.4" was listed with the radio centred on 94.4): a hump on the capture's centre channel is not believed from that
+    // capture; the same channel heard from a capture centred elsewhere (as every step of a look is) is listed
+    StationList spike(band);
+    const std::vector<float> dc = frame(2048, centre, span, {centre, 98.7e6}, 45e3);
+    spike.addFrame(dc.data(), dc.size(), centre, span);
+    spike.addFrame(dc.data(), dc.size(), centre, span);
+    CHECK(spike.count() == 1u);
+    if (spike.count() == 1u) { CHECK(std::fabs(spike.listed()[0].hz - 98.7e6) < 1.0); }
+    const std::vector<float> aside = frame(2048, centre + 350e3, span, {centre}, 45e3);
+    spike.addFrame(aside.data(), aside.size(), centre + 350e3, span);
+    spike.addFrame(aside.data(), aside.size(), centre + 350e3, span);
+    CHECK(spike.count() == 2u);
     // a new band forgets the old stations (the person moved country)
     list.setBand(cc::firstsound::fmBandFor("JP"));
     CHECK(list.count() == 0u);
@@ -434,7 +446,8 @@ void shortList() {
     CHECK(byRunId(s, "ais-decoder") != nullptr);
     // the chosen one, the running ones and the recent ones are on it, whatever their names
     std::vector<PluginRow> rows = fullSet(60);
-    rows[40].asleep = false;   // running
+    rows[40].asleep = false;   // running: started by the person
+    rows[40].runMode = 1;
     const std::string runningId = rows[40].runId, chosenId = rows[50].runId, recentId = rows[55].runId;
     const std::vector<RailItem> all2 = railOf(rows);
     const std::vector<RailItem> s2 = shortRailOf(all2, railIdOf(rows[50].file), {recentId});
@@ -520,6 +533,44 @@ std::string opsText(const SwitchPlan& p) {
     return out;
 }
 
+// DECODERS THE ENGINE ONLY WOKE (seen on the real program: every manual tune wakes the audio decoders for 30 s) push nothing off the short list
+void wokenDoNotCrowd() {
+    std::vector<PluginRow> rows = fullSet(60);
+    for (const std::size_t i : {10u, 11u, 12u, 13u, 14u, 15u, 16u}) { rows[i].asleep = false; }
+    const std::vector<RailItem> s = shortRailOf(railOf(rows), kRadioId, {});
+    CHECK(byRunId(s, "adsb-decoder") != nullptr && byRunId(s, "ais-decoder") != nullptr);
+    for (const std::size_t i : {10u, 11u, 12u, 13u, 14u, 15u, 16u}) {
+        const RailItem* it = byRunId(s, rows[i].runId);
+        CHECK(it == nullptr || !it->running);
+    }
+}
+
+// A PLUGIN PUT AWAY A MOMENT AGO IS STILL AWAKE: chosen again it is not one the person had playing, so leaving it must stop it (it kept the sound, on the real program)
+void chosenAgainWhileAwake() {
+    std::vector<PluginRow> rows = fullSet(8);
+    const std::string acars = rows[2].file;
+    RadioIn onAcars = onFm();
+    onAcars.tunedHz = 131.725e6;
+    onAcars.demod = 0;
+    rows[2].asleep = false;                                       // awake, holding nothing
+    Memory m;
+    (void)planSwitch(m, rows, {}, onFm(), railIdOf(acars));
+    rows[2].runMode = 1;
+    SwitchPlan p = planSwitch(m, rows, {acars}, onAcars, kRadioId);
+    CHECK(opsText(p) == "stop " + acars + " unmute;mode " + acars + " 0;");
+    bool tuned = false;
+    for (const Act& a : p.last) { tuned = tuned || (a.kind == ActKind::Tune && a.value == 98.4e6); }
+    CHECK(tuned);
+    // ...one that already HELD the sound when it was chosen was the person's: it keeps it, and the page says so
+    rows[2].runMode = 0;
+    m = Memory{};
+    (void)planSwitch(m, rows, {acars}, onAcars, railIdOf(acars));
+    Memory again = memoryOf(memoryText(m));                        // and that survives a restart
+    rows[2].runMode = 1;
+    p = planSwitch(again, rows, {acars}, onAcars, kRadioId);
+    CHECK(opsText(p) == "mode " + acars + " 0;");
+}
+
 void switching() {
     std::vector<PluginRow> rows = fullSet(8);   // [0] ADS-B, [1] AIS, [2] ACARS, all AUTO and asleep
     const std::string adsb = rows[0].file, acars = rows[2].file;
@@ -597,6 +648,195 @@ void switching() {
 
 }  // namespace
 
+// WHERE THE AIRCRAFT MAP OPENS (the first "+" zooms round this centre, so it must not be the middle of the world)
+void framing() {
+    const auto heardAt = [](double lat, double lon) { cascade::core::HostTrack h; h.t.latDeg = lat; h.t.lonDeg = lon; return h; };
+    double lat = 20.0, lon = 0.0, span = 360.0;
+    CHECK(frameFaceView(true, 64.15, -21.94, {}, 1.6, lat, lon, span));          // a saved position (made up)
+    CHECK(lat == 64.15 && lon == -21.94 && span == kFaceSpanHomeDeg);
+    lat = 20.0, lon = 0.0, span = 360.0;
+    CHECK(frameFaceView(true, 64.15, -21.94, {heardAt(10.0, 10.0)}, 1.6, lat, lon, span));
+    CHECK(lat == 64.15 && lon == -21.94);                                        // the saved position, not the far aircraft
+    lat = 20.0, lon = 0.0, span = 360.0;
+    CHECK(!frameFaceView(false, 0.0, 0.0, {}, 1.6, lat, lon, span));             // neither yet: untouched, asked again
+    CHECK(lat == 20.0 && lon == 0.0 && span == 360.0);
+    cascade::core::HostTrack nowhere = heardAt(1.0, 2.0);
+    nowhere.t.flags = CASCADE_TRACK_FLAG_NO_POSITION;
+    CHECK(!frameFaceView(false, 0.0, 0.0, {nowhere}, 1.6, lat, lon, span));
+    CHECK(frameFaceView(false, 0.0, 0.0, {nowhere, heardAt(51.0, -3.0)}, 1.6, lat, lon, span));
+    CHECK(std::fabs(lat - 51.0) < 1e-9 && std::fabs(lon + 3.0) < 1e-9 && span == kFaceSpanHeardDeg);   // one aircraft: not zoomed to a street
+}
+
+// THE AM BAND (WF1's list drives the keys)
+void amBand() {
+    CHECK(kiloText(1089e3) == "1089" && kiloText(1089.5e3) == "1089.5" && kiloText(198e3) == "198");
+    CHECK(kiloText(0.0).empty() && kiloText(-1.0).empty() && kiloText(std::numeric_limits<double>::quiet_NaN()).empty());
+    const std::vector<BandStation> list = {{909e3, ""}, {1089e3, "Made Up"}, {1215e3, ""}};
+    CHECK(bandStationOn(list, 1089e3) == 1 && bandStationOn(list, 1089.4e3) == 1);
+    CHECK(bandStationOn(list, 1100e3) == -1 && bandStationOn({}, 1089e3) == -1);
+    CHECK(bandNeighbour(list, 1089e3, 1) == 1215e3 && bandNeighbour(list, 1089e3, -1) == 909e3);
+    CHECK(bandNeighbour(list, 1215e3, 1) == 909e3 && bandNeighbour(list, 909e3, -1) == 1215e3);   // round the ends
+    CHECK(bandNeighbour(list, 1000e3, 1) == 1089e3 && bandNeighbour(list, 1000e3, -1) == 909e3);  // from between two
+    CHECK(bandNeighbour({}, 1000e3, 1) == 1000e3 && bandNeighbour(list, 1000e3, 0) == 1000e3);
+    RadioIn radio;
+    radio.centreHz = 1.0e6;
+    radio.spanHz = 2.0e6;
+    radio.demod = 2;   // whatever AM is: it is not to be touched
+    const std::vector<Act> near = actsForBandStation(radio, 1089e3);
+    CHECK(near.size() == 1u && near[0].kind == ActKind::Tune && near[0].value == 1089e3);
+    radio.centreHz = 95.5e6;
+    const std::vector<Act> far = actsForBandStation(radio, 1089e3);
+    CHECK(far.size() == 2u && far[0].kind == ActKind::SetCentre && far[1].kind == ActKind::Tune);
+    CHECK(actsForBandStation(radio, 0.0).empty());
+}
+
+// noise as a radio gives it (the power in a bin is exponentially distributed), with a station of `aboveDb` over its mean at `atHz`; deterministic
+std::vector<float> air(unsigned seed, double centre, double span, double atHz = 0.0, double aboveDb = 0.0, double halfWidthHz = 75e3) {
+    std::vector<float> bins(2048);
+    unsigned x = seed * 2654435761u + 1u;
+    for (std::size_t i = 0; i < bins.size(); ++i) {
+        x = x * 1664525u + 1013904223u;
+        const double u = (static_cast<double>(x >> 8) + 1.0) / 16777218.0;
+        double p = -std::log(u);
+        const double f = centre - span / 2.0 + (static_cast<double>(i) + 0.5) * span / static_cast<double>(bins.size());
+        if (atHz > 0.0 && std::fabs(f - atHz) <= halfWidthHz) { p += std::pow(10.0, aboveDb / 10.0); }
+        bins[i] = static_cast<float>(-90.0 + 10.0 * std::log10(p));
+    }
+    return bins;
+}
+
+// a channel filled by stations 40 dB over the noise, several of them
+std::vector<float> stationsOnAir(unsigned seed, double centre, double span, std::initializer_list<double> at, double halfWidthHz = 75e3) {
+    std::vector<float> all = air(seed, centre, span);
+    for (const double hz : at) {
+        const std::vector<float> one = air(seed, centre, span, hz, 40.0, halfWidthHz);
+        for (std::size_t i = 0; i < all.size(); ++i) { all[i] = std::max(all[i], one[i]); }
+    }
+    return all;
+}
+
+// A CAPTURE HARDLY WIDER THAN THE CHANNEL (240 kS/s and below) HAS NO NOISE TO COMPARE WITH: a station that plays must not read as nothing
+void meterOnNarrowCaptures() {
+    const double c = 95.5e6;
+    const auto shown = [&](const std::vector<float>& f, double span, double tuned, double width, double level) {
+        return meterBars(channelSnrDb(f.data(), f.size(), c, span, tuned, width), level, true);
+    };
+    for (const double span : {192e3, 240e3, 250e3}) {
+        const std::vector<float> full = stationsOnAir(5, c, span, {c}, 0.5 * span);
+        CHECKV(!channelSnrDb(full.data(), full.size(), c, span, c, 180e3), "a %.0f kHz capture claims to know its noise", span / 1e3);
+        const int bars = shown(full, span, c, 180e3, 0.75);
+        CHECKV(bars == signalBars(0.75, true), "a strong FM station filling %.0f kHz reads %d bars", span / 1e3, bars);
+        const int offCentre = shown(full, span, c + 60e3, 180e3, 0.75);      // the channel reaches past the capture
+        CHECKV(offCentre == signalBars(0.75, true), "the same, tuned off centre, reads %d bars", offCentre);
+    }
+    const std::vector<float> three = stationsOnAir(5, c, 1.0e6, {95.25e6, 95.5e6, 95.75e6});
+    const int crowded = shown(three, 1.0e6, c, 180e3, 0.75);
+    CHECKV(crowded >= 6, "a strong station between two others in 1 MHz reads %d bars", crowded);
+    const std::vector<float> am = stationsOnAir(5, 1.0e6, 192e3, {1.0e6 + 30e3}, 4e3);
+    const std::optional<double> amSnr = channelSnrDb(am.data(), am.size(), 1.0e6, 192e3, 1.0e6 + 30e3, 8e3);
+    CHECKV(amSnr && signalBarsAbove(*amSnr, true) >= 6, "an AM station in 192 kHz reads %.1f dB", amSnr ? *amSnr : -999.0);
+    CHECK(meterBars(std::nullopt, 0.75, false) == 0);
+    CHECK(meterBars(std::nullopt, 0.0, true) == 1);                             // playing is never flat
+    CHECK(meterBars(std::optional<double>(0.0), 0.75, true) == 0);              // a known empty channel is
+}
+
+// THE SIGNAL METER (WF1's picture: six bars of eight on an empty channel)
+void meter() {
+    const double c = 95.5e6, span = 2.048e6, tuned = 95.8e6, wide = 180e3;
+    const auto bars = [&](const std::vector<float>& f, double width) {
+        const std::optional<double> snr = channelSnrDb(f.data(), f.size(), c, span, tuned, width);
+        return snr ? signalBarsAbove(*snr, true) : -1;
+    };
+    int loudest = 0, narrow = 0, quietest = kSignalBars;
+    for (unsigned seed = 1; seed <= 40; ++seed) {
+        loudest = std::max(loudest, bars(air(seed, c, span), wide));
+        quietest = std::min(quietest, bars(air(seed, c, span), wide));
+        narrow = std::max(narrow, bars(air(seed, c, span), 8e3));
+    }
+    CHECKV(quietest >= 0 && loudest <= 1, "noise alone reads %d to %d bars", quietest, loudest);
+    CHECKV(narrow <= 1, "noise alone on a narrow channel reads up to %d bars", narrow);
+    const int weak = bars(air(3, c, span, tuned, 10.0), wide);
+    const int clear = bars(air(3, c, span, tuned, 25.0), wide);
+    const int strong = bars(air(3, c, span, tuned, 40.0), wide);
+    CHECKV(weak >= 1 && weak <= 3, "a weak station reads %d bars", weak);
+    CHECKV(clear >= 6, "a clear station reads %d bars", clear);
+    CHECKV(strong == kSignalBars, "a strong station reads %d bars", strong);
+    CHECK(bars(air(3, c, span, tuned - 300e3, 40.0), wide) <= 1);      // the neighbour's signal does not light the empty channel
+    const std::vector<float> f = air(1, c, span);
+    CHECK(!channelSnrDb(f.data(), f.size(), c, span, 99.0e6, wide));   // not in the capture
+    CHECK(!channelSnrDb(nullptr, 0, c, span, tuned, wide));
+    CHECK(!channelSnrDb(f.data(), f.size(), c, 0.0, tuned, wide));
+    CHECK(signalBarsAbove(40.0, false) == 0);
+    CHECK(signalBarsAbove(std::numeric_limits<double>::quiet_NaN(), true) == 0);
+    CHECK(signalBarsAbove(-20.0, true) == 0 && signalBarsAbove(200.0, true) == kSignalBars);
+}
+
+// THE EDGES OF THE CAPTURE while only listening (WF1: "94.7" listed at the very edge of what the radio saw, with nothing there)
+void edges() {
+    const cascade::core::firstsound::Band band{};
+    const double centre = 95.5e6, span = 2.0e6;   // WF1's picture: 94.7 to 96.3 on screen, centred on 95.5
+    const std::vector<float> g = frame(2048, centre, span, {94.7e6, 95.9e6}, 50e3);
+    StationList listening(band);
+    listening.addFrame(g.data(), g.size(), centre, span);
+    listening.addFrame(g.data(), g.size(), centre, span);
+    CHECK(listening.count() == 1u);
+    if (listening.count() == 1u) { CHECK(std::fabs(listening.listed()[0].hz - 95.9e6) < 1.0); }
+    // a look's step needs the channel at its edge: its neighbour step is just as far from it
+    StationList sweeping(band);
+    sweeping.addFrame(g.data(), g.size(), centre, span, true);
+    sweeping.addFrame(g.data(), g.size(), centre, span, true);
+    CHECK(sweeping.count() == 2u);
+}
+
+// LOOKING AROUND LEAVES NOTHING RUNNING (UT1: three plugins before, fourteen after). The ops are applied to the rows as the engine would, every activity is chosen in
+// turn, and at no step does anything run but the one being looked at; the radio at the end leaves every plugin as it was found.
+void lookingAround() {
+    std::vector<PluginRow> rows = fullSet(60);
+    Memory m;
+    const auto apply = [&](const SwitchPlan& p) {
+        for (const PluginOp& op : p.ops) {
+            for (PluginRow& r : rows) {
+                if (r.file != op.file) { continue; }
+                if (op.kind == PluginOpKind::Start) { r.runMode = 1; r.stopped = false; r.asleep = false; }
+                else if (op.kind == PluginOpKind::Stop) { r.runMode = 2; r.stopped = true; r.asleep = false; }
+                else { r.runMode = op.mode; r.stopped = op.mode == 2; r.asleep = op.mode == 0; }
+            }
+        }
+    };
+    const auto running = [&] {
+        int n = 0;
+        for (const PluginRow& r : rows) { n += (!r.stopped && !r.asleep) ? 1 : 0; }
+        return n;
+    };
+    for (PluginRow& r : rows) { r.asleep = true; r.stopped = false; r.runMode = 0; }
+    CHECK(running() == 0);
+    int most = 0, looked = 0;
+    for (const RailItem& it : railOf(rows)) {
+        if (it.id == kRadioId) { continue; }
+        apply(planSwitch(m, rows, {}, onFm(), it.id));
+        most = std::max(most, running());
+        ++looked;
+    }
+    CHECK(looked >= 50);
+    CHECK(most == 1);
+    CHECK(m.started.size() <= 1u);
+    apply(planSwitch(m, rows, {}, onFm(), kRadioId));
+    CHECK(running() == 0);
+    int changed = 0;
+    for (const PluginRow& r : rows) { changed += r.runMode != 0 ? 1 : 0; }
+    CHECK(changed == 0);
+}
+
+// the sound given back by stopping a plugin that had moved the radio: it ends on a station, audible, not on 1090 MHz
+void afterSoundStop() {
+    const cascade::core::firstsound::Band band{};
+    CHECK(returnAfterSoundStop(band, 1090.0e6, 94.8e6) == 94.8e6);
+    CHECK(returnAfterSoundStop(band, 121.5e6, 104.9e6) == 104.9e6);
+    CHECK(returnAfterSoundStop(band, 99.1e6, 94.8e6) == 0.0);      // already in the band: left alone
+    CHECK(returnAfterSoundStop(band, 1090.0e6, 0.0) == 0.0);       // no station heard yet: left alone
+    CHECK(returnAfterSoundStop(band, 0.0, 94.8e6) == 0.0);         // nothing tuned
+}
+
 int main() {
     savedEntry();
     writeChoice();
@@ -613,5 +853,14 @@ int main() {
     shortNames();
     memory();
     switching();
+    wokenDoNotCrowd();
+    chosenAgainWhileAwake();
+    lookingAround();
+    meter();
+    meterOnNarrowCaptures();
+    edges();
+    framing();
+    amBand();
+    afterSoundStop();
     return testSummary("test_slint_host_simple_view");
 }

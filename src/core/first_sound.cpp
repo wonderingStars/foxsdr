@@ -221,6 +221,13 @@ std::string Controller::line() const {
     return {};
 }
 
+std::string Controller::refusal() const {
+    if (!again_) { return {}; }
+    if (result_ == Result::NoRadio || result_ == Result::OpenFailed) { return cascade::i18n::tr("The chosen source cannot look for stations. Choose a radio that receives FM, then look again."); }
+    if (result_ == Result::NotFmRadio) { return cascade::i18n::tr("This radio does not receive the FM band, so it cannot look for FM stations."); }
+    return {};
+}
+
 void Controller::end(Result r, const View& v) {
     result_ = r;
     phase_ = Phase::Done;
@@ -324,17 +331,19 @@ std::vector<Action> Controller::tick(const View& v) {
     }
     switch (phase_) {
         case Phase::Find:
-            if (again_ && !openAsked_ && v.deviceOpen && !v.opening) {
-                // ASKED FOR AGAIN with a radio open: that radio looks, at the rate it has. Nothing is opened or changed but where it listens, and that is put back.
-                if (v.rangeKnown && (v.rangeLoHz > band_.loHz || v.rangeHiHz < band_.hiHz)) {
+            if (again_) {
+                // ASKED FOR AGAIN: the source the person chose looks, or nothing does. No radio is ever searched for, opened or selected here (0.99.121 opened the
+                // real radio over a chosen test radio and saved it as the person's choice). Nothing changes but where it listens, and that is put back.
+                if (v.opening) {   // their radio is still opening: wait for it
+                    if (v.nowS - startS_ >= kOpenWaitS) { end(Result::OpenFailed, v); }
+                } else if (!v.deviceOpen) {   // the test radio, a file, a sound card, or a radio that is not open
+                    end(Result::NoRadio, v);
+                } else if (v.rangeKnown && (v.rangeLoHz > band_.loHz || v.rangeHiHz < band_.hiHz)) {
                     end(Result::NotFmRadio, v);
-                    break;
+                } else {
+                    returnHz_ = v.tunedHz;
+                    enter(Phase::StartScan);
                 }
-                returnHz_ = v.tunedHz;
-                enter(Phase::StartScan);
-            } else if (again_ && v.opening && !openAsked_) {
-                // their radio is still opening: wait for it (bounded by the open wait below)
-                if (v.nowS - startS_ >= kOpenWaitS) { end(Result::OpenFailed, v); }
             } else if (v.deviceOpen || v.opening) {   // a radio we did not ask for: the person's, or the program's own
                 end(Result::UserTookOver, v);
             } else if (!v.radioId.empty()) {

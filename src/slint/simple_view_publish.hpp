@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,7 @@
 #include "main.h"
 #include "plugin_kit.hpp"
 #include "simple_view_logic.hpp"
+#include "simple_view_rows.hpp"
 
 namespace foxsdr::simpleview {
 
@@ -33,12 +35,22 @@ struct Hooks {
     std::function<std::int32_t(std::uint64_t, FoxSpectrumInfo&, float*, std::uint32_t)> spectrum;   // read_spectrum's contract
     std::function<void()> lookAgain;                                    // the first run's FM look, started again (core/first_sound_host.hpp)
     std::function<bool()> looking;                                      // ...and whether it is running
+    std::function<std::string()> lookNote;                              // ...and, when it could not look, why (one sentence); "" after a look that ran
     std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (the setup's own country-and-town entry; the Standard view's position entry only when no window could be made)
     cascade::core::firstsound::Band band;                               // the FM band of this country
+    std::function<BandList()> bandList;                                 // lane WF1's page: in AM its stations are on the keys (unset: FM, the view's own list); read every tick
+};
+
+// a station on the keys: where it is, the name it sends (RDS; "" not heard) and how far it stood above the noise (for the waterfall's labels)
+struct KnownStation {
+    double hz = 0.0;
+    std::string name;
+    double snrDb = 0.0;
 };
 
 class SimpleViewPublisher {
 public:
+    std::vector<KnownStation> knownStations() const;
     SimpleViewPublisher(MainWindow& ui, foxsdr::slintkit::KitPublisher& kit, foxsdr::slintkit::PluginKit& plugins, Hooks hooks);
     // Wires the keys of the SimpleView global (once, after the window is created) and reads the saved choice.
     void wire();
@@ -60,6 +72,7 @@ private:
     void publishNote(const FoxReceiverState& state);
     void publishRail(const std::vector<RailItem>& rail);
     void publishRadio(const FoxReceiverState& state);
+    void stepStation(int dir);                    // Previous / Next: through the FM list, or through WF1's AM list
     void publishPlugin(const RailItem& item, const FoxReceiverState& state);
     void publishAircraft(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state);
     void feedStations(const FoxReceiverState& state);
@@ -73,15 +86,27 @@ private:
     Hooks hooks_;
     Session session_;
     StationList stations_;
+    BandList band_;                              // as the hook gave it on the last tick
     std::vector<float> bins_;
+    std::optional<double> meterSnrDb_;          // the signal meter: how far the channel at meterHz_ stands above the noise; empty when the capture cannot tell
+    double meterHz_ = 0.0;
     std::uint64_t spectrumSeq_ = 0;
     FoxReceiverState state_{};
     std::vector<RailItem> rail_;     // every activity
     std::vector<RailItem> shown_;    // the column as it is drawn (shortRailOf)
+    // every list on screen keeps one model and is updated in place, so that a press is not lost when something else changes (simple_view_rows.hpp)
+    SteadyRows<::SimpleRailRow> railRows_;
+    SteadyRows<::SimpleRailRow> moreRows_;
+    SteadyRows<::SimpleChip> chipRows_;
+    SteadyRows<::SimpleFact> factRows_;
+    std::vector<Station> chipStations_;   // the stations the keys on screen stand for, in their order
     Memory memory_;
     std::string memorySaved_;
     std::string typed_;              // the search box of "More"
     std::string freqNote_;           // "" or why what was typed was not tuned
+    bool lookAsked_ = false;         // "Look for stations again" was pressed and its answer is not on the page yet
+    double lastBandHz_ = 0.0;        // the last broadcast frequency heard with no plugin holding the sound (returnAfterSoundStop)
+    std::string lookNote_;           // that answer: how many it found, or why it could not look; "" none
     std::map<std::int64_t, std::string> names_;   // station names heard (RDS), by 100 kHz channel, while the program runs
     std::int64_t tunedChannel_ = 0;
     int tunedTicks_ = 0;             // ticks on this channel: a name is only believed once the tuning has settled
