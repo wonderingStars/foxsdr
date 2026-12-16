@@ -726,7 +726,7 @@ src/core/radioinfo_udp.hpp::parseRadioInfoInner::errassign::the document is not 
 src/core/radioinfo_udp.hpp::parseRadioInfoInner::errassign::the root element is not radioinfo	ALLOW	configuration / request validation text (no failure of a device or output)	seed
 src/core/radioinfo_udp.hpp::parseRadioInfoInner::errassign::the xml declaration is not closed	ALLOW	configuration / request validation text (no failure of a device or output)	seed
 src/core/radioinfo_udp.hpp::parseRadioInfoInner::errassign::too many elements	ALLOW	configuration / request validation text (no failure of a device or output)	seed
-src/core/rate_follow_status.hpp::applySourceRate::errassign::out ok sourceerrorafterrateset currenterror requestedhz out	ALLOW	user-initiated file parse, import, export or validation result; shown to the user, no radio / plugin / update / output involved	seed
+src/core/rate_follow_status.hpp::applySourceRate::errassign::out ok sourceerrorafterrateset currenterror askedhz out land	ALLOW	user-initiated file parse, import, export or validation result; shown to the user, no radio / plugin / update / output involved	seed
 src/core/rate_follow_status.hpp::rateAfterRetune::errassign::out ratemoved sourceerrorafterrateset currenterror ratebefor	ALLOW	user-initiated file parse, import, export or validation result; shown to the user, no radio / plugin / update / output involved	seed
 src/core/rds_log.cpp::Logger::configure::errassign::why	ALLOW	ui-text: the refusal is the sentence the System page shows under the RDS log rows (fact rds.log.error)	e1
 src/core/rds_log.cpp::Logger::workerMain::errassign::why	ALLOW	ui-text: a failed write is the sentence the System page shows under the RDS log rows (fact rds.log.error); the next good write clears it	e1
