@@ -434,6 +434,13 @@ bool SetupFlow::next() {
 
 bool SetupFlow::back() {
     if (blocked() || step_ == Step::Radio || step_ == Step::Done) { return false; }
+    // THE PLUGIN LIST IS A PAGE OF ITS OWN (0.99.122): Back from it is the plugins page, and the ticks stay for the next "Let me choose".
+    if (step_ == Step::Plugins && pluginChoice_ == PluginChoice::Choose && !installDone_) {
+        pluginChoice_ = PluginChoice::Unset;
+        ticksKept_ = true;
+        save();
+        return true;
+    }
     enterStep(static_cast<Step>(static_cast<int>(step_) - 1));
     return true;
 }
@@ -756,6 +763,7 @@ bool SetupFlow::chooseInstallAll() {
     if (blocked() || !data_ || !catalogueAvailable_) { return false; }
     pluginChoice_ = PluginChoice::InstallAll;
     installDone_ = false;
+    ticksKept_ = false;
     ticked_ = notInstalled(fit().installAllIds());
     save();
     return true;
@@ -765,7 +773,8 @@ bool SetupFlow::chooseCustom() {
     if (blocked() || !data_ || !catalogueAvailable_) { return false; }
     pluginChoice_ = PluginChoice::Choose;
     installDone_ = false;
-    ticked_ = notInstalled(fit().installAllIds());      // the default ticks: Works and not experimental
+    if (!ticksKept_) { ticked_ = notInstalled(fit().installAllIds()); }   // the default ticks: Works and not experimental
+    ticksKept_ = false;
     save();
     return true;
 }
@@ -785,6 +794,7 @@ bool SetupFlow::chooseNoPlugins() {
     if (pluginChoice_ == PluginChoice::Unavailable) { return true; }   // no catalogue: there is nothing to choose, setup goes on
     pluginChoice_ = PluginChoice::None;
     ticked_.clear();
+    ticksKept_ = false;
     installDone_ = true;
     installReport_ = InstallReport{};
     save();

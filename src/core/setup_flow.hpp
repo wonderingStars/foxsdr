@@ -339,6 +339,7 @@ private:
     std::vector<std::string> installed_;     // what was there before this setup
     std::vector<std::string> notInstalled(std::vector<std::string> ids) const;
     bool installDone_ = false;
+    bool ticksKept_ = false;                 // the list was left by Back: its ticks are shown again
     InstallReport installReport_;
 
     Look look_ = Look::Simple;

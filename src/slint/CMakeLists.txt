@@ -234,7 +234,10 @@ add_custom_target(foxsdr_slint_stage_resources ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${CMAKE_SOURCE_DIR}/resources/bandplans"
             "$<TARGET_FILE_DIR:foxsdr-slint>/resources/bandplans"
-    COMMENT "Staging resources/bandplans beside foxsdr-slint"
+    COMMAND ${CMAKE_COMMAND} -E copy_directory
+            "${CMAKE_SOURCE_DIR}/resources/setup"
+            "$<TARGET_FILE_DIR:foxsdr-slint>/resources/setup"
+    COMMENT "Staging resources/bandplans and resources/setup beside foxsdr-slint"
     VERBATIM)
 add_dependencies(foxsdr-slint foxsdr_slint_stage_resources)
 
