@@ -73,7 +73,7 @@ inline constexpr LangFile kLangFiles[] = {
     {"hu.json", kLang_hu, 640077},
     {"id.json", kLang_id, 602496},
     {"it.json", kLang_it, 624832},
-    {"ja.json", kLang_ja, 710174},
+    {"ja.json", kLang_ja, 710161},
     {"ko.json", kLang_ko, 656516},
     {"lt.json", kLang_lt, 622199},
     {"lv.json", kLang_lv, 620971},
@@ -90,8 +90,8 @@ inline constexpr LangFile kLangFiles[] = {
     {"tr.json", kLang_tr, 622294},
     {"uk.json", kLang_uk, 817824},
     {"vi.json", kLang_vi, 669108},
-    {"zh-CN.json", kLang_zh_CN, 580736},
-    {"zh-TW.json", kLang_zh_TW, 587194},
+    {"zh-CN.json", kLang_zh_CN, 580713},
+    {"zh-TW.json", kLang_zh_TW, 587171},
     {nullptr, nullptr, 0},
 };
 inline constexpr unsigned int kLangFileCount = 33;
