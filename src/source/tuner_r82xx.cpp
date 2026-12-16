@@ -184,8 +184,8 @@ bool TunerR82xx::detect(Rtl2832u& rtl, Chip& chip, std::uint8_t& i2cAddr) {
 // --- bring-up ---------------------------------------------------------------
 
 void TunerR82xx::tuneRangeHz(double& loHz, double& hiHz) const {
-    // The R82xx's own specification is 24 - 1766 MHz; a Blog V4 reaches down to 500 kHz through its upconverter.
-    loHz = cfg_.blogV4 ? 500000.0 : 24000000.0;
+    // The R82xx's own specification is 24 - 1766 MHz; a Blog V4 or V4L reaches down to 500 kHz through its upconverter.
+    loHz = blogV4() ? 500000.0 : 24000000.0;
     hiHz = 1766000000.0;
 }
 
@@ -394,7 +394,7 @@ bool TunerR82xx::setPll(std::uint32_t loHz) {
     // The R828D's VCO sits one power step below the R820T's, whatever board
     // it is on - a Blog V4 included, since a V4 IS an R828D. Getting this
     // wrong moves the divider by one step and tunes to half or double.
-    const std::uint8_t vcoPowerRef = (cfg_.chip == Chip::R828D) ? 1 : 2;
+    const std::uint8_t vcoPowerRef = (cfg_.chip == Chip::R828D || cfg_.blogV4L) ? 1 : 2;
     const std::uint8_t vcoFineTune = static_cast<std::uint8_t>((data[4] & 0x30) >> 4);
     // There is no divider below 0: at mix_div 2 (every LO from ~885 MHz up)
     // an unguarded step down wrapped the uint8_t to 255 and wrote divider
@@ -475,7 +475,7 @@ bool TunerR82xx::setFreqHz(std::uint32_t rfHz) {
     // switch below (and matching antenna()'s readout): if they disagree, the
     // tuner listens to the upconverter's output tuned as if it were the
     // antenna, which is what exactly 28,800,000 Hz used to do.
-    const bool hfPath = cfg_.blogV4 && rfHz <= kBlogV4UpconvertHz;
+    const bool hfPath = blogV4() && rfHz <= kBlogV4UpconvertHz;
     const bool useUpconverter = hfPath;
     const std::uint32_t tunerRfHz = useUpconverter ? (rfHz + kBlogV4UpconvertHz) : rfHz;
     const std::uint32_t loHz = tunerRfHz + ifFreqHz_;
@@ -519,6 +519,22 @@ bool TunerR82xx::setFreqHz(std::uint32_t rfHz) {
             if (!writeMask(0x05, cable1, 0x40)) { return false; }
             const std::uint8_t airIn = (band == kInputUhf) ? 0x00 : 0x20;
             if (!writeMask(0x05, airIn, 0x20)) { return false; }
+        }
+    } else if (cfg_.blogV4L) {
+        // THE V4L: two inputs. The up-converter feeds cable 1 (on the V4 it is cable 2); everything above 28.8 MHz comes in on air-in. No notch to switch. As on the
+        // V4 the tracking filter is bypassed on every HF tune, and GPIO 5 (the up-converter switch, not the bias tee) is the inverse of the HF selection.
+        const int band = hfPath ? kInputHf : kInputUhf;
+        if (band == kInputHf) {
+            if (!writeMask(0x1a, 0x40, 0xc3)) { return false; }
+            if (!writeReg(0x1b, 0x00)) { return false; }
+        }
+        if (band != selectedInput_) {
+            selectedInput_ = band;
+            const std::uint8_t cable1 = (band == kInputHf) ? 0x40 : 0x00;
+            if (!writeMask(0x05, cable1, 0x40)) { return false; }
+            const std::uint8_t airIn = (band == kInputHf) ? 0x20 : 0x00;
+            if (!writeMask(0x05, airIn, 0x20)) { return false; }
+            if (!rtl_.setBiasTeeGpio(5, cable1 == 0)) { return false; }
         }
     } else if (cfg_.chip == Chip::R828D) {
         // A plain R828D dongle has two antenna inputs wired to one tuner.

@@ -242,6 +242,31 @@ void dressAsBlogV4(FakeUsbDevice& fake) {
     fake.answerIn(0x06, 0x0305, 0x0409, stringDescriptor("Blog V4"));
 }
 
+// An RTL-SDR Blog V4L ("V4 Lite"): an up-converter like the V4's, but the tuner answers as an R820T (at 0x34) and the up-converter feeds CABLE 1, not cable 2.
+void dressAsBlogV4L(FakeUsbDevice& fake) {
+    fake.answerIn(0, 0x0034, 0x0600, kTunerAnswer);
+    fake.answerIn(0, 0x00a0, 0x0600, {0x00});
+    fake.answerIn(0x06, 0x0100, 0x0000, deviceDescriptor(1, 5));
+    fake.answerIn(0x06, 0x0300, 0x0000, kLangIdList);
+    fake.answerIn(0x06, 0x0301, 0x0409, stringDescriptor("RTLSDRBlog"));
+    fake.answerIn(0x06, 0x0305, 0x0409, stringDescriptor("Blog V4L"));
+}
+
+// The last value written to the GPIO output register (GPO, system block 0x3001), or -1 when nothing wrote it. Bit 5 is the up-converter switch, bit 0 the bias tee.
+int lastGpo(const std::vector<FakeControl>& v) {
+    int out = -1;
+    for (const FakeControl& c : v) {
+        if (isBlockWrite(c, 2) && c.value == 0x3001 && !c.data.empty()) { out = c.data.back(); }
+    }
+    return out;
+}
+bool anyGpoSetsBiasTee(const std::vector<FakeControl>& v) {
+    for (const FakeControl& c : v) {
+        if (isBlockWrite(c, 2) && c.value == 0x3001 && !c.data.empty() && (c.data.back() & 0x01) != 0) { return true; }
+    }
+    return false;
+}
+
 }  // namespace
 
 int main() {
@@ -1664,6 +1689,106 @@ int main() {
         CHECK(std::string(src.lastError()) == said);
         src.stop();
         src.closeDevice();
+    }
+
+    // =======================================================================
+    // THE RTL-SDR BLOG V4L. A real one (15 Dec 2026) was taken for a plain R820T: nothing below 24 MHz, so no AM and no short wave at all.
+    // Facts (not code) from the maker's driver, rtlsdrblog/rtl-sdr-blog tuner_r82xx.c r82xx_set_freq: up to and including 28.8 MHz the tuner is asked for rf + 28.8 MHz;
+    // HF is cable 1 (register 0x05 bit 6 on, air-in bit 5 off = 0x20) with GPIO 5 low, above is air-in with GPIO 5 high; the tracking filter is bypassed on every HF
+    // tune; no notch switching; the VCO power reference is 1 as for an R828D; 28.8 MHz crystal; no direct sampling.
+    // The PLL bytes at 7 MHz are therefore the V4's own, worked in the V4 block above.
+    // =======================================================================
+    {
+        cascade::core::DiagLog::instance().resetForTest();
+        RtlSdrSource v4l;
+        auto fake = std::make_unique<FakeUsbDevice>();
+        dressAsBlogV4L(*fake);
+        FakeUsbDevice* f = fake.get();
+        CHECK(v4l.openWithTransport(std::move(fake), "fake Blog V4L"));
+        CHECK(v4l.tunerName() == std::string("R828S (RTL-SDR Blog V4L)"));
+        double lo = 0.0;
+        double hi = 0.0;
+        CHECK(v4l.frequencyRangeHz(lo, hi));
+        CHECK_NEAR(lo, 500000.0, 1.0);
+        CHECK(v4l.antennas().size() == 2);
+        CHECK(!v4l.directSamplingSupported());
+        CHECK(!v4l.setDirectSamplingChoice(2));
+
+        f->clear();
+        CHECK(v4l.setCenterFrequencyHz(7000000.0));
+        std::vector<FakeControl> w = f->writes();
+        dump("V4L tune to 7 MHz", w);
+        expectTunerSequence("V4L tune to 7 MHz", tunerWrites(w, 0x34),
+                            {
+                                {0x17, 0x08, 0x08},
+                                {0x1a, 0x02, 0xc3},
+                                {0x1b, 0xDF, 0xff},
+                                {0x10, 0x00, 0x0b},
+                                {0x08, 0x00, 0x3f},
+                                {0x09, 0x00, 0x3f},
+                                {0x0c, 0x08, 0x9f},
+                                {0x10, 0x00, 0x10},
+                                {0x1a, 0x00, 0x0c},
+                                {0x12, 0x06, 0xff},
+                                {0x10, 0x80, 0xe0},  // divider 4: the VCO power reference is 1, not an R820T's 2
+                                {0x14, 0x07, 0xff},  // LO = 7 + 28.8 + IF
+                                {0x12, 0x00, 0x08},
+                                {0x16, 0xCB, 0xff},
+                                {0x15, 0x60, 0xff},
+                                {0x1a, 0x08, 0x08},
+                                {0x1a, 0x40, 0xc3},  // tracking filter bypassed for HF
+                                {0x1b, 0x00, 0xff},
+                                {0x05, 0x40, 0x40},  // cable 1 in: the HF input on this board
+                                {0x05, 0x20, 0x20},  // air in off
+                            });
+        CHECK(lastGpo(w) >= 0 && (lastGpo(w) & 0x20) == 0);   // the up-converter switch: low for HF
+        CHECK(!anyGpoSetsBiasTee(w));                          // the bias tee is never touched
+        CHECK(v4l.antenna() == "HF");
+
+        // Above the up-converter: air-in, GPIO 5 high, no offset, and still no notch writes and no cable 2.
+        f->clear();
+        CHECK(v4l.setCenterFrequencyHz(100000000.0));
+        w = f->writes();
+        int reg05 = -1;
+        bool touched06 = false;
+        for (const TunerWrite& t : tunerWrites(w, 0x34)) {
+            if (t.reg == 0x05) { reg05 = t.value; }
+            if (t.reg == 0x06) { touched06 = true; }
+        }
+        CHECK(reg05 >= 0 && (reg05 & 0x40) == 0 && (reg05 & 0x20) == 0);
+        CHECK(!touched06);
+        CHECK(lastGpo(w) >= 0 && (lastGpo(w) & 0x20) != 0);
+        CHECK(!anyGpoSetsBiasTee(w));
+        CHECK(v4l.antenna() == "RX");
+
+        // ...and at exactly 28.8 MHz it is still the HF side.
+        f->clear();
+        CHECK(v4l.setCenterFrequencyHz(28800000.0));
+        CHECK(v4l.antenna() == "HF");
+        CHECK(lastGpo(f->writes()) >= 0 && (lastGpo(f->writes()) & 0x20) == 0);
+
+        // The crystal is the demodulator's 28.8 MHz, said in the log with the model's name.
+        bool named = false;
+        for (const std::string& line : cascade::core::DiagLog::instance().ringSnapshot()) {
+            if (line.find("an RTL-SDR Blog V4L") != std::string::npos && line.find("28.8000 MHz") != std::string::npos) { named = true; }
+        }
+        CHECK(named);
+        v4l.closeDevice();
+    }
+
+    // A plain R820T is as it was: nothing below 24 MHz of its own, direct sampling offered, no up-converter.
+    {
+        RtlSdrSource plain;
+        auto fake = std::make_unique<FakeUsbDevice>();
+        dressAsR820T(*fake);
+        CHECK(plain.openWithTransport(std::move(fake), "fake R820T"));
+        double lo = 0.0;
+        double hi = 0.0;
+        CHECK(plain.frequencyRangeHz(lo, hi));
+        CHECK_NEAR(lo, 24000000.0, 1.0);
+        CHECK(plain.directSamplingSupported());
+        CHECK(plain.antennas().size() == 1);
+        plain.closeDevice();
     }
 
     return testSummary("test_rtlsdr_source");

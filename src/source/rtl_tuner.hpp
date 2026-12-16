@@ -30,7 +30,7 @@ public:
     virtual const char* name() const = 0;
     // The tuner number an rtl_tcp server's header carries (rtl_tcp_source.hpp): 1 E4000, 5 R820T, 6 R828D.
     virtual std::uint32_t rtlTcpCode() const = 0;
-    // True for an RTL-SDR Blog V4 (an R828D behind an upconverter).
+    // True for an RTL-SDR Blog with the up-converter: the V4 (an R828D) or the V4L.
     virtual bool blogV4() const { return false; }
     // True when the tuner is clocked from the demodulator's crystal, so that a crystal correction moves both.
     virtual bool sharesDemodCrystal() const { return true; }

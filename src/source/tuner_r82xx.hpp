@@ -79,6 +79,9 @@ public:
         std::uint32_t xtalHz = kDefaultXtalHz;
         // True only for a dongle whose USB strings say RTLSDRBlog / Blog V4.
         bool blogV4 = false;
+        // True only for RTLSDRBlog / Blog V4L ("V4 Lite"): the same up-converter frequency as the V4, but the tuner answers as an R820T, has two inputs rather than
+        // three (the up-converter feeds cable 1), no notch, and wants a VCO power reference of 1. Facts from the maker's driver (rtlsdrblog/rtl-sdr-blog); the code is ours.
+        bool blogV4L = false;
     };
 
     TunerR82xx(Rtl2832u& rtl, Config cfg) : rtl_(rtl), cfg_(cfg) {}
@@ -88,15 +91,16 @@ public:
     static bool detect(Rtl2832u& rtl, Chip& chip, std::uint8_t& i2cAddr);
 
     static const char* chipName(Chip c) { return c == Chip::R828D ? "R828D" : "R820T"; }
-    const char* name() const override { return cfg_.blogV4 ? "R828D (RTL-SDR Blog V4)" : chipName(cfg_.chip); }
+    const char* name() const override { return cfg_.blogV4 ? "R828D (RTL-SDR Blog V4)" : (cfg_.blogV4L ? "R828S (RTL-SDR Blog V4L)" : chipName(cfg_.chip)); }
     Chip chip() const { return cfg_.chip; }
-    bool blogV4() const override { return cfg_.blogV4; }
+    // "a Blog with the up-converter": either model
+    bool blogV4() const override { return cfg_.blogV4 || cfg_.blogV4L; }
     std::uint32_t rtlTcpCode() const override { return cfg_.chip == Chip::R828D ? 6u : 5u; }
     // A standard R828D has its own 16 MHz crystal; every other R82xx dongle clocks the tuner from the demodulator's.
     bool sharesDemodCrystal() const override { return !(cfg_.chip == Chip::R828D && !cfg_.blogV4); }
     void tuneRangeHz(double& loHz, double& hiHz) const override;
-    // Not on a Blog V4: it has an upconverter for HF and never leaves its tuner.
-    bool supportsDirectSampling() const override { return !cfg_.blogV4; }
+    // Not on a Blog V4 or V4L: they have an upconverter for HF and never leave the tuner.
+    bool supportsDirectSampling() const override { return !blogV4(); }
     // The R82xx delivers a low IF: the demodulator takes one ADC, shifts the IF down and undoes the mixing's spectrum inversion.
     bool configureDemod(Rtl2832u& rtl) override;
 
