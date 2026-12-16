@@ -40,6 +40,7 @@ export global SimpleView {
     in property <int> signal-bars;
     in property <int> signal-bar-count: 8;
     in property <string> signal-label;
+    in property <string> sound-note;                      // why this page is silent ("" it is not)
     in property <bool> volume-shown: true;                // the page chosen can make sound (the host's rule: soundOnPage)
     in property <int> volume-steps;
     in property <int> volume-step-count: 10;
@@ -600,6 +601,7 @@ component SimpleAircraftFace inherits Rectangle {
             SimpleStartKey { }
         }
         if SimpleView.volume-shown || SimpleView.gain-shown : SimpleLevels { }
+        if SimpleView.sound-note != "" : Text { text: SimpleView.sound-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.place-body != "" : SimplePlaceStrip { }
@@ -684,6 +686,7 @@ component SimpleGenericFace inherits Rectangle {
             SimpleStartKey { }
         }
         if SimpleView.volume-shown || SimpleView.gain-shown : SimpleLevels { }
+        if SimpleView.sound-note != "" : Text { text: SimpleView.sound-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.face-note != "" && SimpleView.page-index >= 0 : Text { text: SimpleView.face-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }

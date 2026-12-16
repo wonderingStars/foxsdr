@@ -57,6 +57,20 @@ namespace cascade::gui {
 struct AppWindowTestAccess {
     static std::uint64_t produced(cascade::engine::Engine& e) { return e.pipeline_.audioSamplesProduced(); }
     static std::size_t tap(cascade::engine::Engine& e, float* dst, std::size_t n) { return e.pipeline_.audioTap(dst, n); }
+    // a fitted decoder as the mute machine sees it, one the person has made a choice about, and one stopped (job SG1)
+    static void fitDecoder(cascade::engine::Engine& e, const std::string& key, bool ownSound) {
+        e.muteStates_.clear();
+        cascade::core::MutePlugin m;
+        m.key = key;
+        m.name = key;
+        m.ownSound = ownSound;
+        e.muteStates_.push_back(m);
+    }
+    static void chosen(cascade::engine::Engine& e, const std::vector<std::string>& keys) { e.pluginMuteOverride_ = keys; }
+    static void stopped(cascade::engine::Engine& e, const std::string& key, bool on) {
+        if (on) { e.pluginRun_[cascade::core::pluginRunId(key)] = cascade::core::PluginRun::Stopped; }
+        else { e.pluginRun_.erase(cascade::core::pluginRunId(key)); }
+    }
 };
 }  // namespace cascade::gui
 
@@ -1155,6 +1169,74 @@ void testCatRadioFromTheSession() {
 
 }  // namespace
 
+// SOUND OFF FOR A SIMPLE PAGE WITH NO SOUND (job SG1): the receiver's audio is silent while asked for, back when given back, and the volume is not touched.
+void testPageSilence() {
+    Rig r("testHooks=1;token=s3cret", /*thread=*/false);
+    Sess all(r.e, FOXAPI_SESSION_LOCAL, kAllGrants);
+    float buf[4800];
+    std::uint64_t cursor = 0;
+    // the loudest sample of the next quarter second of audio, joined live
+    const auto peak = [&] {
+        r.pump(2);
+        std::this_thread::sleep_for(std::chrono::milliseconds(100));   // what was in flight before a change
+        cursor = 0;
+        (void)api()->read_audio(all.s, &cursor, buf, 4800, nullptr);
+        float loudest = 0.0f;
+        std::int64_t got = 0;
+        (void)waitUntil(3000, [&] {
+            r.pump(1);
+            const int32_t n = api()->read_audio(all.s, &cursor, buf, 4800, nullptr);
+            for (int32_t i = 0; i < n; ++i) { loudest = std::max(loudest, std::fabs(buf[i])); }
+            got += n > 0 ? n : 0;
+            return got >= 12000;
+        });
+        CHECK(got >= 12000);
+        return loudest;
+    };
+    float before = 0.0f;
+    CHECK(waitUntil(10000, [&] { before = peak(); return before > 1.0e-6f; }));   // the radio has to get going first
+    const double volume = all.state().volume;
+    const std::string key = "quiet-fixture.dll";
+    const auto quiet = [&](const std::string& k) {
+        FoxCommand c = cmd::make(FOXAPP_OP_QUIET_PAGE_PLUGIN);
+        std::snprintf(c.text, sizeof(c.text), "%s", k.c_str());
+        (void)r.e.applyCommand(c);
+    };
+    Access::fitDecoder(r.e, key, false);
+    quiet(key);
+    const float during = peak();
+    CHECK(during == 0.0f);                                       // on no preset at all: the page alone
+    Access::chosen(r.e, {key});
+    CHECK(peak() > 1.0e-6f);                                     // the person's own choice wins, and is not written
+    Access::chosen(r.e, {});
+    CHECK(peak() == 0.0f);
+    quiet("");
+    const float after = peak();
+    CHECK(after > 1.0e-6f);                                      // the Radio page
+    quiet(key);
+    Access::stopped(r.e, key, true);
+    CHECK(peak() > 1.0e-6f);                                     // the plugin stopped
+    Access::stopped(r.e, key, false);
+    CHECK(peak() > 1.0e-6f);                                     // ...and the engine forgot: started again it is not quiet by itself
+    quiet("not-fitted.dll");
+    CHECK(peak() > 1.0e-6f);
+    Access::fitDecoder(r.e, key, true);                          // sound of its own
+    quiet(key);
+    CHECK(peak() > 1.0e-6f);
+    Access::fitDecoder(r.e, key, false);
+    quiet("");
+    {
+        Sess window(r.e, FOXAPI_SESSION_LOCAL, kAllGrants);
+        FoxCommand c = cmd::make(FOXAPP_OP_QUIET_PAGE_PLUGIN);
+        std::snprintf(c.text, sizeof(c.text), "%s", key.c_str());
+        CHECK_EQ(run(r, window, c).status(), FOXAPI_OK);
+        CHECK(peak() == 0.0f);
+    }                                                            // the window is gone
+    CHECK(peak() > 1.0e-6f);
+    CHECK(all.state().volume == volume);
+    std::printf("  quiet page: peak before %.6f, during %.6f, after %.6f\n", before, during, after);
+}
+
 int main() {
     engine_api_test::hermetic("api05a");
     std::printf("test_engine_api_05a\n");
@@ -1163,6 +1245,7 @@ int main() {
     testReadAudioIsTheTap();
     testReadAudioOverrun();
     testReadAudioDemand();
+    testPageSilence();
     // K. the capability word
     testCapabilityWord();
     // P. the profiles

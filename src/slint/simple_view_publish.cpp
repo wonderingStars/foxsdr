@@ -206,6 +206,7 @@ void SimpleViewPublisher::pressGain(int dir) {
 }
 
 void SimpleViewPublisher::closing() {
+    quiet(std::string());
     const std::vector<simplegain::Send> sends = gain_.closing(hooks_.gain ? hooks_.gain() : std::nullopt);
     if (!sends.empty() && hooks_.gainSend) { hooks_.gainSend(sends); }
 }
@@ -628,7 +629,8 @@ void SimpleViewPublisher::tick(const FoxReceiverState& state) {
     auto& g = ui_.global<::SimpleView>();
     if (g.get_active() != up) { g.set_active(up); }
     if (!up) {
-        gainTick(simplegain::Page{});   // the Standard view: the radio gets its own gain back
+        gainTick(simplegain::Page{});
+        quiet(std::string());   // the Standard view: the radio gets its own gain back
         if (wasUp_) {
             release(true);
             wasUp_ = false;
@@ -660,7 +662,13 @@ void SimpleViewPublisher::tick(const FoxReceiverState& state) {
     if (isPluginId(chosen, &gainFile)) { gainRow = foxsdr::slintkit::rowByFile(plugins_.lists().rows, gainFile); }
     gainTick(gainPageOf(chosen, gainRow, hooks_.source ? hooks_.source() : SourceKind::Radio));
     // the one volume of FoxSDR, on every page with sound (so it is published here, not by the Radio page)
-    const bool sound = soundOnPage(chosen, gainRow);
+    bool running = false;
+    for (const RailItem& r : rail_) { if (r.id == chosen) { running = r.running; } }
+    const bool silent = pageSilences(gainRow, running);
+    quiet(silent ? gainRow->file : std::string());
+    const std::string note = silent ? cascade::core::formatText(cascade::i18n::tr("Sound is off while %s is decoding; it has no sound to play."), gainRow->name.c_str()) : std::string();
+    if (changed("soundnote", note)) { ui_.global<::SimpleView>().set_sound_note(ss(note)); }
+    const bool sound = !silent && soundOnPage(chosen, gainRow);
     const int vol = volumeStepsOf(state.volume);
     if (changed("volume", std::to_string(vol) + (sound ? "s" : ""))) {
         g.set_volume_shown(sound);

@@ -1212,6 +1212,7 @@ int main(int argc, char** argv) {
             submit(c, static_cast<std::uint32_t>(s.radio));
         }
     };
+    simpleHooks.quietPage = [&](const std::string& key) { FoxCommand c = op(FOXAPP_OP_QUIET_PAGE_PLUGIN); std::snprintf(c.text, sizeof(c.text), "%s", key.c_str()); submit(c); };
     simpleHooks.loadText = [&duties] { return duties.interfaceHalf().view3d; };
     simpleHooks.saveText = [&duties](const std::string& text) {
         cascade::core::AppConfig half = duties.interfaceHalf();

@@ -7313,7 +7313,18 @@ void Engine::updateAudioMute() {
     // each other: it is recomputed from the KEY every frame, and folding it
     // into either of the others would wipe whichever one it was folded into.
     const bool txMute = transmitter_.transmitting() && !transmitMonitor_;
-    rx().pipeline_.setDemodAudioMuted(muted);
+    // THE SIMPLE VIEW'S QUIET PAGE: this one plugin counts as muting, without asking for its preset. Forgotten as soon as it stops or goes, so nobody is left in silence.
+    bool quietPage = false;
+    if (!quietPageKey_.empty()) {
+        const auto it = std::find_if(muteStates_.begin(), muteStates_.end(), [&](const cascade::core::MutePlugin& m) { return m.key == quietPageKey_; });
+        if (it == muteStates_.end() || pluginIsStopped(quietPageKey_)) {
+            quietPageKey_.clear();
+        } else {
+            quietPage = !it->ownSound && radioOfPlugin(quietPageKey_) == 1u &&
+                        std::find(pluginMuteOverride_.begin(), pluginMuteOverride_.end(), quietPageKey_) == pluginMuteOverride_.end();
+        }
+    }
+    rx().pipeline_.setDemodAudioMuted(muted || quietPage);
     rx().pipeline_.setAudioMuted(rx().userMuted_ || txMute);
 }
 
@@ -10666,6 +10677,13 @@ FoxCommandResult Engine::applyCommand(const FoxCommand& c, const std::string& lo
                 if (rx().deviceGainNames_[i] == text) { rx().deviceGainsDb_[i] = static_cast<float>(asked); }
             }
             res.applied[0] = asked;
+            return res;
+        }
+        case FOXAPP_OP_QUIET_PAGE_PLUGIN: {
+            if (text != quietPageKey_) {
+                quietPageKey_ = text;
+                cascade::core::diagLogf("simple view: quiet page plugin '%s'", quietPageKey_.c_str());
+            }
             return res;
         }
         case FOXAPP_OP_SET_GAIN_NO_READBACK: {

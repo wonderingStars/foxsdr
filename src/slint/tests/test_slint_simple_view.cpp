@@ -865,5 +865,21 @@ int main() {
         }
     }
 
+    // ------------------------------------------------------------ 16. a silent page says why, in a sentence of its own
+    for (const int face : {1, 2}) {
+        G.set_face(face);
+        G.set_page_index(face == 2 ? 1 : 0);
+        G.set_volume_shown(false);
+        G.set_gain_shown(false);
+        G.set_sound_note(ss("Sound is off while ADS-B is decoding; it has no sound to play."));
+        Frame f = show(1024.f, 700.f);
+        f.savePng(shotDir() + "simple-silent-face" + std::to_string(face) + "-1024.png");
+        const auto note = box("Sound is off while ADS-B is decoding; it has no sound to play.", Role::Text);
+        CHECKV(note && note->x0 >= 248.f && note->x1 <= 1024.5f && note->y1 < 300.f, "face %d: the sentence is missing or off the page", face);
+        G.set_sound_note(ss(""));
+        (void)show(1024.f, 700.f);
+        CHECKV(!box("Sound is off while ADS-B is decoding; it has no sound to play.", Role::Text), "face %d: the sentence stayed", face);
+    }
+
     return testSummary("test_slint_simple_view");
 }

@@ -756,6 +756,10 @@
 #define FOXAPP_OP_SESSION_RECORD         0x8C00u /* ival[0]: 1 start, 0 stop */
 #define FOXAPP_OP_SESSION_SAVE           0x8C01u
 #define FOXAPP_OP_SESSION_PLAY           0x8C02u /* text: JSON, see above */
+// THE SIMPLE VIEW'S QUIET PAGE (owner, 16 Dec): text is the module key of the plugin whose page is in front and shows only text or pictures, "" for none. While that plugin
+// runs on the first radio, has no sound of its own and has no entry in pluginMuteOverride, the receiver's sound is off, on or off its preset. Never saved. The engine forgets
+// it when the plugin stops or goes, and when the session that asked closes.
+#define FOXAPP_OP_QUIET_PAGE_PLUGIN      0x8C10u
 // FOXAPP_OP_SOUND_CARD_FORM's ival[1], the FIELD MASK (API 0.3 8.10): which fields the command carries. 0 (and
 // ALL) is the whole form. With a mask, the fields not named keep the engine's own values.
 #define FOXAPP_SOUND_CARD_FIELD_DEVICE   1  /* text: device and host API */

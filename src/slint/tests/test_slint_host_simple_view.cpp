@@ -1484,6 +1484,41 @@ void volumePages() {
     CHECK(soundOnPage("x", &r));                                    // the receiver's sound stays on: the airband monitor, an audio decoder, "Mute" unticked
 }
 
+void silentPages() {
+    foxsdr::slintkit::PluginRow r{};
+    r.loaded = true;
+    r.decoder = true;
+    r.caps = CASCADE_CAP_DECODER;                                  // POCSAG, APRS: fed with sound, audible today
+    CHECK(pageSilences(&r, true));
+    CHECK(!pageSilences(&r, false));                                // stopped: the sound is back
+    CHECK(!pageSilences(nullptr, true));                            // the Radio page, More
+    r.caps = CASCADE_CAP_IMAGE_DECODER;                            // SSTV, APT
+    CHECK(pageSilences(&r, true));
+    r.caps = CASCADE_CAP_IQ_DECODER;                               // ADS-B, on or off its preset
+    r.mutes = true;
+    CHECK(pageSilences(&r, true));
+    r.mutes = false;                                                // the person unticked "Mute audio while running"
+    CHECK(!pageSilences(&r, true));
+    r.caps = CASCADE_CAP_IQ_DECODER | CASCADE_CAP_AUDIO_OUT;       // DAB, a voice plugin
+    r.mutes = true;
+    CHECK(!pageSilences(&r, true));
+    r.caps = CASCADE_CAP_PANEL;                                    // hears nothing: a map, a predictor
+    r.mutes = false;
+    CHECK(!pageSilences(&r, true));
+    r.caps = CASCADE_CAP_DECODER;                                  // an audio decoder the person ticked "Mute audio" on: the engine's own rule, not the page's
+    r.mutes = true;
+    CHECK(!pageSilences(&r, true));
+    // switching quickly: asked once a change, given back each time
+    Silencer s;
+    CHECK(s.tick("aprs.dll") == std::optional<std::string>("aprs.dll"));
+    CHECK(!s.tick("aprs.dll").has_value());
+    CHECK(s.tick("") == std::optional<std::string>(""));            // DAB, Radio, Stop
+    CHECK(!s.tick("").has_value());
+    CHECK(s.tick("adsb.dll") == std::optional<std::string>("adsb.dll"));
+    CHECK(s.tick("aprs.dll") == std::optional<std::string>("aprs.dll"));   // another page
+    CHECK(s.tick("") == std::optional<std::string>(""));            // leaving Simple
+}
+
 int main() {
     bothTrackListsAreRead();
     savedEntry();
@@ -1527,5 +1562,6 @@ int main() {
     gainPresses();
     gainMemory();
     volumePages();
+    silentPages();
     return testSummary("test_slint_host_simple_view");
 }

@@ -264,6 +264,18 @@ std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKno
 std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen);
 // WHO the chosen aircraft is, under its type: operator and registration, whichever the look-up answered
 // VOLUME on a page only where there is sound to set: the Radio page, a plugin with sound of its own, and a plugin beside which the receiver's sound stays on
+// SOUND OFF (owner, 16 Dec: "Yes, switch it off"): while the page chosen runs a plugin that only shows text or pictures, the receiver's sound is off. By capability, never by name.
+// The person's own "Mute audio while running" wins: an IQ decoder they unticked stays audible.
+bool pageSilences(const foxsdr::slintkit::PluginRow* row, bool running);
+// The plugin the engine was last asked to be quiet beside ("" none): asked once a change.
+struct Silencer {
+    std::string key;
+    std::optional<std::string> tick(const std::string& want) {
+        if (want == key) { return std::nullopt; }
+        key = want;
+        return want;
+    }
+};
 bool soundOnPage(const std::string& chosenId, const foxsdr::slintkit::PluginRow* row);
 std::string aircraftWhoText(const std::string& operatorName, const std::string& registration);
 // "Farthest heard: 141 km" from the rows, "" when none has a distance.
