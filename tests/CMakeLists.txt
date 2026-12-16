@@ -306,6 +306,16 @@ foreach(_long IN LISTS _longnames)
         RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_longname/$<CONFIG>")
 endforeach()
 
+# AND ONCE MORE, NAMED AFTER ITS FILE: test_patch_info_pane copies it a hundred times for a page with a hundred decoders installed.
+add_library(manyname_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/image_probe_plugin.cpp")
+target_include_directories(manyname_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+target_compile_definitions(manyname_fixture PRIVATE FIXTURE_NAME_FROM_FILE)
+target_link_libraries(manyname_fixture PRIVATE ${CMAKE_DL_LIBS})
+set_target_properties(manyname_fixture PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_longname/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_longname/$<CONFIG>")
+
 # A REAL PLUGIN MODULE WITH A PRESET, for test_plugin_inuse_app (0.99.73): a text decoder with one
 # preset, so that the two gestures that tune a plugin - pressing the preset (which pins the plugin)
 # and merely opening its window (which must not) - both have something to apply. Its own directory.
@@ -958,8 +968,9 @@ foreach(src ${CASCADE_TESTS})
                  "$<TARGET_FILE:image_probe_fixture>" "$<TARGET_FILE:preset_probe_fixture>")
     elseif(name STREQUAL "test_patch_info_pane")
         # Runs the real cascade.exe; the two long-named decoders are fitted for the parts bin and the rail's picture row.
-        add_dependencies(${name} longname_tv_fixture longname_hf_fixture cascade)
-        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:longname_tv_fixture>" "$<TARGET_FILE:longname_hf_fixture>")
+        add_dependencies(${name} longname_tv_fixture longname_hf_fixture manyname_fixture cascade)
+        add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:longname_tv_fixture>" "$<TARGET_FILE:longname_hf_fixture>"
+                 "$<TARGET_FILE:manyname_fixture>")
     elseif(name STREQUAL "test_plugin_pathpick_app")
         # Runs the real cascade.exe (built first) with the settings fixture module fitted, presses
         # the BROWSE key its PATH field draws (0.99.74) with the file dialog's answer given by the
