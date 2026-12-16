@@ -64,6 +64,7 @@ export global SimpleView {
     in property <[SimpleFact]> sel-facts;
     in property <string> hint-text;                   // under the aircraft list: "Click an aircraft..."
     // the strip that asks where the receiver is (the Aircraft face only, and only with no saved position)
+    in property <string> place-title;                 // what the strip is about, above the sentence
     in property <string> place-body;                  // "" no strip
     in property <string> place-key;
     // the Radio face's spectrum strip reports the size it really has, so the host paints for it
@@ -523,6 +524,7 @@ component SimplePlaceStrip inherits Rectangle {
             alignment: center;
             horizontal-stretch: 1;
             spacing: 2px;
+            if SimpleView.place-title != "" : Text { text: SimpleView.place-title; color: Theme.fg; font-size: Theme.font-body; font-weight: Theme.weight-semibold; wrap: word-wrap; }
             Text { text: SimpleView.place-body; color: Theme.fg; font-size: Theme.font-small; wrap: word-wrap; }
         }
         VerticalLayout {

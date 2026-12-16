@@ -499,6 +499,7 @@ void SimpleViewPublisher::publishPlugin(const RailItem& item, const FoxReceiverS
         g.set_face(kind == FaceKind::Aircraft ? 1 : 2);
         g.set_title(ss(item.label));
         g.set_page_index(index);
+        g.set_place_title(ss(askPlace ? std::string(cascade::i18n::tr("Where you are")) : std::string()));
         g.set_place_body(ss(askPlace ? std::string(cascade::i18n::tr(kPlaceBodyDraft)) : std::string()));
         g.set_place_key(ss(askPlace ? std::string(cascade::i18n::tr("Tell FoxSDR where you are")) : std::string()));
         g.set_face_running(running);

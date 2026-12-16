@@ -653,5 +653,21 @@ int main() {
         CHECKV(box("Look for stations again").has_value() && !find("Stations found near you", Role::Text).empty(), "a real radio lost the station search");
     }
 
+    // ------------------------------------------------------------ 12. the place strip names what it asks for before it says what it does with it
+    {
+        G.set_face(1);
+        G.set_page_index(0);
+        G.set_place_title(ss("Where you are"));
+        G.set_place_body(ss("It stays on this PC."));
+        G.set_place_key(ss("Tell FoxSDR where you are"));
+        (void)show();
+        const auto head = box("Where you are", Role::Text);
+        const auto body = box("It stays on this PC.", Role::Text);
+        CHECKV(head && body && head->y1 <= body->y0 + 0.5f, "no heading above the place sentence (%d %d)", head ? 1 : 0, body ? 1 : 0);
+        G.set_place_body(ss(""));
+        (void)show();
+        CHECKV(find("Where you are", Role::Text).empty(), "the heading stays without the strip");
+    }
+
     return testSummary("test_slint_simple_view");
 }
