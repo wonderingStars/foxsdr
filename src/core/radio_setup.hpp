@@ -101,6 +101,8 @@ struct KnownDevice {
 // memory: the list and where each was read are in radio_setup.cpp.
 const std::vector<KnownDevice>& knownDevices();
 const KnownDevice* findKnownDevice(std::uint16_t vid, std::uint16_t pid);
+// Whether the bus walk keeps a devnode of this id (collectInventory).
+bool busNodeWanted(std::uint16_t vid, std::uint16_t pid);
 
 // --- the inventory ---------------------------------------------------------------
 
@@ -280,6 +282,8 @@ struct Finding {
 struct Findings {
     std::vector<Finding> items;
     bool anyUsable = false;
+    // An FX3 id (Finding::maybe) is on WinUSB: a guess that has gone is then ready, not unplugged.
+    bool fx3Bound = false;
     // THE PAGE'S TRIGGER. True when the application's own enumeration listed no
     // radio, none of the findings is usable, and the probe actually ran: the one
     // condition under which the page opens by itself.

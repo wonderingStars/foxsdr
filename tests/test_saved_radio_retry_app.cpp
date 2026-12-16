@@ -65,6 +65,8 @@ const std::string kArgs = "serial=00000001";
 std::atomic<int> g_busyOpens{0};
 std::atomic<int> g_opens{0};  // every open() the fake was asked for
 std::string g_otherError;
+std::string g_openArgs;                                          // what the last open() was asked for
+std::vector<cascade::source::NativeDeviceInfo> g_scan;           // what the scan lists (empty: the one RTL below)
 
 class FakeRadio final : public cascade::source::DeviceSource {
 public:
@@ -94,8 +96,9 @@ public:
     const char* name() const override { return "Fake radio"; }
     const char* lastError() const override { return error_.c_str(); }
     const char* driverKey() const override { return "rtlsdr"; }
-    bool open(const std::string&) override {
+    bool open(const std::string& args) override {
         ++g_opens;
+        g_openArgs = args;
         if (!g_otherError.empty()) {
             error_ = g_otherError;
             return false;
@@ -137,11 +140,13 @@ private:
 };
 
 std::unique_ptr<cascade::source::DeviceSource> makeFake(const std::string& kind) {
-    if (kind != "rtlsdr") { return nullptr; }
+    if (kind != "rtlsdr" && kind != "rx888") { return nullptr; }
     return std::make_unique<FakeRadio>();
 }
 
+bool g_scanScripted = false;
 std::vector<cascade::source::NativeDeviceInfo> fakeScan() {
+    if (g_scanScripted) { return g_scan; }
     return {{"rtlsdr", "Generic RTL2832U", kArgs}};
 }
 
@@ -212,6 +217,16 @@ struct AppWindowTestAccess {
     static std::string sourceError(AppWindow& a) {
         return passseam::read<std::string>(th::engine(a), [&] { return th::engine(a).sourceError_; });
     }
+    // A USB device arrived: the lists are read again and the arrival is marked, as pumpHotplug does.
+    static void arrive(AppWindow& a) {
+        passseam::on(th::engine(a), [&] {
+            th::engine(a).scanNative();
+            if (th::engine(a).rx().savedRadioAwaited_) { th::engine(a).rx().savedRadioArrived_ = true; }
+        });
+    }
+    static bool awaited(AppWindow& a) {
+        return passseam::read<bool>(th::engine(a), [&] { return th::engine(a).rx().savedRadioAwaited_; });
+    }
     static void selectGenerator(AppWindow& a) { passseam::on(th::engine(a), [&] { th::engine(a).selectSource(0); }); }
 };
 
@@ -256,6 +271,80 @@ cascade::core::AppConfig savedRadio() {
     cfg.sampleRateHz = 2.4e6;
     cfg.centerHz = 100.0e6;
     return cfg;
+}
+
+// --- a saved RX888 plugged in while the program runs (0.99.122) ------------------------------------------------------------------------------------
+// An RX888 that has just been plugged in is a bootloader: its row carries Cypress's serial or a position, never the saved serial, which only the
+// running firmware reports. Exactly one waiting bootloader counts as the saved RX888; the driver then accepts only that serial.
+const cascade::source::NativeDeviceInfo kWaiting{"rx888", "RX888 (needs firmware, will load on open) (serial 0000000004BE)", "serial=0000000004BE"};
+const cascade::source::NativeDeviceInfo kWaiting2{"rx888", "RX888 (needs firmware, will load on open)", "serial=0000000004BF"};
+const cascade::source::NativeDeviceInfo kRunningOther{"rx888", "RX888mk2 (serial BBBB)", "serial=BBBB"};
+
+cascade::core::AppConfig savedRx888() {
+    cascade::core::AppConfig cfg = savedRadio();
+    cfg.sourceKind = "rx888";
+    cfg.nativeArgs = "serial=AAAA";
+    return cfg;
+}
+
+// Starts with the saved radio absent, then `rows` arrive. Returns how many times a radio was opened after the arrival.
+int opensAfterArrival(const cascade::core::AppConfig& saved, std::vector<cascade::source::NativeDeviceInfo> rows, bool* open = nullptr) {
+    cascade::core::DiagLog::instance().resetForTest();
+    g_busyOpens = 0;
+    g_scanScripted = true;
+    g_scan.clear();
+    g_otherError = "no RX888 found (is it plugged in, and bound to WinUSB?)";
+    g_opens = 0;
+    th::TestWindow app;
+    Access::clock(app, 0.0);
+    Access::restore(app, saved);
+    CHECK(Access::awaited(app));
+    g_otherError.clear();
+    g_scan = std::move(rows);
+    const int before = g_opens.load();
+    Access::arrive(app);
+    Access::clock(app, 5.0);
+    Access::poll(app);
+    CHECK(Access::settle(app));
+    if (open != nullptr) { *open = Access::deviceOpen(app); }
+    g_scanScripted = false;
+    return g_opens.load() - before;
+}
+
+void theSavedRx888Arrives() {
+    bool open = false;
+    std::printf("  an RX888 plugged in later: the one waiting bootloader is the saved radio\n");
+    CHECK(opensAfterArrival(savedRx888(), {kWaiting}, &open) == 1);
+    CHECK(open);
+    CHECK(g_openArgs == "serial=AAAA");   // the driver is asked for the saved serial, and holds the bootloader to it
+    std::printf("  ... also with another RX888 already running beside it\n");
+    CHECK(opensAfterArrival(savedRx888(), {kRunningOther, kWaiting}, &open) == 1);
+    CHECK(open);
+    std::printf("  two waiting bootloaders: nothing is guessed\n");
+    CHECK(opensAfterArrival(savedRx888(), {kWaiting, kWaiting2}) == 0);
+    std::printf("  a running RX888 with another serial is not the saved one\n");
+    CHECK(opensAfterArrival(savedRx888(), {kRunningOther}) == 0);
+    std::printf("  saved by position and not by serial: nothing says the waiting one is it\n");
+    cascade::core::AppConfig byPosition = savedRx888();
+    byPosition.nativeArgs = "index=1";
+    CHECK(opensAfterArrival(byPosition, {kWaiting}) == 0);
+    std::printf("  a waiting RX888 is not a saved RTL-SDR\n");
+    CHECK(opensAfterArrival(savedRadio(), {kWaiting}) == 0);
+    {
+        // THE ARMING IS AS IT WAS: a start-up open that failed with a bootloader listed still waits for the radio itself to arrive.
+        std::printf("  a bootloader listed at start-up does not stop the wait\n");
+        cascade::core::DiagLog::instance().resetForTest();
+        g_scanScripted = true;
+        g_scan = {kWaiting};
+        g_otherError = "no RX888 with serial AAAA is connected";
+        g_opens = 0;
+        th::TestWindow app;
+        Access::clock(app, 0.0);
+        Access::restore(app, savedRx888());
+        CHECK(Access::awaited(app));
+        g_otherError.clear();
+        g_scanScripted = false;
+    }
 }
 
 }  // namespace
@@ -427,6 +516,8 @@ int main() {
         CHECK(!Access::pending(app));
         CHECK(g_opens == 1);
     }
+
+    theSavedRx888Arrives();
 
     return testSummary("test_saved_radio_retry_app");
 }

@@ -3100,7 +3100,7 @@ void Engine::armSavedRadioArrival(cascade::core::health::RadioReason why) {
     cascade::core::diagLogf("source: the saved radio will be opened when it is plugged in");
 }
 
-bool Engine::savedRadioListed() const {
+bool Engine::savedRadioListed(bool acceptWaiting) const {
     const cascade::gui::RememberedSource& keep = rx().restoreKeep_;
     if (keep.kind == "soapy") {
         // The restore's own rule first: a dongle this product drives itself, by the saved serial. Then the SoapySDR row: the same arguments, or the
@@ -3114,10 +3114,14 @@ bool Engine::savedRadioListed() const {
         }
         return false;
     }
+    int waiting = 0;
     for (const cascade::source::NativeDeviceInfo& d : nativeDevices_) {
         if (d.driver == keep.kind && d.args == keep.nativeArgs) { return true; }
+        if (d.driver == "rx888" && d.label.rfind(cascade::source::kRx888WaitingLabel, 0) == 0) { ++waiting; }
     }
-    return false;
+    // AN RX888 JUST PLUGGED IN IS A BOOTLOADER: its row has Cypress's serial, and the saved one is the running firmware's. Exactly one waiting radio stands
+    // for a saved RX888; the driver sends the firmware and then accepts only the saved serial (source/rx888_source.cpp, resolveDevice).
+    return acceptWaiting && keep.kind == "rx888" && waiting == 1 && !cascade::source::argValue(keep.nativeArgs, "serial").empty();
 }
 
 bool Engine::savedRadioHeldOff() const {
@@ -3129,7 +3133,7 @@ void Engine::pollSavedRadioRetry() {
     pollUsbDropReopen();   // a radio that dropped during the session (each radio's pass comes through here)
     // A SAVED RADIO THAT WAS NOT PLUGGED IN, and a USB device has arrived since: opened once, when the lists show it (armSavedRadioArrival).
     if (rx().savedRadioAwaited_ && rx().savedRadioArrived_ && rx().device_ == nullptr && rx().sourceKind_ == "siggen" && !rx().deviceOpenPending_ &&
-        !soapyScanPending_ && !savedRadioHeldOff() && savedRadioListed()) {
+        !soapyScanPending_ && !savedRadioHeldOff() && savedRadioListed(/*acceptWaiting=*/true)) {
         rx().savedRadioAwaited_ = false;     // once a session
         rx().savedRadioRetryAttempts_ = 0;   // a radio that then answers "busy" is waited out from the beginning
         cascade::core::diagLogf("source: the saved radio has been plugged in - opening it");

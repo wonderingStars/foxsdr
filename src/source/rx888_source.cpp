@@ -124,7 +124,7 @@ std::vector<NativeDeviceInfo> rx888DevicesFrom(
             // five seconds longer to open than the others for no stated
             // reason; a row that was missing would be the RTL-SDR's old
             // "your radio is not in the list" problem all over again.
-            info.label = "RX888 (needs firmware, will load on open)";
+            info.label = kRx888WaitingLabel;
         } else {
             // The model byte only exists once the firmware is running and is
             // only readable by OPENING the device, which enumeration may

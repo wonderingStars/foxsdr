@@ -95,6 +95,9 @@ std::vector<NativeDeviceInfo> enumerateRx888();
 // devices, what each one's label and args string is, and which of them are
 // bootloaders that will need the firmware on open. Separated out because it
 // is the only part that can be proven without a radio on the bench.
+// What a row's label starts with while the radio waits for its firmware (a serial may follow). The engine's arrival check reads it.
+inline constexpr const char* kRx888WaitingLabel = "RX888 (needs firmware, will load on open)";
+
 std::vector<NativeDeviceInfo> rx888DevicesFrom(
     const std::vector<cascade::usb::UsbDeviceInfo>& devices);
 
