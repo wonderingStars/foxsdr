@@ -1845,7 +1845,8 @@ private:
     // A SAVED RADIO THAT WAS NOT PLUGGED IN AT START-UP. The restores call armSavedRadioArrival with the reason class of their failure; a USB arrival
     // (pumpHotplug) marks it; pollSavedRadioRetry opens it, once, when the lists show THAT radio and nothing else has the radios.
     void armSavedRadioArrival(cascade::core::health::RadioReason why);
-    bool savedRadioListed() const;    // restoreKeep_'s radio is among the usable rows of the lists as they stand
+    // acceptWaiting (the arrival only): a saved RX888 also counts as listed when exactly one RX888 row is waiting for its firmware.
+    bool savedRadioListed(bool acceptWaiting = false) const;    // restoreKeep_'s radio is among the usable rows of the lists as they stand
     bool savedRadioHeldOff() const;   // a Patch holds the radios, or the Airband monitor has the receiver: no saved radio is opened under either
     void launchSavedRadioOpen(bool arrival, bool startHeld);   // the open both of the above and the busy retry make, from restoreKeep_
     // The pending open is an rtl_tcp server's (the only open that listens for a cancel): raise its flag, wait up to ~400 ms for the worker to
