@@ -27,6 +27,7 @@ SetupRun classicRunSetup(std::string* sentence) {
     h::Request r;
     r.from = h::Window::Legacy;
     r.target = h::Window::New;
+    r.forSetup = true;                  // nobody chose the new window: if the setup cannot be shown there, it sends the person back
     r.configPath.clear();               // the lock is not held yet (this runs before the profile is restored) and the remembered window choice must not change
     const h::Outcome o = h::launch(r);
     if (o.started) { return SetupRun::HandedOver; }

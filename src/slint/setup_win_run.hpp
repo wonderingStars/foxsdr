@@ -15,6 +15,7 @@
 #include "core/setup_host.hpp"
 #include "core/config.hpp"
 #include "core/setup_look.hpp"
+#include "core/window_handover.hpp"
 #include "simple_view_choice.hpp"
 #include "foxsdr_api.h"
 #include "setup_win_publish.hpp"   // SetupWindow: main.h in the program, setup_window.h in a test
@@ -38,6 +39,7 @@ struct RunInputs {
     // Runs on the new window before it is shown (the language's font faces).
     std::function<void(SetupWindow&)> prepareWindow;
     bool handedFromLegacy = false;                 // this program was started by the Legacy window (its look is Classic, whatever the choice file says)
+    bool chosenByPerson = false;                   // ...and the person asked for that in Classic (its mode key or its Switch button): that choice wins over "they keep their window"
     bool ownHeartbeat = false;                     // true when nothing else heartbeats `session` while the window is up (the start-up run, before the program's tick exists)
 };
 
@@ -62,6 +64,12 @@ bool saveSetupViewChoice(Duties& duties, cascade::core::setup::Look look, const 
     if (!newWord && text == half.view3d) { return true; }
     half.view3d = text;
     return duties.saveInterfaceHalf(half);
+}
+
+// What the hand-over's mark says to runAtStart. Classic's own start-up hand-over for the setup carries "|setup"; any other one from Classic that did not fail is the person's choice.
+inline void arrivedFrom(RunInputs& in, const cascade::core::handover::Marker& m) {
+    in.handedFromLegacy = m.present && m.from == cascade::core::handover::Window::Legacy;
+    in.chosenByPerson = in.handedFromLegacy && m.note.empty() && !m.forSetup;
 }
 
 struct RunOutcome {

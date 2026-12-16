@@ -131,10 +131,17 @@ int32_t FOXAPI_CALL noMapDownload(FoxSession* session, const FoxCommand* command
 // The account question is answered here: this PC's own answer depends on where the test runs (a hidden desktop has no shell, so nobody owns it, and the setup rightly does nothing).
 struct TestIdentity final : cascade::core::setup::IdentityPort {
     bool elevated = false;
+    bool noOwner = false;      // a desktop with no shell: RunGuard::Unknown
+    bool otherOwner = false;   // RunGuard::OtherAccount
     cascade::core::setup::Identity processIdentity() override { return {"S-1-5-21-1", "person", elevated}; }
-    cascade::core::setup::Identity desktopOwner() override { return {"S-1-5-21-1", "person", false}; }
+    cascade::core::setup::Identity desktopOwner() override {
+        if (noOwner) { return {}; }
+        return {otherOwner ? "S-1-5-21-2" : "S-1-5-21-1", "person", false};
+    }
 };
 TestIdentity g_identity;
+
+const cascade::core::handover::Marker* g_mark = nullptr;   // the hand-over that started this start, when one did
 
 struct Saved {
     std::string uiLook;      // AppConfig::uiLook
@@ -142,6 +149,7 @@ struct Saved {
     bool standardEntry = false;
     bool legacy = false;     // the hand-over's remembered window
     bool ran = false;
+    bool sentBack = false;   // runAtStart asks the program to hand the person back to Classic
 };
 
 // ONE START OF THE PROGRAM up to the main window: the engine's service and restore, the program's housekeeping, runAtStart with what main.cpp hands it - then the program saves its own
@@ -191,6 +199,7 @@ Saved start(const fs::path& profile, const std::function<void(SetupWindow&)>& pe
             ri.session = session;
             ri.configPath = configPath;
             ri.identity = &g_identity;
+            if (g_mark != nullptr) { sw::arrivedFrom(ri, *g_mark); }
             ri.createWindow = [&] {
                 auto w = SetupWindow::create();
                 handle = w;
@@ -204,6 +213,7 @@ Saved start(const fs::path& profile, const std::function<void(SetupWindow&)>& pe
             const sw::RunOutcome r = sw::runAtStart(ri);
             foxsdr::slinttest::setEventLoopScript({});
             out.ran = r.shown;
+            out.sentBack = r.backToLegacy;
             (void)duties.saveInterfaceHalf(duties.interfaceHalf());   // the program's next save: it must not put an older look back
             duties.finish();
         }
@@ -218,6 +228,16 @@ Saved start(const fs::path& profile, const std::function<void(SetupWindow&)>& pe
     out.standardEntry = !cfg.view3d.empty() && foxsdr::simpleview::withSimpleChoice(cfg.view3d, false) == cfg.view3d;
     out.legacy = cascade::core::handover::readChoice(configPath) == cascade::core::handover::Window::Legacy;
     return out;
+}
+
+// The mark as the new program reads it, through the real reader: `text` is what Classic put in the environment.
+cascade::core::handover::Marker markOf(const char* text) {
+#ifdef _WIN32
+    _putenv_s(cascade::core::handover::kFromEnv, text);
+#else
+    setenv(cascade::core::handover::kFromEnv, text, 1);
+#endif
+    return cascade::core::handover::takeMarker();
 }
 
 void pressX(SetupWindow& w) { w.window().dispatch_close_requested_event(); }
@@ -479,6 +499,85 @@ void testClassicFirstPageExistingPerson() {
 
 }  // namespace
 
+// AN EXISTING PERSON ON CLASSIC WHO IS NOT AN ORDINARY START (administrator, another account, no desktop owner), never offered the setup, which cannot be shown to them. A window they have just
+// chosen there must be the window they get; only Classic's own setup hand-over sends them back, and Classic, started that way, does not hand over again.
+void testElevatedChoiceFromClassic() {
+    namespace h = cascade::core::handover;
+    namespace st = cascade::core::setup;
+    const auto prepare = [](const char* name, h::Window remembered) {
+        const fs::path p = newProfile(name);
+        const std::string configPath = (p / "config.json").string();
+        cascade::core::AppConfig cfg;
+        std::string err;
+        CHECK(cascade::core::ConfigStore::save(configPath, cfg, err));
+        CHECK(h::writeChoice(configPath, remembered));   // a person's hand-over writes "new" before the program starts; the setup's own leaves the choice as it was
+        return p;
+    };
+    const auto startWith = [](const fs::path& p, const char* markText, const std::function<void(SetupWindow&)>& person) {
+        if (markText == nullptr) { return start(p, person); }
+        const h::Marker mark = markOf(markText);
+        g_mark = &mark;
+        const Saved s = start(p, person);
+        g_mark = nullptr;
+        return s;
+    };
+    const struct { const char* name; const char* mark; const char* what; } chosen[] = {
+        {"admin-key", "1234:legacy:|view=simple", "administrator, mode key: Simple"},
+        {"admin-std", "1234:legacy:|view=standard", "administrator, mode key: Standard"},
+        {"admin-switch", "1234:legacy:", "administrator, Switch (or an older program's mark)"},
+    };
+    for (const auto& c : chosen) {
+        const fs::path p = prepare(c.name, h::Window::New);
+        g_identity.elevated = true;
+        const Saved first = startWith(p, c.mark, {});
+        const Saved next = startWith(p, nullptr, {});   // the next start, as the shortcut makes it
+        g_identity.elevated = false;
+        std::printf("  %-52s sent back %d, next start sent back %d\n", c.what, first.sentBack, next.sentBack);
+        CHECK(!first.ran);
+        CHECK(!first.sentBack);
+        CHECK(!next.ran);
+        CHECK(!next.sentBack);
+        CHECK(!next.legacy);                                                  // remembered
+        CHECK(st::setupNeed(p) == st::SetupNeed::Update);                     // still owed
+        const Saved ordinary = startWith(p, nullptr, [](SetupWindow& w) { pressX(w); });
+        const Saved after = startWith(p, nullptr, {});
+        CHECK(ordinary.ran);                                                  // offered at the next ordinary start...
+        CHECK(!ordinary.sentBack);
+        CHECK(!after.ran);                                                    // ...once
+        CHECK(st::setupNeed(p) == st::SetupNeed::NotNeeded);
+    }
+    // CLASSIC'S OWN SETUP HAND-OVER: back to Classic, whichever of the three reasons, and Classic (started by that) does not hand over again
+    const struct { const char* name; bool elevated, noOwner, otherOwner; const char* what; } guards[] = {
+        {"setup-admin", true, false, false, "setup hand-over, administrator"},
+        {"setup-unknown", false, true, false, "setup hand-over, no desktop owner"},
+        {"setup-other", false, false, true, "setup hand-over, another account"},
+    };
+    for (const auto& g : guards) {
+        const fs::path p = prepare(g.name, h::Window::Legacy);
+        g_identity.elevated = g.elevated;
+        g_identity.noOwner = g.noOwner;
+        g_identity.otherOwner = g.otherOwner;
+        const Saved s = startWith(p, "1234:legacy:|setup", {});
+        g_identity.elevated = g_identity.noOwner = g_identity.otherOwner = false;
+        std::printf("  %-52s sent back %d\n", g.what, s.sentBack);
+        CHECK(!s.ran);
+        CHECK(s.sentBack);
+        CHECK(s.legacy);
+        CHECK(st::setupNeed(p) == st::SetupNeed::Update);
+    }
+    {
+        const h::Marker back = markOf("1234:new:");   // what the new window sends Classic back with
+        cascade::gui::firststart::SetupHooks hooks;
+        int runs = 0;
+        hooks.setupDone = [] { return false; };
+        hooks.runSetup = [&runs] { ++runs; return cascade::gui::firststart::SetupRun::HandedOver; };
+        CHECK(cascade::gui::firststart::handOverToSetupIfNeeded(false, hooks, back.present) == cascade::gui::firststart::HandOver::NotNeeded);
+        CHECK(runs == 0);
+        const h::Marker setup = markOf("1234:legacy:|setup");   // an older reader takes the part before '|' as before: no note, no view
+        CHECK(setup.present && setup.forSetup && setup.note.empty() && setup.view == h::View::Keep);
+    }
+}
+
 int main() {
     g_root = fs::temp_directory_path() / ("foxsdr-setup-close-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count() % 1000000000));
     fs::create_directories(g_root);
@@ -494,6 +593,7 @@ int main() {
     testNewPersonPickedClassic();
     testExistingPerson("existing-x", false);
     testExistingPerson("existing-skip", true);
+    testElevatedChoiceFromClassic();
     testRatherNotSayGoesOn();
     testFinishedKeepsTheLook("simple");
     testFinishedKeepsTheLook("standard");
