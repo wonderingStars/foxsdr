@@ -44,7 +44,7 @@ function(foxsdr_slint_ui_test name slint_file)
     set_property(TARGET ${name} PROPERTY SLINT_EMBED_RESOURCES embed-files)   # fonts and icons inside the test binary, as in the product
     # The TRANSMIT page's test finds its controls by their accessible labels through the element tree (as the window's scripted input does), which is empty unless the
     # compiler emitted the element debug info (src/slint/CMakeLists.txt says why the variable is handed over).
-    if(name STREQUAL "test_slint_setup_window" OR name STREQUAL "test_slint_spectrum" OR name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer" OR name STREQUAL "test_slint_longlist" OR name STREQUAL "test_slint_kpanel" OR name STREQUAL "test_slint_simple_view" OR name STREQUAL "test_slint_simple_waterfall" OR name STREQUAL "test_slint_marker_sheet" OR name STREQUAL "test_slint_tab_strip" OR name STREQUAL "test_slint_checkbox_follow" OR name STREQUAL "test_slint_map")
+    if(name STREQUAL "test_slint_setup_window" OR name STREQUAL "test_slint_spectrum" OR name STREQUAL "test_slint_main_screen" OR name STREQUAL "test_slint_transmit" OR name STREQUAL "test_slint_radio_pane" OR name STREQUAL "test_slint_radio_workspace" OR name STREQUAL "test_slint_radio_strip" OR name STREQUAL "test_slint_radio_bar" OR name STREQUAL "test_slint_map_page" OR name STREQUAL "test_slint_photo_card" OR name STREQUAL "test_slint_gps_chooser" OR name STREQUAL "test_slint_fitted_show" OR name STREQUAL "test_slint_vehicle" OR name STREQUAL "test_slint_decode_drawer" OR name STREQUAL "test_slint_longlist" OR name STREQUAL "test_slint_kpanel" OR name STREQUAL "test_slint_simple_view" OR name STREQUAL "test_slint_simple_waterfall" OR name STREQUAL "test_slint_marker_sheet" OR name STREQUAL "test_slint_tab_strip" OR name STREQUAL "test_slint_dab_face" OR name STREQUAL "test_slint_checkbox_follow" OR name STREQUAL "test_slint_map")
         set(SLINT_COMPILER_ENV_VARS SLINT_EMIT_DEBUG_INFO=1)
     endif()
     slint_target_sources(${name} "${slint_file}")
@@ -259,6 +259,10 @@ foreach(src ${_foxsdr_slint_test_sources})
             # THE SIMPLE VIEW'S WATERFALL (0.99.122, lane WF1): ../simple_waterfall_logic.cpp (found above) over the first-run look's FM band and judge (core/first_sound.cpp).
             list(APPEND _extra "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp" "${FOXSDR_REPO_ROOT}/src/core/signal_judge.cpp")
         endif()
+        if(unit STREQUAL "dab_face")
+            # THE LCD RADIO OF THE SIMPLE VIEW (0.99.122, lane LR1): ../dab_face_logic.cpp (found above) over the kit's presets ("is the receiver on it").
+            list(APPEND _extra "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp" "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
+        endif()
         if(unit STREQUAL "simple_view")
             # THE SIMPLE VIEW'S PURE RULES (0.99.121, lane SV1): ../simple_view_logic.cpp (found above) over the kit's rows, the plugin menus' sections and the first-run FM look's judge
             # (core/first_sound.cpp: scoreFrame), which it calls and never changes.
@@ -364,6 +368,13 @@ foreach(src ${_foxsdr_slint_test_sources})
             "${FOXSDR_REPO_ROOT}/src/core/first_sound.cpp" "${FOXSDR_REPO_ROOT}/src/core/signal_judge.cpp")
         target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${FOXSDR_REPO_ROOT}/src" "${FOXSDR_REPO_ROOT}/third_party/foxsdr_api")
         target_link_libraries(${name} PRIVATE slint_i18n cascade_engine)   # the engine library, for the diag_log that ../safe_text.hpp writes to (as test_slint_longlist does)
+    elseif(family STREQUAL "dab_face")
+        # THE LCD RADIO OF THE SIMPLE VIEW (0.99.122, lane LR1): the whole Simple view with face 6 on its specimen, fed by the face's own rules.
+        foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/specimens/dab_face_specimen.slint")
+        target_sources(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../dab_face_logic.cpp" "${CMAKE_CURRENT_SOURCE_DIR}/../kit_logic.cpp"
+            "${FOXSDR_REPO_ROOT}/src/core/plugin_run.cpp" "${FOXSDR_REPO_ROOT}/src/core/user_presets.cpp")
+        target_include_directories(${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.." "${FOXSDR_REPO_ROOT}/src" "${FOXSDR_REPO_ROOT}/third_party/foxsdr_api" "${FOXSDR_REPO_ROOT}/third_party/imgui")
+        target_link_libraries(${name} PRIVATE slint_i18n)
     elseif(family STREQUAL "scene3d_well")
         # The 3D well in a window (docs 6.64): the specimen sheet is the Slint half, the renderer and its adapter (scene3d_slint.hpp) the C++ half.
         foxsdr_slint_ui_test(${name} "${FOXSDR_SLINT_UI_DIR}/specimens/scene3d_well_specimen.slint")

@@ -1,0 +1,29 @@
+// The LCD radio's specimen (0.99.122, lane LR1): the whole SimpleFrame with face 6, fed by tests/test_slint_dab_face.cpp through the SimpleView and DabFace globals.
+import { Theme, Skin, Workbench } from "../theme.slint";
+import { PageTab, MapModel, MapExtras } from "../pages.slint";
+import { SimpleView, SimpleFrame, SimpleRailRow, SimpleChip, SimpleFact } from "../simple_view.slint";
+import { DabFace, DabKey } from "../dab_radio_face.slint";
+import { MapTarget, LegendRow } from "../map.slint";
+import { TableRow } from "../table.slint";
+import { PresetKeyModel } from "../presets.slint";
+import { SettingField } from "../forms.slint";
+import { MapJModel } from "../mapj.slint";
+import { GpsRow } from "../system_bank.slint";
+import { TipLayer } from "../tooltip.slint";
+export { Theme, Skin, Workbench }
+export { KitEvents } from "../pages.slint";
+export { SimpleView, SimpleRailRow, SimpleChip, SimpleFact, DabFace, DabKey }
+export { PageTab, MapModel, MapExtras, MapTarget, LegendRow, TableRow, PresetKeyModel, SettingField, MapJModel, GpsRow }
+import { SimpleWaterfallModel } from "../simple_waterfall.slint";
+export { SimpleWaterfallModel }
+
+export component DabFaceSpecimen inherits Window {
+    width: root.view-w;
+    height: root.view-h;
+    background: Theme.bg;
+    in property <length> view-w: 1600px;
+    in property <length> view-h: 900px;
+    in property <[PageTab]> pages;
+    SimpleFrame { x: 0px; y: 0px; width: root.view-w; height: root.view-h; pages: root.pages; }
+    TipLayer { x: 0px; y: 0px; win-w: root.width; win-h: root.height; }
+}

@@ -570,6 +570,12 @@ export global Theme {
     out property <color> charcoal-edge: skin.charcoal-edge;
     out property <color> charcoal-ink: skin.charcoal-ink;
     out property <color> lcd: skin.lcd;
+    // THE SIMPLE VIEW'S LCD RADIO (0.99.122, lane LR1): the classic green screen the owner chose on 16 Dec 2026, the same under every filling (ui/dab_radio_face.slint).
+    // The small ink on the glass is 4.8:1, the large 9:1 (tests/test_slint_dab_face.cpp measures both).
+    out property <color> dab-glass: #a9c08a;
+    out property <color> dab-ink: #1c2a12;
+    out property <color> dab-ink-soft: #3a4a28;
+    out property <color> dab-frame: #15180f;
     out property <color> lcd-ink: skin.lcd-ink;
     out property <color> tube-glass: skin.tube-glass;
     out property <color> tube-lit: skin.tube-lit;
