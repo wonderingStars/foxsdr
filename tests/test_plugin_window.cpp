@@ -203,6 +203,7 @@ struct AppWindowTestAccess {
     static void feedAudio(AppWindow& a, std::size_t frames) {
         std::vector<float> mono(frames, 0.0f);
         th::engine(a).pluginRunner_.processAudio(mono.data(), frames);
+        (void)th::engine(a).pluginRunner_.settleIqWorkersForTest(5000);   // (an audio decoder reads on its plug-in's own thread since 0.99.122)
     }
     static std::size_t activeDecoders(AppWindow& a) { return th::engine(a).pluginRunner_.activeCount(); }
     // 0.99.120 (lane PW1): where each page's rail keys were drawn last frame, and the engine's stop state of a plugin (read on the pass's own thread).
