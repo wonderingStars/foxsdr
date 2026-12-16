@@ -613,10 +613,11 @@ export component MainWindow inherits Window {
                 HorizontalLayout { // notifications + window keys
                     min-width: 220px; spacing: 4px; alignment: end;
                     VerticalLayout { alignment: center; Key { label: @tr("Layouts"); ghost: true; small: true; min-w: 0px; accessible-label: @tr("Layouts"); tooltip: @tr("Show the layouts"); clicked => { LayoutsModel.menu-requested(self.absolute-position.x, self.absolute-position.y + self.height); } } }
-                    VerticalLayout { alignment: center;
+                    // the bell shows only when there is something to show: nothing raises a count yet, and pressed empty it only opened SYSTEM
+                    if root.notifications > 0 : VerticalLayout { alignment: center;
                         Rectangle { width: 30px; height: 30px;
                             Key { icon: @image-url("icons/bell.svg"); icon-only: true; ghost: true; accessible-label: root.notifications-tooltip; tooltip: root.notifications-tooltip; clicked => { root.bank-selected(4); } }
-                            if root.notifications > 0 : Rectangle { x: 18px; y: 4px; width: 8px; height: 8px; border-radius: 4px; background: Theme.accent; }
+                            Rectangle { x: 18px; y: 4px; width: 8px; height: 8px; border-radius: 4px; background: Theme.accent; }
                         }
                     }
                     VerticalLayout { alignment: center; Key { icon: @image-url("icons/minimise.svg"); icon-only: true; ghost: true; accessible-label: @tr("Minimise"); tooltip: @tr("Minimise"); clicked => { root.minimise-clicked(); } } }
@@ -677,7 +678,7 @@ export component MainWindow inherits Window {
 
                     freqb := VerticalLayout { // the tuned frequency
                         x: sb.x-freq; y: 0px; width: self.preferred-width; height: Theme.strip-h;
-                        spacing: 2px; alignment: center;
+                        spacing: 0px; alignment: center;   // no gap: the caption row, the counter and its two lines must fit strip-h whole
                         // AS WIDE AS THE COUNTER, NEVER WIDER (lane CH1): the row also holds the Channels control, which elides rather than push the strip. While it
                         // offers a channel or is on one, the small repeat of the figures gives it the room (the counter below says the same figures); while it
                         // offers one, the caption does too, so that the sentence reads whole.

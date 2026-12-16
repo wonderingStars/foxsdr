@@ -1,5 +1,5 @@
 #! frames=260 bank=0 sections=0:2
-# main-tabs-and-rail: the centre tabs, the five bank keys, the FOLD key and the title rail's Notifications key
+# main-tabs-and-rail: the centre tabs, the five bank keys, and the FOLD key (the bell is not shown while it has nothing to show)
 10 state view == 0
 +1 click "PATCH"
 +5 state view == 1
@@ -15,10 +15,6 @@
 +1 click "EXTEND"
 +5 state bank == 3
 +1 click "SYSTEM"
-+5 state bank == 4
-+1 click "SIGNAL"
-+5 state bank == 0
-+1 click "Notifications"
 +5 state bank == 4
 +1 click "SIGNAL"
 +5 state bank == 0

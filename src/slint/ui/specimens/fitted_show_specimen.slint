@@ -12,7 +12,8 @@ export component FittedShowSpecimen inherits Window {
     in-out property <int> shows;
     in-out property <int> last-show: -1;
     in-out property <int> runs;
-    FittedModules { x: 0px; y: 0px; width: 1200px; height: 400px; rows: root.rows;
+    in property <bool> away;              // another tab is in front: the page is not built at all, as in the window
+    if !root.away : FittedModules { x: 0px; y: 0px; width: 1200px; height: 400px; rows: root.rows;
         show-clicked(i) => { root.shows += 1; root.last-show = i; }
         run-clicked(i) => { root.runs += 1; } }
 }

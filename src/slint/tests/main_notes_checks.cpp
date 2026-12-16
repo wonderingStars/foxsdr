@@ -374,6 +374,13 @@ int runStatusNoteChecks() {
         }
         setState(nullptr);
     }
+    // THE BELL IS NOT THERE WHILE IT HAS NOTHING TO SHOW (nothing in the program raises a count yet, and it only opened the SYSTEM page); it is back with a count.
+    ui->set_notifications(0);
+    settle(std::chrono::milliseconds(30));
+    CHECKV(!keyBox(ui, "Notifications").has_value(), "the bell is in the title bar with nothing to show");
+    ui->set_notifications(2);
+    settle(std::chrono::milliseconds(30));
+    CHECKV(keyBox(ui, "Notifications").has_value(), "the bell is missing with 2 notifications");
     return testSummary("test_slint_main_notes");
 }
 

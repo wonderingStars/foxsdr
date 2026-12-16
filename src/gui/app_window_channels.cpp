@@ -175,6 +175,7 @@ void AppWindow::drawDeckChannels(const ImVec2& tl, float width, float height, bo
             census_item(("deck:channels.menu." + std::string(f.plans.front().id)).c_str());
         }
     }
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) { ImGui::CloseCurrentPopup(); }   // Escape shuts it, as it does the view key's list
     ImGui::EndPopup();
 }
 

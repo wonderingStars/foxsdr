@@ -248,7 +248,7 @@ export component FrequencyCounter inherits Rectangle {
     property <int> dot-count: root.dot-style == 1 ? 2 : 3;
     property <length> plate-w: 2 * root.bw + 2 * root.pad-x + 10 * Theme.digit-w + root.dot-count * root.dot-w;
     property <length> plate-h: 2 * root.bw + 2 * root.pad-y + Theme.digit-h;
-    property <length> unit-h: 12px;
+    property <length> unit-h: 10px;   // 10, not 12: with 12 the column was taller than the strip and the caption under the figures lost its foot
     property <length> caption-h: 12px;
     property <[int]> group-first: [0, 1, 4, 7];                 // the first digit of GHz, MHz, kHz, Hz
     property <[int]> group-size: [1, 3, 3, 3];

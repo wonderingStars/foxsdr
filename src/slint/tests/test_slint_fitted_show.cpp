@@ -57,5 +57,37 @@ int main() {
         clickKey(2);
         CHECKV(ui->get_shows() == 2 && ui->get_last_show() == 2 && ui->get_runs() == 0, "SHOW of row 2: %d asks, row %d", ui->get_shows(), ui->get_last_show());
     }
+
+    // WHERE THE LIST WAS LEFT IS WHERE IT COMES BACK. The page is built afresh each time its tab is opened, and it started at the top again.
+    std::vector<FittedRowModel> many;
+    for (int i = 0; i < 60; ++i) { many.push_back(row(("Module " + std::to_string(i)).c_str(), true, false)); }
+    const auto manyModel = std::make_shared<slint::VectorModel<FittedRowModel>>(many);
+    const auto none = std::make_shared<slint::VectorModel<FittedRowModel>>(std::vector<FittedRowModel>{});
+    ui->set_rows(manyModel);
+    const auto again = [&] { settle(milliseconds(30)); render(ui, 1200, 400); settle(milliseconds(30)); render(ui, 1200, 400); };
+    const auto firstKeyY = [&] {
+        for (const auto& e : slint::testing::ElementHandle::find_by_accessible_label(ui, "Open")) { if (e.accessible_role() != Role::Text) { return e.absolute_position().y; } }
+        return -100000.0f;
+    };
+    again();
+    const float top = firstKeyY();
+    win.dispatch_pointer_scroll_event(slint::LogicalPosition({600.0f, 300.0f}), 0.0f, -500.0f);
+    settle(milliseconds(600));   // the wheel glides: wait for it to stop
+    again();
+    const float left = firstKeyY();
+    CHECKV(left < top - 20.0f, "the list did not scroll: first key at %.0f, was %.0f", left, top);
+    ui->set_rows(none); ui->set_away(true);   // another tab: the window hands over an empty list and takes the page down in the same breath
+    again();
+    ui->set_rows(manyModel); ui->set_away(false);
+    again();
+    const float back = firstKeyY();
+    CHECKV(back > left - 2.0f && back < left + 2.0f, "came back with the first key at %.0f, left at %.0f (top of the list is %.0f)", back, left, top);
+    // Left far down, and back to a list that is now short: the rows are on screen, not scrolled away.
+    ui->set_rows(none); ui->set_away(true);
+    again();
+    ui->set_rows(std::make_shared<slint::VectorModel<FittedRowModel>>(rows)); ui->set_away(false);
+    again();
+    const float shortY = firstKeyY();
+    CHECKV(shortY > top - 2.0f && shortY < top + 2.0f, "a short list came back with the first key at %.0f, wanted %.0f", shortY, top);
     return testSummary("test_slint_fitted_show");
 }

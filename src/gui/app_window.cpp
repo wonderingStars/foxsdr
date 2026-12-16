@@ -5536,6 +5536,47 @@ void AppWindow::drawToolbar() {
 // so a digit still cannot dance sideways as it changes.
 namespace {
 
+// A CHECKBOX LABEL LONGER THAN THE PANEL WAS CUT OFF, so the words are folded to the room there is. ImGui draws a label with line breaks
+// in it and the whole block still clicks. The id must not follow the folding: everything after "###" alone is hashed, and the whole of the
+// label as it came in is put there (or its own "###" kept). A label that fits comes back untouched.
+std::string foldedCheckLabel(const char* label) {
+    const std::string whole(label);
+    const std::size_t hashes = whole.find("##");
+    const std::string text = whole.substr(0, hashes);
+    const float room = ImGui::GetContentRegionAvail().x - ImGui::GetFrameHeight() - ImGui::GetStyle().ItemInnerSpacing.x;
+    if (ImGui::CalcTextSize(text.c_str()).x <= room) { return whole; }
+    std::string out;
+    std::string line;
+    for (std::size_t at = 0; at < text.size();) {
+        std::size_t space = text.find(' ', at);
+        if (space == std::string::npos) { space = text.size(); }
+        const std::string word = text.substr(at, space - at);
+        const std::string wider = line.empty() ? word : line + " " + word;
+        if (!line.empty() && ImGui::CalcTextSize(wider.c_str()).x > room) {
+            out += line + "\n";
+            line = word;
+        } else {
+            line = wider;
+        }
+        at = space + 1;
+    }
+    out += line;
+    const bool ownId = hashes != std::string::npos && whole.compare(hashes, 3, "###") == 0;
+    return out + (ownId ? whole.substr(hashes) : "###" + whole);
+}
+
+// Lines written for a wider panel, joined again so that they can be folded at this one. A line that ends a sentence keeps its break.
+std::string rejoinLines(const char* text) {
+    std::string out(text);
+    for (std::size_t at = out.find('\n'); at != std::string::npos; at = out.find('\n', at + 1)) {
+        const std::string_view before = std::string_view(out).substr(0, at);
+        if (before.empty() || before.back() == '.' || before.back() == '\n') { continue; }
+        if (before.size() >= 3 && before.substr(before.size() - 3) == "\xE3\x80\x82") { continue; }   // the CJK full stop
+        out[at] = ' ';
+    }
+    return out;
+}
+
 // The reference's hex tokens, as ImGui colours.
 constexpr ImU32 hexCol(unsigned rgb, unsigned a = 255u) {
     return IM_COL32((rgb >> 16) & 0xFFu, (rgb >> 8) & 0xFFu, rgb & 0xFFu, a);
@@ -10196,7 +10237,7 @@ void AppWindow::drawPluginsSection() {
     {
         std::string off;
         bool tick = readFactText("fact.pluginPressureOff", off) && off == "1";
-        if (ImGui::Checkbox(trId("Do not offer to close plugins when the computer is short##pressureoff"), &tick)) {
+        if (ImGui::Checkbox(foldedCheckLabel(trId("Do not offer to close plugins when the computer is short##pressureoff")).c_str(), &tick)) {
             uiSubmit(cascade::core::cmd::makeInt(FOXAPP_OP_PLUGIN_PRESSURE, tick ? 3 : 4));
         }
         const ImVec2 k0 = ImGui::GetItemRectMin();
@@ -21675,37 +21716,41 @@ void AppWindow::drawDiagnosticsSection() {
     ImGui::Spacing();
 
     bool on = diagnosticsEnabled_;
-    if (ImGui::Checkbox(trId("Record crashes and freezes, and send the report next time"), &on)) {
+    if (ImGui::Checkbox(foldedCheckLabel(trId("Record crashes and freezes, and send the report next time")).c_str(), &on)) {
         applyDiagnosticsEnabled(on);
     }
     // WHAT IS SENT AND WHAT IS NOT, at the switch itself. A privacy notice
     // somebody has to go and find is not a disclosure; this is the moment the
     // decision is being made.
+    ImGui::PushTextWrapPos(0.0f);   // the lines below were written for a wider panel: fold what does not fit
     ImGui::TextDisabled(
         "%s",
-        tr("Sent: the version and build, what failed and where (as a file name and\n"
+        rejoinLines(tr("Sent: the version and build, what failed and where (as a file name and\n"
            "an offset), every thread's stack in the same form, the recent log lines,\n"
            "and what the receiver was doing - mode, source, sample rate, radio model\n"
            "with the serial removed, and the plugins that were loaded.\n"
            "NEVER sent: a frequency you tuned to, anything decoded, your position,\n"
            "your name, your machine's name, or the name of any file you opened.\n"
            "At most five a day, and the same fault only once a day.\n"
-           "Off means off: no report is written and nothing is sent."));
+           "Off means off: no report is written and nothing is sent.")).c_str());
+    ImGui::PopTextWrapPos();
     ImGui::Spacing();
 
     bool dump = diagnosticsMinidump_;
-    if (ImGui::Checkbox(trId("Also write a full memory dump beside a crash report"), &dump)) {
+    if (ImGui::Checkbox(foldedCheckLabel(trId("Also write a full memory dump beside a crash report")).c_str(), &dump)) {
         diagnosticsMinidump_ = dump;
         // LEFT ON THIS THREAD, UNDER A PAUSE (0.99.64): the reports folder, on a click.
         cascade::core::WatchdogPause holdWatchdog(watchdog_);
         cascade::core::setCrashCaptureEnabled(diagnosticsEnabled_ && !consentSecond_, diagnosticsMinidump_);
         cascade::core::issue::filePendingIssueReports();
     }
+    ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled(
         "%s",
-        tr("A memory dump can contain file names, window titles and received signal\n"
+        rejoinLines(tr("A memory dump can contain file names, window titles and received signal\n"
            "data. It is written LOCALLY ONLY and is NEVER uploaded under any\n"
-           "setting - if it is ever useful you will be asked for it, and you decide."));
+           "setting - if it is ever useful you will be asked for it, and you decide.")).c_str());
+    ImGui::PopTextWrapPos();
 
     ImGui::Spacing();
     const std::string logPath = cascade::core::DiagLog::instance().filePath();
@@ -21723,12 +21768,14 @@ void AppWindow::drawDiagnosticsSection() {
     // system to a control, in one yellow line across the top of the window,
     // so a screenshot of the miss carries the disagreeing pair with it.
     ImGui::Spacing();
-    ImGui::Checkbox(trId("Show the pointer ledger across the top of the window"), &inputLedger_);
+    ImGui::Checkbox(foldedCheckLabel(trId("Show the pointer ledger across the top of the window")).c_str(), &inputLedger_);
+    ImGui::PushTextWrapPos(0.0f);
     ImGui::TextDisabled(
         "%s",
-        tr("For a click that lands away from the control it was aimed at: switch\n"
+        rejoinLines(tr("For a click that lands away from the control it was aimed at: switch\n"
            "this on, hold the pointer over the control, take a screenshot and send\n"
-           "it with the log. Nothing is saved or sent by the switch itself."));
+           "it with the log. Nothing is saved or sent by the switch itself.")).c_str());
+    ImGui::PopTextWrapPos();
 
     ImGui::Spacing();
     if (ImGui::Button(trId("Copy diagnostics"))) { copyDiagnosticsBundle(); }

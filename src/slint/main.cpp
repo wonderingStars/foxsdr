@@ -1581,15 +1581,15 @@ int main(int argc, char** argv) {
                 break;
             case MenuKind::App:   // the top-level menu: About FoxSDR holds the AboutSlint widget the licence requires
                 e.push_back(entry(MenuItemKind::Item, 660, cascade::i18n::tr("Vehicle mode...")));   // CV1c
-                e.push_back(entry(MenuItemKind::Item, 601, "About FoxSDR..."));
-                e.push_back(entry(MenuItemKind::Item, 602, "Key bindings", "F7"));
-                e.push_back(entry(MenuItemKind::Item, 603, "Save a screenshot", "Ctrl W"));
+                e.push_back(entry(MenuItemKind::Item, 601, (std::string(cascade::i18n::tr("About FoxSDR")) + "...").c_str()));
+                e.push_back(entry(MenuItemKind::Item, 602, cascade::i18n::tr("Key bindings"), "F7"));
+                e.push_back(entry(MenuItemKind::Item, 603, cascade::i18n::tr("Save a screenshot"), "Ctrl W"));
                 e.push_back(entry(MenuItemKind::Item, 610, cascade::i18n::tr("Help topics"), "Ctrl F1"));   // lane X: the help that opens in this window, with no network
                 if (tourp && tourp->entryAllowed()) { e.push_back(entry(MenuItemKind::Item, 611, cascade::i18n::tr("Take the tour"))); }
                 e.push_back(entry(MenuItemKind::Item, 612, cascade::i18n::tr("Run the first-time setup again")));   // 0.99.121 SW1: the setup window, from the running program   // the first-launch tour, by hand (not while the website has switched it off)
                 e.push_back(entry(MenuItemKind::Item, 605, "Help: the manual"));
-                e.push_back(entry(MenuItemKind::Item, 606, "Keyboard shortcuts", "Shift F1"));
-                e.push_back(entry(MenuItemKind::Item, 607, "Recordings..."));
+                e.push_back(entry(MenuItemKind::Item, 606, cascade::i18n::tr("Keyboard shortcuts"), "Shift F1"));
+                e.push_back(entry(MenuItemKind::Item, 607, (std::string(cascade::i18n::tr("Recordings")) + "...").c_str()));
                 e.push_back(entry(MenuItemKind::Item, 650, cascade::i18n::tr("Sky positions...")));          // screen lane J
                 e.push_back(entry(MenuItemKind::Item, 651, cascade::i18n::tr("Antenna calculator...")));     // screen lane J
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
