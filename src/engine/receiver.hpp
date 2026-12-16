@@ -631,6 +631,8 @@ struct Receiver {
     cascade::core::MinuteEventCounts audioEventMark_;
     std::string audioShortfallNote_;
     std::uint64_t audioShortfallSwitches_ = 0;
+    // Whether the receiver was running when the DSP minute being measured began (the radio-link warning judges whole minutes only).
+    bool dspRunningAtMinute_ = false;
     // The pipeline ring's minute (pollDspMinute / closeDspMinute): its own clock, and the monotonic pipeline counters as they stood when
     // it last closed (the drop and read counts, and - master 0.99.101 - the writes that were cut).
     double lastDspLogSec_ = 0.0;

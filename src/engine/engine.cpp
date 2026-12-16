@@ -1185,6 +1185,7 @@ void Engine::pollDspMinute() {
         (void)rx().pipeline_.takeDspGapLongest(nullptr);
         (void)rx().pipeline_.takeSrcGapLongestNs();
         rx().dspEventMark_ = minuteEventCounts();
+        rx().dspRunningAtMinute_ = rx().pipeline_.running();
         // (the minute's two maxima are taken into the session's, so the bundle keeps what the set-up window held)
         rx().dspRingHighWaterSession_ = std::max(rx().dspRingHighWaterSession_, rx().pipeline_.takeRingHighWaterSamples());
         rx().dspBlockLongestNsSession_ = std::max(rx().dspBlockLongestNsSession_, rx().pipeline_.takeDspBlockLongestNs());
@@ -1338,6 +1339,10 @@ void Engine::dropShortfallNote() {
 void Engine::pollDropWarnChange() {
     // The sound's "sending only N%" sentence is about one radio: another source takes it down at once.
     if (!rx().audioShortfallNote_.empty() && rx().pipeline_.sourceSwitches() != rx().audioShortfallSwitches_) { dropShortfallNote(); }
+    // A RADIO THAT STOPPED BY ITSELF (a fault, a pulled cable) counts no receiver stop: its "not all arriving" warning goes with it.
+    if (rx().dropWarn_.active() && rx().dropWarn_.fromLink() && !rx().pipeline_.running() && rx().dropWarn_.onChange()) {
+        cascade::core::diagLogf("%s", cascade::core::dropwarn::clearedLogText(true));
+    }
     const std::uint64_t changes = rx().pipeline_.rateChanges() + rx().pipeline_.sourceSwitches() + rx().receiverStops_;
     if (!rx().dropWarnChangesTaken_) {   // the first look only takes the mark: the changes that built the stream are not the person's
         rx().dropWarnChangesTaken_ = true;
@@ -1352,8 +1357,9 @@ void Engine::pollDropWarnChange() {
     }
 }
 
-void Engine::judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs) {
+void Engine::judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs, bool linkShort) {
     cascade::core::dropwarn::Minute m;
+    m.linkShort = linkShort;
     m.dropped = dropped;
     m.read = read;
     m.busyNs = busyNs;
@@ -1467,7 +1473,18 @@ void Engine::closeDspMinute() {
     const std::uint64_t audioStarved = underrunsNow >= rx().audioUnderrunsAtLogStart_ ? underrunsNow - rx().audioUnderrunsAtLogStart_ : 0;
     // THE ON-SCREEN WARNING IS JUDGED HERE, before the quiet-unless-lost return below: a clean minute counts towards clearing it (core/drop_warning.hpp). It takes the minute's own figures;
     // nothing about it is filed or sent (the ringdrop report below is unchanged: 0.99.114, design NL-11 option A).
-    judgeDropWarning(dropped, read, busyNs, nowS > beganS ? static_cast<std::uint64_t>((nowS - beganS) * 1000.0) : 0u);
+    // THE RADIO'S LINK (0.99.122, lane SF2): samples that never arrived are no ring drop, and were never said on screen. A USB radio whose unit is
+    // shown, running at both ends of a whole minute, has its shortfall added to the warning's figures (and to nothing that is logged or filed
+    // as a drop). A stop, a rate change or a switch in the minute is the warning's own onChange, which skips it.
+    const std::uint64_t lenMs = nowS > beganS ? static_cast<std::uint64_t>((nowS - beganS) * 1000.0) : 0u;
+    const bool runningNow = rx().pipeline_.running();
+    const bool ranThroughout = runningNow && rx().dspRunningAtMinute_;
+    rx().dspRunningAtMinute_ = runningNow;
+    std::uint64_t lost = 0;
+    if (ranThroughout && rx().pipeline_.activeSource().rateSupply() == cascade::source::RateSupply::UsbRadio) {
+        lost = cascade::core::dropwarn::linkLoss(read, rx().pipeline_.activeSource().sampleRateHz(), lenMs, cascade::sink::kSourceShareShortBelowUsb);
+    }
+    judgeDropWarning(dropped + lost, read + lost, busyNs, lenMs, lost > 0);
     if (dropped == 0 && absent == 0 && audioStarved < static_cast<std::uint64_t>(cascade::sink::kAudioLeadStarvedPerMinute)) { return; }
     char eventWords[48] = {};
     cascade::core::minuteEventsText(events, eventWords, sizeof(eventWords));
@@ -1488,7 +1505,6 @@ void Engine::closeDspMinute() {
     if (read > 0) { std::snprintf(dropPct, sizeof(dropPct), "%.2f", 100.0 * static_cast<double>(std::min(dropped, read)) / static_cast<double>(read)); }
     char cpuText[16] = "unknown";
     if (rx().pipeline_.dspCpuKnown()) { std::snprintf(cpuText, sizeof(cpuText), "%llu", cap(cpuNs / 1000000u)); }
-    const std::uint64_t lenMs = nowS > beganS ? static_cast<std::uint64_t>((nowS - beganS) * 1000.0) : 0u;
     cascade::core::diagLogf("dsp minute: dropped=%llu pct=%s len_ms=%llu ring_high_pct=%llu events=%s%s", cap(dropped), dropPct, cap(lenMs),
                             static_cast<unsigned long long>(pct), eventWords, radioTag.c_str());
     cascade::core::diagLogf("dsp minute: busy_ms=%llu cpu_ms=%s blocks=%llu longest_gap_ms=%llu gap_phase=%s%s", cap(busyNs / 1000000u), cpuText,

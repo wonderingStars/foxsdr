@@ -1568,7 +1568,7 @@ private:
     // clean minute counts towards clearing) and logs a raise and a clear. The result is the receiver's fact.radio.<n>.dropNote (cascade::core::dropwarn::factValue).
     void pollDropWarnChange();
     void armDropWarn();   // the minute clock armed: the changes that built the stream are not the person's (pollDspMinute)
-    void judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs);
+    void judgeDropWarning(std::uint64_t dropped, std::uint64_t read, std::uint64_t busyNs, std::uint64_t lenMs, bool linkShort = false);
     void dropShortfallNote();
     // The audio buffer setting (FOXAPP_OP_SET_AUDIO_BUFFER and the restore): an invalid value is AUTOMATIC.
     void setAudioBufferMs(int ms);
