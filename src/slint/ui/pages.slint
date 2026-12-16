@@ -452,6 +452,16 @@ component MapToolbar inherits Rectangle {
     callback sort-dir(int);
     // exactly as tall as its rows: a layout left to itself shares the page's spare height with the map (the empty band under the toolbar), as the GPS row's stretch is added to the toolbar's
     height: bar.preferred-height;
+    // ON SCREEN ONLY, WHOLE OR FOLDED (0.99.122): a tick squeezed by its row wrapped its words into a column, so the row grew and left a band of nothing, and narrower still its box was drawn
+    // under "Map options". Its words are never squeezed (the position line elides instead); where the row cannot hold them the tick is behind "Map options" with the other rare rows. The
+    // widths below do not depend on where the tick is, so the choice cannot chase itself.
+    min-width: 0px;
+    tick-words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: @tr("On screen only"); font-family: Theme.font-ui; font-size: Theme.font-small; accessible-role: none; }
+    world-words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: @tr("WHOLE WORLD"); font-family: Theme.font-ui; font-size: Theme.font-small; accessible-role: none; }
+    follow-words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: root.map.following + @tr("Stop following"); font-family: Theme.font-ui; font-size: Theme.font-small; accessible-role: none; }
+    // padding, the tick's box and gap, the spaces between, and a little left of the position line; then the keys and words that are always in the row
+    property <bool> tight: root.width < 148px + fit-key.preferred-width + rx-key.preferred-width + opts-key.preferred-width + count-words.preferred-width + tick-words.preferred-width
+        + (root.map.satellite ? world-words.preferred-width + 32px : 0px) + (root.map.following != "" ? follow-words.preferred-width + 40px : 0px);
     bar := VerticalLayout {
     spacing: 4px;
     padding-left: 10px; padding-right: 10px; padding-top: 6px; padding-bottom: 6px;
@@ -461,16 +471,19 @@ component MapToolbar inherits Rectangle {
         if root.map.why-open-label != "" : Key { label: root.map.why-open-label; small: true; min-w: 0px; tooltip: @tr("Opens this plugin's own page. Nothing is retuned or started."); clicked => { KitEvents.page-map-open-plugin(root.index); } }
     }
     HorizontalLayout { spacing: 8px; alignment: start;
-        Key { label: @tr("Fit"); small: true; min-w: 0px; tooltip: @tr("Centre and zoom on every target"); clicked => { root.fit(root.index); } }
+        fit-key := Key { label: @tr("Fit"); small: true; min-w: 0px; tooltip: @tr("Centre and zoom on every target"); clicked => { root.fit(root.index); } }
         if root.map.satellite : Key { label: @tr("WHOLE WORLD"); small: true; min-w: 0px; tooltip: @tr("Back out until the whole planet is in the window."); clicked => { root.world(root.index); } }
-        Key { label: root.map.pick-armed ? @tr("CLICK THE") + " " + @tr("MAP NOW") : @tr("Set RX here"); small: true; min-w: 0px; on: root.map.pick-armed; tooltip: @tr("The next click on the map sets the receiver position"); clicked => { root.set-rx(root.index); } }
+        rx-key := Key { label: root.map.pick-armed ? @tr("CLICK THE") + " " + @tr("MAP NOW") : @tr("Set RX here"); small: true; min-w: 0px; on: root.map.pick-armed; tooltip: @tr("The next click on the map sets the receiver position"); clicked => { root.set-rx(root.index); } }
         Text { text: root.map.rx-text; font-size: Theme.font-small; color: root.map.rx-known ? Theme.fg-soft : Theme.dim; vertical-alignment: center; overflow: elide; }
         Rectangle { horizontal-stretch: 1; }
         if root.map.following != "" : Text { text: root.map.following; font-size: Theme.font-small; color: Theme.accent-soft; vertical-alignment: center; }
         if root.map.following != "" : Key { label: @tr("Stop following"); small: true; min-w: 0px; clicked => { root.stop-following(root.index); } }
-        Text { text: root.map.count-text; font-size: Theme.font-small; color: Theme.muted; vertical-alignment: center; }
+        count-words := Text { text: root.map.count-text; font-size: Theme.font-small; color: Theme.muted; vertical-alignment: center; }
+        if !root.tight : Checkbox { min-width: self.preferred-width; label: @tr("On screen only"); checked: root.map.on-screen-only; tooltip: @tr("Lists only the targets inside the map you are looking at."); toggled(v) => { root.on-screen(root.index, v); } }
+        opts-key := Key { label: @tr("Map options"); small: true; min-w: 0px; on: root.opts-open; tooltip: @tr("Coverage, trails and the GPS receiver"); clicked => { root.opts-open = !root.opts-open; } }
+    }
+    if root.opts-open && root.tight : HorizontalLayout { alignment: start;
         Checkbox { label: @tr("On screen only"); checked: root.map.on-screen-only; tooltip: @tr("Lists only the targets inside the map you are looking at."); toggled(v) => { root.on-screen(root.index, v); } }
-        Key { label: @tr("Map options"); small: true; min-w: 0px; on: root.opts-open; tooltip: @tr("Coverage, trails and the GPS receiver"); clicked => { root.opts-open = !root.opts-open; } }
     }
     if root.opts-open : HorizontalLayout { spacing: 10px; alignment: start;
         Checkbox { label: @tr("Coverage"); checked: root.map.coverage-on; tooltip: @tr("Furthest any target has been plotted, per 5 degrees of bearing, from the receiver position, this session only."); toggled(v) => { root.coverage(root.index, v); } }

@@ -389,5 +389,94 @@ int main() {
         CHECKV(narrowest < 320.f, "the narrowest map tried was %.0f wide: the case was not reached", narrowest);
         ui->set_torn_mode(false);
     }
+    // ---------------------------------------------------------------- the toolbar on a narrow map (0.99.122): "On screen only" is never squeezed (its label wrapped into a column, the row
+    // grew, and narrower still the box was drawn under "Map options"): it is whole in the row, or folded into "Map options"; no two keys or ticks overlap; no empty stretch between the rows.
+    {
+        ui->set_page(makePage());
+        ui->set_torn_mode(true);
+        struct Lang { const char* code; const char* options; const char* rx; const char* layers; const char* map; };
+        const Lang langs[] = {{"", "Map options", "Set RX here", "Layers", "Map"}, {"de", "Karteneinstellungen", "RX hierher setzen", "Ebenen", "Karte"}};
+        for (const auto& lang : langs) {
+            CHECK(slint::select_bundled_translation(lang.code));
+            {
+                PageTab g = makePage();
+                if (*lang.code) { g.map.j.units = ss("Einheiten: Automatisch"); }
+                ui->set_page(g);
+            }
+            for (const float pw : {420.f, 560.f, 700.f, 1024.f}) {
+                if (pw < 500.f && *lang.code) { continue; }   // below the sizes asked for: German's keys alone no longer fit there; the English case is the folding itself
+                const std::string at = std::string(*lang.code ? lang.code : "en") + " " + std::to_string(static_cast<int>(pw));
+                ui->set_torn_w(pw);
+                ui->set_torn_h(700.f);
+                render(ui, 1600, 1600);
+                settle(milliseconds(30));
+                render(ui, 1600, 1600).savePng(shotDir() + "map-toolbar-" + (*lang.code ? lang.code : "en") + "-" + std::to_string(static_cast<int>(pw)) + ".png");
+                const auto m = box(lang.map, Role::Image);
+                CHECKV(m.has_value(), "%s: the map is not there", at.c_str());
+                if (!m) { continue; }
+                // every key and tick above the map
+                const auto gather = [&]() {
+                    std::vector<std::pair<std::string, Box>> out;
+                    const auto mm = box(lang.map, Role::Image);
+                    slint::testing::ElementHandle::visit_elements(ui, [&](const slint::testing::ElementHandle& e) {
+                        const auto role = e.accessible_role();
+                        if (!role || (*role != Role::Button && *role != Role::Checkbox)) { return; }
+                        const auto p = e.absolute_position();
+                        const auto s = e.size();
+                        if (s.width <= 0.f && *role != Role::Checkbox) { return; }
+                        if (!mm || p.y >= mm->y0 - 1.f) { return; }
+                        const auto label = e.accessible_label();
+                        out.emplace_back(std::string(*role == Role::Checkbox ? "tick " : "key ") + (label ? std::string(*label) : std::string()), Box{p.x, p.y, p.x + s.width, p.y + s.height});
+                    });
+                    return out;
+                };
+                const auto check = [&](const std::vector<std::pair<std::string, Box>>& all, const char* when) {
+                    for (std::size_t i = 0; i < all.size(); ++i) {
+                        const Box& a = all[i].second;
+                        if (all[i].first.rfind("tick ", 0) == 0) {
+                            CHECKV(a.w() >= 60.f && a.h() <= 22.f, "%s %s: %s is squeezed to %.0f x %.0f", at.c_str(), when, all[i].first.c_str(), a.w(), a.h());
+                        }
+                        for (std::size_t j = i + 1; j < all.size(); ++j) {
+                            const Box& b = all[j].second;
+                            const bool over = std::min(a.x1, b.x1) - std::max(a.x0, b.x0) > 0.5f && std::min(a.y1, b.y1) - std::max(a.y0, b.y0) > 0.5f;
+                            CHECKV(!over, "%s %s: %s (%.0f..%.0f) lies over %s (%.0f..%.0f)", at.c_str(), when, all[i].first.c_str(), a.x0, a.x1, all[j].first.c_str(), b.x0, b.x1);
+                        }
+                    }
+                };
+                const auto closed = gather();
+                check(closed, "closed");
+                for (const auto& c : closed) { CHECKV(c.second.x1 <= m->x1 + 1.f, "%s: %s ends at %.0f, past the page's edge %.0f", at.c_str(), c.first.c_str(), c.second.x1, m->x1); }
+                const auto rx = box(lang.rx, Role::Button), layers = box(lang.layers, Role::Button), opts = box(lang.options, Role::Button);
+                CHECKV(rx && layers && opts, "%s: a key of the toolbar is not there", at.c_str());
+                if (!rx || !layers || !opts) { continue; }
+                CHECKV(layers->y0 - rx->y1 <= 16.f, "%s: %.0f px of nothing between the first and second rows of keys", at.c_str(), layers->y0 - rx->y1);
+                CHECKV(opts->x1 <= m->x1 + 1.f, "%s: Map options ends at %.0f, past the page's edge %.0f", at.c_str(), opts->x1, m->x1);
+                const auto ticks = [](const std::vector<std::pair<std::string, Box>>& all) { return std::count_if(all.begin(), all.end(), [](const auto& c) { return c.first.rfind("tick ", 0) == 0; }); };
+                if (pw >= 700.f) { CHECKV(ticks(closed) == 1, "%s: On screen only left the row where there is room (%d ticks)", at.c_str(), static_cast<int>(ticks(closed))); }
+                if (pw <= 420.f) { CHECKV(ticks(closed) == 0, "%s: On screen only did not fold into Map options", at.c_str()); }
+                if (ticks(closed) == 0) {
+                    find(lang.options, Role::Button).at(0).invoke_accessible_default_action();
+                    render(ui, 1600, 1600);
+                    settle(milliseconds(30));
+                    render(ui, 1600, 1600);
+                    const auto opened = gather();
+                    bool there = false;
+                    for (const auto& c : opened) {
+                        if (c.first == std::string("tick ") + (*lang.code ? "Nur auf dem Bildschirm" : "On screen only")) {
+                            there = true;
+                            CHECKV(c.second.w() >= 60.f && c.second.h() <= 22.f, "%s: folded, On screen only is %.0f x %.0f", at.c_str(), c.second.w(), c.second.h());
+                        }
+                    }
+                    CHECKV(there, "%s: folded, On screen only is not in Map options either", at.c_str());
+                    find(lang.options, Role::Button).at(0).invoke_accessible_default_action();
+                    render(ui, 1600, 1600);
+                    settle(milliseconds(30));
+                }
+            }
+        }
+        CHECK(slint::select_bundled_translation(""));
+        ui->set_torn_mode(false);
+    }
+
     return testSummary("test_slint_map_page");
 }
