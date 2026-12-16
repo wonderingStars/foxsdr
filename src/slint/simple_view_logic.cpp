@@ -742,6 +742,13 @@ std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKno
     return cc::formatText(homeKnown ? cascade::i18n::tr("%zu aircraft near you") : cascade::i18n::tr("%zu aircraft heard"), n);   // "near you" only with a position of the person's own
 }
 
+bool soundOnPage(const std::string& chosenId, const foxsdr::slintkit::PluginRow* row) {
+    if (chosenId == kMoreId) { return false; }
+    if (chosenId == kRadioId) { return true; }
+    // mutes: the engine's answer (IQ decoders by default, or the person's own "Mute audio while running")
+    return row != nullptr && (!row->mutes || (row->caps & CASCADE_CAP_AUDIO_OUT) != 0u);
+}
+
 std::string aircraftWhoText(const std::string& operatorName, const std::string& registration) {
     if (operatorName.empty()) { return registration; }
     return registration.empty() ? operatorName : operatorName + " \xC2\xB7 " + registration;

@@ -1466,6 +1466,24 @@ void gainMemory() {
     CHECK(!many.gains.empty() && many.gains.front().page == "a-rather-long-plugin-run-identifier-79");
 }
 
+// THE VOLUME ROW (job SG1; owner, 16 Dec: "there also need to be the voulme as a basic control"): on every page with sound, on none without
+void volumePages() {
+    foxsdr::slintkit::PluginRow r{};
+    r.file = "x.dll";
+    r.loaded = true;
+    r.decoder = true;
+    r.mutes = true;                                                 // an IQ decoder: the receiver is silent beside it
+    CHECK(soundOnPage(kRadioId, nullptr));
+    CHECK(!soundOnPage(kMoreId, nullptr));
+    CHECK(!soundOnPage("x", nullptr));
+    CHECK(!soundOnPage("x", &r));                                   // the Aircraft page: no sound to set
+    r.caps = CASCADE_CAP_AUDIO_OUT;
+    CHECK(soundOnPage("x", &r));                                    // DAB, a voice plugin
+    r.caps = 0;
+    r.mutes = false;
+    CHECK(soundOnPage("x", &r));                                    // the receiver's sound stays on: the airband monitor, an audio decoder, "Mute" unticked
+}
+
 int main() {
     bothTrackListsAreRead();
     savedEntry();
@@ -1508,5 +1526,6 @@ int main() {
     gainKeeping();
     gainPresses();
     gainMemory();
+    volumePages();
     return testSummary("test_slint_host_simple_view");
 }

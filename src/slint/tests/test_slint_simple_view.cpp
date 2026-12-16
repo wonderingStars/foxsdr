@@ -758,7 +758,7 @@ int main() {
                     CHECKV(less + more + autos == was + 3, "face %d at %.0f: %d of 3 presses answered", face, w, less + more + autos - was);
                     if (face == 0) {
                         const auto louder = box("Louder");
-                        CHECKV(louder && (w >= 1600.f ? std::fabs(louder->cy() - plus->cy()) < 2.f : plus->y0 >= louder->y1), "at %.0f the gain row is in the wrong place", w);
+                        CHECKV(louder && std::fabs(louder->cy() - plus->cy()) < 2.f, "at %.0f volume and gain are not in one row", w);
                     }
                 }
                 G.set_gain_auto_shown(false);   // a radio with no automatic gain
@@ -823,6 +823,45 @@ int main() {
             pageWith(false, true, false);   // nothing opened by the person: no picture, whatever the model holds
             (void)show(w, h);
             CHECKV(!box(key).has_value(), "at %.0f: a picture with no aircraft opened", w);
+        }
+    }
+
+    // ------------------------------------------------------------ 15. THE VOLUME ROW beside the gain on every page with sound, at the same place, near the top
+    {
+        int quieter = 0, louder = 0;
+        G.on_quieter([&] { ++quieter; });
+        G.on_louder([&] { ++louder; });
+        G.set_volume_steps(5);
+        G.set_volume_step_count(10);
+        G.set_have_selected(false);
+        G.set_face_note(ss(""));
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 900.f}}) {
+            for (const int face : {0, 1, 2}) {
+                G.set_face(face);
+                G.set_page_index(face == 2 ? 1 : 0);
+                G.set_volume_shown(true);
+                G.set_gain_shown(true);
+                G.set_gain_auto_shown(true);
+                Frame f = show(w, h);
+                f.savePng(shotDir() + "simple-levels-face" + std::to_string(face) + "-" + std::to_string(static_cast<int>(w)) + ".png");
+                const auto down = box("Quieter"), up = box("Louder"), minus = box("Less gain"), autoKey = box("Auto");
+                CHECKV(down && up && minus && autoKey, "face %d at %.0f: quieter %d louder %d", face, w, down ? 1 : 0, up ? 1 : 0);
+                if (down && up && minus && autoKey) {
+                    CHECKV(std::fabs(up->cy() - minus->cy()) < 2.f && up->x1 < minus->x0, "face %d at %.0f: volume is not beside gain", face, w);
+                    CHECKV(down->x0 >= 248.f && autoKey->x1 <= w + 0.5f && down->y1 <= 260.f, "face %d at %.0f: the row is at %.0f..%.0f, bottom %.0f", face, w, down->x0, autoKey->x1, down->y1);
+                    const int was = quieter + louder;
+                    clickOn(*down);
+                    clickOn(*up);
+                    CHECKV(quieter + louder == was + 2, "face %d at %.0f: %d of 2 volume presses answered", face, w, quieter + louder - was);
+                }
+                G.set_gain_shown(false);
+                (void)show(w, h);
+                CHECKV(box("Louder").has_value(), "face %d: no volume where there is no gain", face);
+                G.set_volume_shown(false);
+                G.set_gain_shown(true);
+                (void)show(w, h);
+                CHECKV(!box("Louder").has_value() && !box("Quieter").has_value() && box("More gain").has_value(), "face %d: a volume on a page without sound", face);
+            }
         }
     }
 
