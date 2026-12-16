@@ -13303,6 +13303,7 @@ void AppWindow::drawPatchView() {
         // of it rather than run under it.
         const ImVec2 bandTL = ImGui::GetCursorScreenPos();
         const float pageW = ImGui::GetContentRegionAvail().x;
+        const float pageBottom = bandTL.y + ImGui::GetContentRegionAvail().y;
         const float uiS = cascade::gui::uiscale::factor();
         const float infoW = cascade::gui::patch::patchInfoPaneWidth(pageW, uiS);
         patchBandRight_ = bandTL.x + pageW - infoW - cascade::gui::patch::kPatchPaneGap;
@@ -13380,6 +13381,28 @@ void AppWindow::drawPatchView() {
 
         // The decoder row. Engraved caption, then a key per plugin.
         const float rowLeft = ImGui::GetCursorScreenPos().x;
+        // THE CANVAS KEEPS ABOUT HALF OF THE PAGE (0.99.122). The band was as tall as its rows, so with a hundred decoders installed the keys
+        // took the whole page and nothing could be built. When the keys do not fit above the middle of the page under the transport row they
+        // scroll in a room of their own, with the blueprints row staying below it; when they fit they are drawn as they always were. The two
+        // heights are the last frame's (kept in the page's own storage).
+        ImGuiStorage* const bandStore = ImGui::GetStateStorage();
+        const ImGuiID keysHeightId = ImGui::GetID("##patchdeckeysheight");
+        const ImGuiID blueHeightId = ImGui::GetID("##patchblueheight");
+        const float rowGap = ImGui::GetStyle().ItemSpacing.y;
+        const float bandFoot = patchTransportBottom_ + (pageBottom - patchTransportBottom_) * 0.5f - 2.0f * rowGap - 1.0f;
+        const float keysRoom = std::floor(std::max(2.0f * ImGui::GetFrameHeightWithSpacing(),
+                                                   bandFoot - ImGui::GetCursorScreenPos().y - bandStore->GetFloat(blueHeightId, 0.0f)));
+        const bool keysScroll = bandStore->GetFloat(keysHeightId, 0.0f) > keysRoom;
+        const float bandRight = patchBandRight_;
+        if (keysScroll) {
+            ImGui::PushStyleColor(ImGuiCol_ChildBg, 0);
+            ImGui::BeginChild("##patchdeckeys", ImVec2(bandRight - rowLeft, keysRoom), ImGuiChildFlags_None);
+            ImGui::PopStyleColor();
+            cascade::gui::census::rect("patch:decoders", ImGui::GetWindowPos().x, ImGui::GetWindowPos().y,
+                                       ImGui::GetWindowPos().x + ImGui::GetWindowSize().x, ImGui::GetWindowPos().y + ImGui::GetWindowSize().y);
+            patchBandRight_ -= ImGui::GetStyle().ScrollbarSize + 2.0f;   // the keys wrap short of the scrollbar
+        }
+        const float keysTop = ImGui::GetCursorScreenPos().y;
         ImGui::PushStyleColor(ImGuiCol_Text,
                               cascade::gui::theme::vec(cascade::gui::theme::kInkMuted));
         ImGui::TextUnformatted(tr("Decoders"));
@@ -13460,6 +13483,7 @@ void AppWindow::drawPatchView() {
             cascade::gui::census::rect("patchdec:", static_cast<int>(i), ImGui::GetItemRectMin().x, ImGui::GetItemRectMin().y,
                                        ImGui::GetItemRectMax().x, ImGui::GetItemRectMax().y);
             if (ImGui::IsItemHovered()) {
+                cascade::gui::census::note("patchdec:tip:", static_cast<int>(i));
                 // Four whole sentences rather than one built from fragments,
                 // so each can be translated as a sentence.
                 const bool iqIn = info.feed == cascade::core::patch::PortType::Iq;
@@ -13483,8 +13507,16 @@ void AppWindow::drawPatchView() {
             }
         }
 
+        bandStore->SetFloat(keysHeightId, ImGui::GetCursorScreenPos().y - keysTop - rowGap);
+        if (keysScroll) {
+            ImGui::EndChild();
+            patchBandRight_ = bandRight;
+        }
+
         // The blueprints list: a whole workflow per plugin, on its own row.
+        const float blueTop = ImGui::GetCursorScreenPos().y;
         drawPatchBlueprints();
+        bandStore->SetFloat(blueHeightId, ImGui::GetCursorScreenPos().y - blueTop);
 
         // THE BAND IS AS TALL AS ITS ROWS, and the pane beside them exactly
         // that tall - never under its floor, so a page with no decoder row

@@ -18,6 +18,12 @@
 #else
 #include <cstdio>
 #include <cstdlib>
+#if defined(FIXTURE_NAME_FROM_FILE)
+#include <dlfcn.h>
+#endif
+#endif
+#if defined(FIXTURE_NAME_FROM_FILE)
+#include <cstring>
 #endif
 
 #include "plugin_abi.h"
@@ -120,7 +126,30 @@ const CascadePluginDesc kDesc = {
 extern "C" CASCADE_PLUGIN_EXPORT const CascadePluginDesc* cascade_plugin_query(
     uint32_t hostAbiVersion) {
     if (hostAbiVersion != CASCADE_PLUGIN_ABI_VERSION) { return nullptr; }
+#if defined(FIXTURE_NAME_FROM_FILE)
+    // Named after the file it was loaded from, so one build copied a hundred times is a hundred plugins (test_patch_info_pane).
+    static char path[1024];
+    static CascadePluginDesc named = kDesc;
+#if defined(_WIN32)
+    HMODULE self = nullptr;
+    ::GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                         reinterpret_cast<LPCSTR>(&kDesc), &self);
+    if (self == nullptr || ::GetModuleFileNameA(self, path, static_cast<DWORD>(sizeof(path))) == 0) { return &kDesc; }
+#else
+    Dl_info info{};
+    if (::dladdr(&kDesc, &info) == 0 || info.dli_fname == nullptr) { return &kDesc; }
+    std::strncpy(path, info.dli_fname, sizeof(path) - 1);
+#endif
+    char* name = path;
+    for (char* p = path; *p != '\0'; ++p) {
+        if (*p == '/' || *p == '\\') { name = p + 1; }
+    }
+    if (char* dot = std::strrchr(name, '.')) { *dot = '\0'; }
+    named.name = name;
+    return &named;
+#else
     return &kDesc;
+#endif
 }
 
 #if defined(_WIN32)

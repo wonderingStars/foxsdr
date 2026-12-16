@@ -110,6 +110,7 @@ struct Result {
     std::set<std::string> items;
     std::map<std::string, Rect> rects;
     cascade::core::patch::LoadResult patch;  // what the application saved
+    std::string view;                        // ...and its "view" line: where the canvas was left
 };
 
 constexpr int kFrames = 70;
@@ -195,6 +196,9 @@ Result once(const std::string& tag, const std::string& script, const std::string
         return r;
     }
     r.patch = cascade::core::patch::parse(saved.patch);
+    if (const std::size_t at = saved.patch.find("view "); at != std::string::npos) {
+        r.view = saved.patch.substr(at, saved.patch.find('\n', at) - at);
+    }
     r.ok = r.patch.ok && r.rects.count("patch:canvas") == 1;
     if (!r.ok) { std::printf("  %s: no saved patch or no canvas rectangle\n", tag.c_str()); }
     return r;
@@ -366,8 +370,73 @@ void longNames(const std::string& size, const std::string& language, bool roomy)
         CHECK(hover.items.count("patchdec:tipname:" + std::to_string(i)) == 1);
     }
     CHECK(keys == 2);
+    CHECK(!has(r, "patch:decoders"));             // two decoders fit: no room of their own, nothing scrolls
     if (roomy) { CHECK(shortened == 0); }         // both names are set whole
     else { CHECK(shortened >= 1); }               // the longer one cannot be
+}
+
+// A HUNDRED DECODERS INSTALLED (0.99.122): the keys took the whole page and no canvas was left, so nothing could be built. The canvas keeps
+// about half of the page under the transport row; the keys scroll in their own room, every one of them still to be pressed.
+std::size_t decoderNodes(const Result& r) {
+    std::size_t n = 0;
+    for (const cascade::core::patch::Node& node : r.patch.graph.nodes()) {
+        if (node.kind == cascade::core::patch::NodeKind::Decoder) { ++n; }
+    }
+    return n;
+}
+
+void manyDecoders(const std::string& size, const std::string& language) {
+    std::printf("  a hundred decoders at %s, %s\n", size.c_str(), language.empty() ? "en" : language.c_str());
+    const std::string tag = "many-" + size + "-" + language;
+    const Result still = once(tag, "", size, 0.0f, 0.0f, language);
+    CHECK(still.ok);
+    const bool drawn = has(still, "patch:info") && has(still, "patch:alloff") && has(still, "patchdec:0") && has(still, "patchdec:99");
+    CHECK(drawn);
+    if (!still.ok || !drawn) { return; }
+    const Rect canvas = still.rects.at("patch:canvas");
+    const Rect info = still.rects.at("patch:info");
+    const float rowBottom = still.rects.at("patch:alloff").y0 + 49.0f;   // the transport row's foot
+    const float share = (canvas.y1 - canvas.y0) / (canvas.y1 - rowBottom);
+    std::printf("    canvas %.0f..%.0f (%.0f %% of the page under the row), box to %.0f\n", canvas.y0, canvas.y1, share * 100.0f, info.y1);
+    CHECK(share >= 0.47f);
+    CHECK(info.y1 <= canvas.y0);
+    CHECK(has(still, "patchblueprints"));
+    if (has(still, "patchblueprints")) { CHECK(still.rects.at("patchblueprints").y1 <= canvas.y0); }
+    CHECK(has(still, "patch:decoders"));
+    if (!has(still, "patch:decoders")) { return; }
+    const Rect well = still.rects.at("patch:decoders");
+    CHECK(well.y1 <= canvas.y0);
+    CHECK(well.x1 < info.x0);
+    CHECK(still.rects.at("patchdec:99").y0 >= well.y1);   // out of sight until scrolled to
+
+    // --- the wheel over the keys scrolls the keys, not the canvas -------------
+    char script[256];
+    std::snprintf(script, sizeof script, "20 screen %.0f %.0f\n24 wheel -200\n", well.cx(), well.cy());
+    const Result scrolled = once(tag + "-scrolled", script, size, 0.0f, 0.0f, language);
+    CHECK(scrolled.ok);
+    if (!scrolled.ok || !has(scrolled, "patchdec:99")) { return; }
+    const Rect last = scrolled.rects.at("patchdec:99");
+    std::printf("    room %.0f..%.0f, the last key after scrolling %.0f..%.0f\n", well.y0, well.y1, last.y0, last.y1);
+    CHECK(last.y0 >= well.y0 - 0.5f && last.y1 <= well.y1 + 0.5f);
+    CHECK(scrolled.view == still.view);
+    CHECK(scrolled.rects.at("patch:canvas").y0 == canvas.y0);
+
+    // --- its tip shows, and pressing it places its node on the canvas ---------
+    std::snprintf(script, sizeof script, "20 screen %.0f %.0f\n24 wheel -200\n30 screen %.0f %.0f\n", well.cx(), well.cy(), last.cx(), last.cy());
+    const Result tip = once(tag + "-tip", script, size, 0.0f, 0.0f, language);
+    CHECK(tip.items.count("patchdec:tip:99") == 1);
+    std::snprintf(script, sizeof script, "20 screen %.0f %.0f\n24 wheel -200\n30 screen %.0f %.0f\n34 down\n36 up\n", well.cx(), well.cy(),
+                  last.cx(), last.cy());
+    const Result pressed = once(tag + "-pressed", script, size, 0.0f, 0.0f, language);
+    CHECK(pressed.ok);
+    if (!pressed.ok) { return; }
+    CHECK(decoderNodes(still) == 0);
+    CHECK(decoderNodes(pressed) == 1);
+    for (const cascade::core::patch::Node& node : pressed.patch.graph.nodes()) {
+        if (node.kind != cascade::core::patch::NodeKind::Decoder) { continue; }
+        CHECK(node.x >= 0.0f && node.x < canvas.x1 - canvas.x0);
+        CHECK(node.y >= 0.0f && node.y < canvas.y1 - canvas.y0);
+    }
 }
 
 // THE PICTURE ROW FOLDS as a map row does, instead of losing its last letters (German at 1024 cut "-Bild").
@@ -422,8 +491,8 @@ int main(int argc, char** argv) {
     setEnv("FOXSDR_FAKE_PACKAGE", "FoxSDR.StoreTest_1.0.0.0_x64__test");   // the plugins folder is then the scratch one
     const fs::path plugins = g_dir / "local" / "foxsdr" / "plugins";
     fs::create_directories(plugins, ec);
-    CHECK(argc >= 3);   // the two long-named modules (tests/CMakeLists.txt)
-    for (int a = 1; a < argc; ++a) {
+    CHECK(argc >= 4);   // the two long-named modules and the one named after its file (tests/CMakeLists.txt)
+    for (int a = 1; a < 3 && a < argc; ++a) {
         const fs::path dll = argv[a];
         fs::copy_file(dll, plugins / dll.filename(), fs::copy_options::overwrite_existing, ec);
         CHECK(!ec);
@@ -436,6 +505,20 @@ int main(int argc, char** argv) {
     longNames("1600x1000", "de", true);
     pictureRowIsWhole("1024x700", "de");
     pictureRowIsWhole("1024x700", "");
+
+    // a hundred of them
+    fs::remove_all(plugins, ec);
+    fs::create_directories(plugins, ec);
+    for (int i = 0; argc >= 4 && i < 100; ++i) {
+        char name[48];
+        std::snprintf(name, sizeof name, "Stand-in decoder %03d", i);
+        fs::copy_file(argv[3], plugins / (name + fs::path(argv[3]).extension().string()), ec);
+        CHECK(!ec);
+    }
+    for (const char* size : {"1024x700", "1366x768", "1600x1000"}) {
+        manyDecoders(size, "");
+        manyDecoders(size, "de");
+    }
 
     const int rc = testSummary("test_patch_info_pane");
     if (rc == 0) {
