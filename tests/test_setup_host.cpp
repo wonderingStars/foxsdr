@@ -998,7 +998,16 @@ void testTheOwedSearchSurvivesTheSetup() {
     CHECK(!markFirstSoundAnswered(fresh("owed-none")));          // and nothing is made where there is no note
 }
 
+// CLASSIC CHOSEN IN THE SETUP (0.99.122): a new person gets the Classic window now, not from the next start
+void testClassicChosenGoesToClassic() {
+    CHECK(newPersonGoesToClassic(true, Look::Classic));
+    CHECK(!newPersonGoesToClassic(true, Look::Simple));
+    CHECK(!newPersonGoesToClassic(true, Look::Standard));
+    CHECK(!newPersonGoesToClassic(false, Look::Classic));   // closed early: as before
+}
+
 int main() {
+    testClassicChosenGoesToClassic();
     testClosingLeavesTheWorkingRadio();
     testTheOwedSearchSurvivesTheSetup();
     baseDir() = fs::temp_directory_path() / ("setup_host_" + std::to_string(TEST_GETPID()));

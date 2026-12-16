@@ -81,6 +81,10 @@ int main(int argc, char** argv) {
     CHECK(has(mainCpp, "start.setupPlays = setupPlays;"));
     CHECK(has(slurp(src / "setup_win_run.cpp"), "selectRadioById(io, id); out.radioLeftSelected = true;"));   // closed early: the radio left in use is the one searched
     CHECK(has(mainCpp, "start.setupRan = setupOffered;"));
+    const std::string run = slurp(src / "setup_win_run.cpp");
+    CHECK(has(run, "o.backToLegacy = newPersonGoesToClassic(o.setupFinished, o.finish.look);"));
+    CHECK(has(run, "if (o.backToLegacy) { EngineIo io = ioOver(api, session);"));   // the radio is open before the hand-over
+    CHECK(has(mainCpp, "if (r.backToLegacy && cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {"));   // no Classic: this window
     // and the RADIO SETUP page does not open by itself on top of the window the setup just handed over (it has its own radio page)
     CHECK(has(mainCpp, "bool setupAutoDone = setupOffered, setupTourSeen = false;"));
     CHECK(has(mainCpp, "e.setupOffered = setupOffered;"));
