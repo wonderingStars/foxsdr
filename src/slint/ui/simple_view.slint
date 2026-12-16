@@ -721,6 +721,7 @@ component SimpleGenericFace inherits Rectangle {
 
 // THE LCD RADIO (face 6): the head line every plugin page has, then ui/dab_radio_face.slint with its row of controls
 component SimpleDabFace inherits Rectangle {
+    property <bool> wide: root.width >= 1240px;       // volume and gain beside the station keys; narrower, on a line of their own (as on the Radio page)
     background: Theme.bg;
     VerticalLayout {
         padding: 16px;
@@ -734,15 +735,17 @@ component SimpleDabFace inherits Rectangle {
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         DabRadioBody {
             vertical-stretch: 1;
-            HorizontalLayout {
+            controls-h: !root.wide && (SimpleView.volume-shown || SimpleView.gain-shown) ? 98px : 44px;
+            VerticalLayout {
                 spacing: 10px;
-                Key { height: 44px; min-w: 140px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { DabFace.previous-station(); } }
-                Key { height: 44px; min-w: 140px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { DabFace.next-station(); } }
-                Rectangle { horizontal-stretch: 1; }
-                VerticalLayout { alignment: center; Text { text: @tr("Volume"); color: Theme.muted; font-size: Theme.font-body; } }
-                Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Quieter"); tooltip: @tr("Turn the sound down a little"); clicked => { SimpleView.quieter(); } }
-                VerticalLayout { alignment: center; SimpleBars { count: SimpleView.volume-step-count; lit: SimpleView.volume-steps; label: SimpleView.volume-label; bar-w: 8px; bar-h: 24px; } }
-                Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
+                HorizontalLayout {
+                    spacing: 10px;
+                    Key { height: 44px; min-w: 140px; label: @tr("Previous station"); tooltip: @tr("Tune the station before this one"); clicked => { DabFace.previous-station(); } }
+                    Key { height: 44px; min-w: 140px; label: @tr("Next station"); tooltip: @tr("Tune the next station"); clicked => { DabFace.next-station(); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    if root.wide : SimpleLevels { }
+                }
+                if !root.wide && (SimpleView.volume-shown || SimpleView.gain-shown) : SimpleLevels { }
             }
         }
     }
