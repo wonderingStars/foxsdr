@@ -744,6 +744,42 @@ void amStationsAreFound() {
     CHECK(f.listed().empty());
 }
 
+// THE STATION KEYS FOLLOW THE BAND (MAIN, 16 Dec 2026: on AM the keys still showed the FM stations while the picture marked the AM ones).
+void stationsOfTheAmBand() {
+    Controller c(regionFor("GB"));
+    Radio r(94.8e6);
+    r.in.reach = rangeOf(500000.0, 1766.0e6, -1);
+    r.in.fmStations = {Known{94.6e6, 20.0, "", false}, Known{95.5e6, 30.0, "BBC Lanc", false}};
+    r.air = {{810000.0, -40.0f}, {909000.0, -35.0f}, {1089000.0, -20.0f}};
+    r.run(c, 0.5);
+    CHECK(!c.onAm() && c.amStations().empty());   // on FM the AM keys are not offered
+    r.apply(c.chooseBand(BandKind::Am));
+    r.run(c, 5.0);
+    CHECK(c.onAm());
+    const std::vector<Known> am = c.amStations();
+    CHECKV(am.size() == 3, "%zu", am.size());
+    CHECK(am.size() == 3 && std::fabs(am[0].hz - 810000.0) < 1.0 && std::fabs(am[2].hz - 1089000.0) < 1.0);
+    // each band keeps its own: back to FM the keys are the page's own again, and returning to AM the stations are still there
+    r.apply(c.chooseBand(BandKind::Fm));
+    r.run(c, 1.0);
+    CHECK(!c.onAm() && c.amStations().empty());
+    r.apply(c.chooseBand(BandKind::Am));
+    r.run(c, 0.2);                                // sooner than the second and a half a new finding takes
+    CHECKV(c.onAm() && c.amStations().size() == 3, "%zu", c.amStations().size());
+}
+
+// twelve keys at most: the strongest, still lowest first
+void twelveAmKeysAtMost() {
+    Controller c(regionFor("GB"));
+    Radio r(909000.0, 0.0, kDemodAm);
+    r.in.reach = rangeOf(500000.0, 1766.0e6, -1);
+    for (int i = 0; i < 15; ++i) { r.air.push_back({531000.0 + 72000.0 * i, -50.0f + static_cast<float>(i)}); }
+    r.run(c, 5.0);
+    const std::vector<Known> am = c.amStations();
+    CHECKV(am.size() == 12, "%zu", am.size());
+    CHECK(am.size() == 12 && std::fabs(am.front().hz - 747000.0) < 1.0 && std::fabs(am.back().hz - 1539000.0) < 1.0);
+}
+
 void whatIsRemembered() {
     Controller c(regionFor("GB"));
     c.loadMemory("f=94800000,a=909000");
@@ -852,6 +888,8 @@ int main() {
     aTuneTheRadioRefuses();
     theStationsOnThePicture();
     amStationsAreFound();
+    stationsOfTheAmBand();
+    twelveAmKeysAtMost();
     whatIsRemembered();
     oneLineOfThePicture();
     theColoursFollowTheSignal();

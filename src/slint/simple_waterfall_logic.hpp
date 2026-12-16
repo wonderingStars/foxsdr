@@ -200,6 +200,10 @@ public:
     void dragEnd();
     std::vector<Act> step(int steps);                     // the wheel and the arrow keys
 
+    // THE PAGE'S STATION KEYS ON AM: the stations the picture marks, lowest first. On another band there are none and the keys stay the page's own (FM).
+    bool onAm() const { return view_.band == BandKind::Am; }
+    std::vector<Known> amStations() const;
+
     const View& view() const { return view_; }
     double askedTunedHz() const;                          // what was last asked for, until the radio says so itself
 
