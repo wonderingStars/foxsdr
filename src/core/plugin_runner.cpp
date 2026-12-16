@@ -979,8 +979,7 @@ void PluginRunner::startWorkersLocked(Stage& s) {
     for (ImageInstance& i : s.imageInstances) {
         if (i.inputKind == CASCADE_INPUT_IQ || staysInline(i.key)) { continue; }
         const double want = i.api->requiredRateHz;
-        i.lane = std::make_shared<DecodeLane>(i.slot, i.api, i.handle, want != 0.0 ? want : s.audioRateHz, 0.0);
-        i.lane->setMonoInput();
+        i.lane = std::make_shared<DecodeLane>(i.slot, i.api, i.handle, want != 0.0 ? want : s.audioRateHz, 0.0, true);
         adopt(i);
     }
     for (const auto& m : made) { DecodeWorker::start(m.second); }

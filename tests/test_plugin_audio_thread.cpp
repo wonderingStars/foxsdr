@@ -60,6 +60,7 @@ std::atomic<std::uint64_t> g_calls{0};
 std::atomic<std::uint64_t> g_blocksSeen{0};
 std::atomic<bool> g_speak{false};
 std::atomic<bool> g_talk{false};   // one line of text per block, taken by poll_text
+std::atomic<int> g_talkUs{500};     // what one talking block costs
 std::atomic<std::uint64_t> g_spokenFrames{0};   // frames the speaking decoder handed over
 std::vector<Handle*> g_handles;
 std::mutex g_handlesMutex;
@@ -94,7 +95,7 @@ void process(void* p, const float* samples, size_t count) {
     ++g_blocksSeen;
     if (g_talk.load()) {
         h->said += "b" + std::to_string(n) + "\n";
-        for (const auto t0 = Clock::now(); Clock::now() - t0 < std::chrono::microseconds(500);) {}   // (long enough for a queue to build)
+        for (const auto t0 = Clock::now(); Clock::now() - t0 < std::chrono::microseconds(g_talkUs.load());) {}   // (long enough for a queue to build)
     }
     const std::uint64_t call = ++g_calls;
     if (g_slowEvery.load() > 0 && call % static_cast<std::uint64_t>(g_slowEvery.load()) == 0) {
@@ -348,6 +349,34 @@ void testLastLinesSurviveAStop() {
 }
 
 // ---- the speakers ---------------------------------------------------------------------------------------------------------------------
+// A QUEUE OF SECONDS (0.99.122): a decoder the PC holds off for a few seconds loses nothing, and what is still queued at a stop is decoded.
+// 400 blocks are four seconds of sound and 800 ms of work: more than the queue of 1.4 s held, and more than a 500 ms drain got through.
+void testSecondsOfBacklogAreKept() {
+    g_talk = true;
+    g_talkUs = 2000;
+    g_slowEvery = 0;
+    PluginRunner r;
+    const LoadedPlugin p = plugin("talker");
+    r.rebuild({p}, kAudioRate, 2400000.0, 100000000.0);
+    std::vector<float> mono(kBlock);
+    for (int n = 1; n <= 400; ++n) {
+        std::fill(mono.begin(), mono.end(), static_cast<float>(n));
+        r.processAudio(mono.data(), kBlock);
+    }
+    r.stopPlugin(cascade::core::pluginKey(p));
+    const auto lines = r.drainText();
+    int inOrder = 0;
+    for (const auto& l : lines) {
+        if (l.text == "b" + std::to_string(inOrder + 1)) { ++inOrder; }
+    }
+    std::printf("plugin audio thread: four seconds queued, then a stop: %zu lines of 400, %d in order\n", lines.size(), inOrder);
+    CHECK(lines.size() == 400u);
+    CHECK(inOrder == 400);
+    r.clear();
+    g_talk = false;
+    g_talkUs = 500;
+}
+
 void testSpeakers() {
     PluginRunner r;
     r.rebuild({plugin("speaker", true)}, kAudioRate, 2400000.0, 100000000.0);
@@ -382,6 +411,7 @@ int main() {
     testEveryBlockInOrder();
     testSpeakers();
     testLastLinesSurviveAStop();
+    testSecondsOfBacklogAreKept();
     testRounds();
     return testSummary("test_plugin_audio_thread");
 }
