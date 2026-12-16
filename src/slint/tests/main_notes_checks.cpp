@@ -265,16 +265,21 @@ void checkNoticesReadWhole(const slint::ComponentHandle<MainWindow>& ui) {
                 // a folded key is still one press away: each of the three is in the menu under "More" and does what its key did
                 if (more) {
                     struct Entry { std::string words; int* calls; };
-                    for (const Entry& en : {Entry{addW, &adds}, Entry{askW, &asks}, Entry{bugW, &reports}}) {
+                    const Entry rows[] = {Entry{addW, &adds}, Entry{askW, &asks}, Entry{bugW, &reports}};
+                    const Entry& first = rows[0];
+                    for (const Entry& en : rows) {
                         click(ui->window(), more->cx(), more->cy());
                         renderAt(w);
                         const auto item = keyBox(ui, en.words);
                         CHECKV(item.has_value(), "%s %u state %d: '%s' is not in the menu under More", L, w, state, en.words.c_str());
                         if (!item) { continue; }
-                        CHECKV(item->x0 >= 0.f && item->x1 <= W && item->y0 >= 0.f && item->y1 <= 700.f, "%s %u: the menu runs off the window", L, w);
+                        // a row of a popup reports its place inside the popup; the popup opens where main.slint puts it: 260 px from the window's right edge, its three rows and its 12 px above the bar
+                        const float mx = W - 260.f + item->cx(), my = 700.f - 28.f - 3.f * 26.f - 12.f + item->cy();
+                        CHECKV(mx >= 0.f && mx <= W && my >= 0.f && my < 700.f - 28.f, "%s %u: the menu row is not above the bar and inside the window (%.0f, %.0f)", L, w, mx, my);
+                        if (picDir && &en == &first) { render(ui, w, 700).savePng(std::string(picDir) + "/menu-" + lang + "-" + std::to_string(w) + "-" + std::to_string(state) + ".png"); }
                         *en.calls = 0;
-                        click(ui->window(), item->cx(), item->cy());
-                        CHECKV(*en.calls == 1, "%s %u state %d: a click on '%s' in the menu gave %d calls", L, w, state, en.words.c_str(), *en.calls);
+                        click(ui->window(), mx, my);
+                        CHECKV(*en.calls == 1, "%s %u state %d: a click on '%s' in the menu gave %d calls (row %.0f..%.0f x %.0f..%.0f y in the popup, clicked %.0f %.0f)", L, w, state, en.words.c_str(), *en.calls, item->x0, item->x1, item->y0, item->y1, mx, my);
                         renderAt(w);
                     }
                 }
