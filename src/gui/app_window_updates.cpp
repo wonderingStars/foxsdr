@@ -725,9 +725,11 @@ void AppWindow::drawUpdatesSection() {
                 startUpdateCheck();
             }
         }
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("%s", tr("Stable is the release the FoxSDR team recommends to "
                                         "everyone; beta is every release the day it is "
                                         "published."));
+        ImGui::PopTextWrapPos();
     }
     if (packaged) {
         // HONEST ABOUT WHO IS ASKED: Microsoft's Store service, through
@@ -767,7 +769,9 @@ void AppWindow::drawUpdatesSection() {
         }
     }
     if (!updateCheckEnabled_) {
+        ImGui::PushTextWrapPos(0.0f);
         ImGui::TextDisabled("%s", tr("checking is off, so you will not be told about a new version"));
+        ImGui::PopTextWrapPos();
     } else if (updatePending_) {
         ImGui::TextDisabled("%s", tr("checking..."));
     } else if (storeOffered) {
