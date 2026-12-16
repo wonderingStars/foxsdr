@@ -469,6 +469,11 @@ int main() {
         (void)show(1024.f, 700.f);
         const auto look = box("Look for stations again");
         CHECKV(look && look->y1 <= 700.f, "the last key of the radio face runs off the window");
+        ui->global<SimpleWaterfallModel>().set_lit(2);   // the AM band: the look is an FM look, so its key is not there
+        (void)show(1024.f, 700.f);
+        CHECKV(!box("Look for stations again").has_value(), "the FM look is offered on AM");
+        ui->global<SimpleWaterfallModel>().set_lit(0);
+        (void)show(1024.f, 700.f);
         const auto field = find("Type a frequency");
         CHECKV(field.size() == 1, "no box to type a frequency (%zu)", field.size());
         if (field.size() == 1) {
