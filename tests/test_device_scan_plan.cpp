@@ -572,6 +572,27 @@ void testFriendlyDriverNames() {
     CHECK(cascade::gui::friendlyDriverList("").empty());
 }
 
+// DEEPER USB RECEIVE BUFFERING FOR A USB B200 (SF3, 0.99.122): which rows get the two UHD transport keys, and that a value the person typed is kept.
+void testAUsbB200IsGivenDeeperReceiveBuffers() {
+    using cascade::gui::withUsbB200Buffers;
+    const std::string row = "driver=uhd, serial=STANDIN1, type=b200";
+    CHECK(withUsbB200Buffers(row) == row + ",recv_frame_size=16360");
+    CHECK(withUsbB200Buffers("driver=UHD,type=B200") == "driver=UHD,type=B200,recv_frame_size=16360");
+
+    // UHD's own count of transfers (16) is not touched: only the size of each is given. A size the person set wins and is neither changed nor repeated.
+    CHECK(withUsbB200Buffers(row + ", num_recv_frames=32") == row + ", num_recv_frames=32,recv_frame_size=16360");
+    CHECK(withUsbB200Buffers(row + ", recv_frame_size=1024") == row + ", recv_frame_size=1024");
+    CHECK(withUsbB200Buffers(row + ",num_recv_frames=8,recv_frame_size=8176") == row + ",num_recv_frames=8,recv_frame_size=8176");
+    CHECK(withUsbB200Buffers(row + ", recv_frame_size=") == row + ", recv_frame_size=");
+
+    // every other row is given exactly what it was
+    for (const char* other : {"driver=uhd", "driver=uhd,serial=STANDIN1", "driver=uhd,type=x300,serial=STANDIN1", "driver=uhd,type=usrp2", "driver=uhd,type=b100",
+                              "driver=uhd,type=b2000", "driver=uhd,type=b200,addr=192.0.2.10", "driver=uhd,type=b200,resource=RIO0", "driver=uhd,type=b200,mgmt_addr=192.0.2.10",
+                              "driver=rtlsdr,type=b200", "driver=remote,remote:driver=uhd,type=b200", "type=b200", ""}) {
+        CHECK(withUsbB200Buffers(other) == other);
+    }
+}
+
 int main() {
     {
         std::ifstream in(std::string(CASCADE_SOURCE_DIR) + "/src/engine/engine.cpp", std::ios::binary);
@@ -595,5 +616,6 @@ int main() {
     testTheNetworkUsrpHintOnlyWhenUhdWasSkipped();
     testTheUhdImagesMissingHint();
     testFriendlyDriverNames();
+    testAUsbB200IsGivenDeeperReceiveBuffers();
     return testSummary("test_device_scan_plan");
 }

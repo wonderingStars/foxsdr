@@ -1395,6 +1395,10 @@ bool SoapySource::open(const std::string& args) {
         SoapySource* self;
         const std::string* args;
         std::string makeArgs;  // what Device::make is given (see reducedMakeArgs); the message below still quotes `args`
+        // SF3: makeArgs plus the larger USB receive transfers where the row is a USB B200 (core/device_scan_plan.hpp, withUsbB200Buffers), else empty. Make is
+        // tried with these first and, if the driver refuses, once more with makeArgs alone - the open as it was before.
+        std::string bufferedArgs;
+        bool buffersRefused = false;
         enum class Result { Ok, NullDevice, NoRxChannel, NullStream, Threw } result = Result::Ok;
         std::string threw;
         // Readbacks land here, not in the members: the mirrors are atomics
@@ -1423,11 +1427,26 @@ bool SoapySource::open(const std::string& args) {
         bool autoGainSupported = false;
         bool freqCorrectionSupported = false;
     } o{this, &args, makeArgsWithUsbType(reducedMakeArgs(args))};
+    {
+        std::string buffered = cascade::gui::withUsbB200Buffers(o.makeArgs);
+        if (buffered != o.makeArgs) { o.bufferedArgs = std::move(buffered); }
+    }
 
     const bool completed = guardedVendorCall([&o]() noexcept {
         SoapySource* s = o.self;
         try {
-            s->link_->dev = SoapySDR::Device::make(o.makeArgs);
+            if (!o.bufferedArgs.empty()) {
+                // A transport that cannot set up the transfers throws from make (UHD's B200 constructor submits them); SoapySDR keeps nothing of a make that threw,
+                // so the second call is a fresh open. A failure that has nothing to do with the transfer size fails the same way again and reports itself below.
+                try {
+                    s->link_->dev = SoapySDR::Device::make(o.bufferedArgs);
+                } catch (...) {
+                    o.buffersRefused = true;
+                    s->link_->dev = SoapySDR::Device::make(o.makeArgs);
+                }
+            } else {
+                s->link_->dev = SoapySDR::Device::make(o.makeArgs);
+            }
             if (s->link_->dev == nullptr) {
                 // make() normally throws on failure, but a null return is
                 // legal API-wise and must not turn into a null deref at
@@ -1550,6 +1569,10 @@ bool SoapySource::open(const std::string& args) {
         noteVendorFault("opening the device");
         abandonDeviceLocked();
         return false;
+    }
+    // One fixed line, no serial and no address: which way the B200 was opened is the first thing to know when its samples go missing.
+    if (!o.bufferedArgs.empty() && o.result == Open::Result::Ok) {
+        core::diagLogf("soapy: B200 opened %s", o.buffersRefused ? "without the larger USB receive transfers (the driver refused them)" : "with larger USB receive transfers");
     }
     switch (o.result) {
         case Open::Result::Ok:

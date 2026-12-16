@@ -521,13 +521,32 @@ SoapySDR::KwargsList findStandInUhd(const SoapySDR::Kwargs& hint) {
     if (type == hint.end() || type->second == "x300") {
         rows.push_back({{"type", "x300"}, {"addr", "192.0.2.10"}, {"serial", "STANDIN2"}});
     }
+    // SoapySDR keys its table of open devices on the FIRST row a find answers, not on what make was asked: a test that opens the same stand-in again and again
+    // names each open (sf3probe=N), and the row carries the name so each is a first open.
+    const auto probe = hint.find("sf3probe");
+    if (probe != hint.end()) {
+        for (SoapySDR::Kwargs& r : rows) { r["sf3probe"] = probe->second; }
+    }
     return rows;
 }
 // What the stand-in's make throws (KM2): empty = it returns no device, as before; otherwise it throws this text the way UHD's own make does for a board it cannot open.
 std::string g_standInUhdThrows;
 constexpr const char* kUhdNoDevicesText = "LookupError: KeyError: No devices found for -----> Device Address:\n    type: b200\n  serial: STANDIN1";
-SoapySDR::Device* makeStandInUhd(const SoapySDR::Kwargs&) {
+// What the stand-in's make was handed, in order (SF3: the receive-buffer keys are read from here), and the two ways SF3 asks it to behave: hand back a
+// working device instead of none, and refuse the transport keys the way a transport that cannot allocate its transfers would.
+std::vector<SoapySDR::Kwargs> g_uhdMakes;
+bool g_standInUhdGivesDevice = false;
+bool g_standInUhdRefusesBuffers = false;
+SoapySDR::Device* makeStandInUhd(const SoapySDR::Kwargs& args) {
+    {
+        std::lock_guard<std::mutex> lk(g_uhdHintMutex);
+        g_uhdMakes.push_back(args);
+    }
     if (!g_standInUhdThrows.empty()) { throw std::runtime_error(g_standInUhdThrows); }
+    if (g_standInUhdRefusesBuffers && (args.count("num_recv_frames") != 0 || args.count("recv_frame_size") != 0)) {
+        throw std::runtime_error("RuntimeError: USBError: cannot allocate the receive transfers");
+    }
+    if (g_standInUhdGivesDevice) { return new NonFiniteDevice(); }
     return nullptr;
 }
 
@@ -1098,6 +1117,100 @@ int main() {
         std::this_thread::sleep_for(std::chrono::milliseconds(200));   // let the late listing finish before the stand-ins go away
         SoapySource::setUsbLookupWaitForTest(std::chrono::milliseconds(1500));
         SoapySource::setUsbSerialListerForTest(nullptr);
+        SoapySource::setUsbSerialListerForTest(nullptr);
+
+        // --- LARGER USB RECEIVE TRANSFERS FOR A B200 (SF3, 0.99.122) ----------------------------------------------------------------------------------------
+        //
+        // On the real B200 on USB 2, UHD's own receive transfers (8176 bytes each) lost about half the samples at 10 MS/s on a busy PC; 16360 bytes lost far fewer. The open of a
+        // row that is positively a USB B200 gives Device::make that one UHD transport key (not the count of transfers); a value the person set is kept; a driver that refuses it gets the row as
+        // it was before. What is checked is what make was HANDED, through the real registry and the real open.
+        std::printf("--- the open of a USB B200 asks for larger receive transfers ---\n");
+        setBus({{0x2500, 0x0020, "STANDIN1"}});
+        const auto makesOfOpen = [&](const std::string& argsIn, bool* opened = nullptr) {
+            const std::string args = argsIn + ",sf3probe=" + std::to_string(++openNo);   // Device::make keeps a table keyed on the arguments: each open is a first open
+            {
+                std::lock_guard<std::mutex> lk(g_uhdHintMutex);
+                g_uhdMakes.clear();
+            }
+            {
+                SoapySource src;
+                const bool ok = src.open(args);
+                if (opened != nullptr) { *opened = ok; }
+            }
+            std::lock_guard<std::mutex> lk(g_uhdHintMutex);
+            return g_uhdMakes;
+        };
+        const auto valueOf = [](const SoapySDR::Kwargs& k, const char* key) {
+            const auto it = k.find(key);
+            return it == k.end() ? std::string("<absent>") : it->second;
+        };
+        g_standInUhdGivesDevice = true;
+        bool sfOpened = false;
+        std::vector<SoapySDR::Kwargs> makes = makesOfOpen(savedB200, &sfOpened);
+        CHECK(sfOpened);
+        CHECK(makes.size() == 1);
+        if (makes.size() == 1) {
+            CHECK(valueOf(makes[0], "num_recv_frames") == "<absent>");
+            CHECK(valueOf(makes[0], "recv_frame_size") == "16360");
+            CHECK(valueOf(makes[0], "type") == "b200");
+            CHECK(valueOf(makes[0], "serial") == "STANDIN1");
+        }
+        // a saved row with no type whose serial is a B200 on the bus is opened B200-only (LB2), so it gets them too
+        makes = makesOfOpen("driver=uhd,serial=STANDIN1");
+        CHECK(makes.size() == 1);
+        if (makes.size() == 1) { CHECK(valueOf(makes[0], "recv_frame_size") == "16360"); }
+
+        // the person's own values win
+        makes = makesOfOpen(savedB200 + ",num_recv_frames=32,recv_frame_size=1024");
+        CHECK(makes.size() == 1);
+        if (makes.size() == 1) {
+            CHECK(valueOf(makes[0], "num_recv_frames") == "32");
+            CHECK(valueOf(makes[0], "recv_frame_size") == "1024");
+        }
+        // ...and a count of transfers they set stays theirs beside the size FoxSDR gives
+        makes = makesOfOpen(savedB200 + ",num_recv_frames=32");
+        CHECK(makes.size() == 1);
+        if (makes.size() == 1) {
+            CHECK(valueOf(makes[0], "num_recv_frames") == "32");
+            CHECK(valueOf(makes[0], "recv_frame_size") == "16360");
+        }
+
+        // not a USB B200: a network USRP, another UHD family, a row with no type and no such serial on the bus
+        setBus({});
+        for (const char* other : {"driver=uhd,type=x300,addr=192.0.2.10,serial=STANDIN2", "driver=uhd,type=b200,addr=192.0.2.10,serial=STANDIN1", "driver=uhd,serial=STANDIN1"}) {
+            makes = makesOfOpen(other);
+            for (const SoapySDR::Kwargs& k : makes) {
+                CHECK(valueOf(k, "num_recv_frames") == "<absent>");
+                CHECK(valueOf(k, "recv_frame_size") == "<absent>");
+            }
+        }
+        setBus({{0x2500, 0x0020, "STANDIN1"}});
+
+        // THE FALLBACK: the driver refuses the buffers, so the open is tried once more exactly as before, and succeeds
+        g_standInUhdRefusesBuffers = true;
+        sfOpened = false;
+        makes = makesOfOpen(savedB200, &sfOpened);
+        CHECK(sfOpened);
+        CHECK(makes.size() == 2);
+        if (makes.size() == 2) {
+            CHECK(valueOf(makes[0], "recv_frame_size") == "16360");
+            CHECK(valueOf(makes[1], "num_recv_frames") == "<absent>");
+            CHECK(valueOf(makes[1], "recv_frame_size") == "<absent>");
+            CHECK(valueOf(makes[1], "serial") == "STANDIN1");
+            CHECK(valueOf(makes[1], "type") == "b200");
+        }
+        // ...but the person's own values are never taken away to make an open succeed: one try, their words, the driver's error
+        makes = makesOfOpen(savedB200 + ",num_recv_frames=32,recv_frame_size=1024", &sfOpened);
+        CHECK(!sfOpened);
+        CHECK(makes.size() == 1);
+        g_standInUhdRefusesBuffers = false;
+
+        // any other failure ends as it did before: the second try fails the same way and the error is the driver's own
+        g_standInUhdThrows = "RuntimeError: the board's firmware did not load";
+        const std::string sfErr = openErrorOf(savedB200 + ",sf3probe=" + std::to_string(++openNo));   // a row of its own (see findStandInUhd)
+        CHECK(sfErr.find("firmware did not load") != std::string::npos);
+        g_standInUhdThrows.clear();
+        g_standInUhdGivesDevice = false;
         SoapySource::setUsbSerialListerForTest(nullptr);
 
     }
