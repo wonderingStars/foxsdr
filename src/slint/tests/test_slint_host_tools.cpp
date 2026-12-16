@@ -195,7 +195,9 @@ void sentencesAreTheDrawers() {
     for (const char* k : markKeys) { CHECK(in(mark, k)); }
 
     // The ImGui literals the commands carry: the group separator, the scanner's masks, the airband actions - read from the sources they are in.
-    CHECK(has(app, "group + '\\x1F' + bookmarkName_"));
+    CHECK(has(app, "group + '\\x1F' + name, 0"));           // the group and the name, separated as the engine reads them;
+    CHECK(has(app, "std::string name = bookmarkName_;"));   // the name is what was typed,
+    CHECK(has(app, "\"%.4f MHz\", uiState_.tunedHz"));       // or the frequency when nothing was (0e61a9e8b)
     CHECK(has(app, "from + '\\x1F' + to, 2"));
     CHECK(has(app, "FOXAPP_OP_SCANNER_LIST, 2"));
     CHECK(has(air, "FOXAPP_OP_AIRBAND, 6, tuneId"));

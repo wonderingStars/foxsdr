@@ -204,7 +204,7 @@ void theMapKeepsItsCoastlineAndSaysWhyTilesAreMissing() {
     const std::string pk = slurp(repoRoot() / "src" / "slint" / "plugin_kit.cpp");
     CHECK(has(pk, "failureLog_.allow(nowMs)") && has(pk, "map: tile fetches are failing (%s)"));
     const std::string ms = slurp(repoRoot() / "src" / "slint" / "ui" / "map.slint");
-    CHECK(has(ms, "in property <string> tiles-note;") && has(ms, "if root.tiles-note != \"\" : HaloText"));
+    CHECK(has(ms, "in property <string> tiles-note;") && has(ms, "if root.tiles-note != \"\" && (root.credit-beside || credit.y >= 18px) : HaloText"));
     const std::string pg = slurp(repoRoot() / "src" / "slint" / "ui" / "pages.slint");
     CHECK(has(pg, "tiles-note: root.page.map.tiles-note;"));
 }
@@ -235,7 +235,7 @@ void theSmallestWindowIsTheMeasuredOne() {
     // the folding is in the window's own file: the strip's second row and the toolbar's groups (a revert of either to one fixed row would bring the cut-off back)
     const std::string w = slurp(repoRoot() / "src" / "slint" / "ui" / "main.slint");
     CHECK(has(w, "out property <bool> two-rows: self.width < self.need-one;") && has(w, "out property <length> row2-h: self.two-rows"));
-    CHECK(has(w, "height: Theme.strip-h + sb.row2-h;") && has(w, "height: Theme.tab-h + tbr.row2-h;"));
+    CHECK(has(w, "height: Theme.strip-h + sb.row2-h;") && has(w, "height: Theme.tab-h + tbr.more-h + tbr.row2-h;"));
     CHECK(has(w, "g5b := VerticalLayout"));
     // the drives that hold it: nothing cut at 1024, 1280, 1366, 1440, 1480 and 1920 wide (768 and 800 high at 1366 and 1280) and at the minimum itself
     for (const char* d : {"window-min-strip", "window-strip-1024", "window-strip-1280", "window-strip-1366", "window-strip-1440", "window-strip-1480", "window-strip-1920"}) {
