@@ -59,6 +59,9 @@ namespace {
 
 // The level of the white noise the radio below puts out (total power, dB), set by the test between passes.
 std::atomic<double> g_noiseDb{-50.0};
+// A made carrier beside the noise: its level (dB; -300 is none) and where it sits, in Hz from the radio's centre.
+std::atomic<double> g_carrierDb{-300.0};
+std::atomic<double> g_carrierHz{0.0};
 
 // engine_api_test::FakeRadio's figures, with a read() that returns white noise at g_noiseDb instead of silence (paced at the sample rate, so the DSP sees a
 // radio and not a firehose). The test that listens to the generator needs none of this.
@@ -87,6 +90,15 @@ public:
         const float sigma = static_cast<float>(std::sqrt(std::pow(10.0, g_noiseDb.load() / 10.0) * 0.5));
         std::normal_distribution<float> dist(0.0f, sigma);
         for (std::size_t i = 0; i < n; ++i) { dst[i] = {dist(rng_), dist(rng_)}; }
+        const double carrierDb = g_carrierDb.load();
+        if (carrierDb > -250.0) {
+            const float a = static_cast<float>(std::pow(10.0, carrierDb / 20.0));
+            const double step = 6.283185307179586 * g_carrierHz.load() / rate_;
+            for (std::size_t i = 0; i < n; ++i) {
+                phase_ = std::fmod(phase_ + step, 6.283185307179586);
+                dst[i] += std::complex<float>(a * static_cast<float>(std::cos(phase_)), a * static_cast<float>(std::sin(phase_)));
+            }
+        }
         return n;
     }
     const char* name() const override { return "Noise radio"; }
@@ -122,6 +134,7 @@ private:
     double centre_ = 100.0e6;
     bool open_ = false;
     std::mt19937 rng_{12345u};
+    double phase_ = 0.0;
 };
 
 std::unique_ptr<cascade::source::DeviceSource> makeNoiseRadio(const std::string&) { return std::make_unique<NoiseRadio>(); }
@@ -149,6 +162,15 @@ struct AppWindowTestAccess {
     }
     static float squelchDb(Engine& e) { return e.squelchDb_; }
     static float airbandSquelchDb(Engine& e) { return e.airbandSquelchDb_; }
+    static float squelchDbOf(Engine& e, int radio) { return e.receivers_[static_cast<std::size_t>(radio) - 1u]->squelchDb_; }
+    // THE AUDIO AFTER THE GATE (the point the recorder takes it from): how many of the newest samples are not digital silence.
+    static int audibleSamples(Engine& e, int radio) {
+        std::vector<float> a(4096, 0.0f);
+        const std::size_t n = e.receivers_[static_cast<std::size_t>(radio) - 1u]->pipeline_.audioTap(a.data(), a.size());
+        int audible = 0;
+        for (std::size_t i = 0; i < n; ++i) { audible += a[i] != 0.0f ? 1 : 0; }
+        return audible;
+    }
 };
 }  // namespace cascade::gui
 
@@ -597,6 +619,15 @@ void testAirbandRule() {
     CHECK(passUntil(d.eng, [&] { return std::fabs(squelchOf(s) - (-100.0)) > 3.0; }, 10000));
     CHECK_EQ(Access::airbandSquelchDb(d.eng), static_cast<float>(stoppedAt));   // the monitor's own is where it was left
     CHECK(autoOn(s));
+
+    // SWITCHED ON AND OFF WHILE IT LISTENS: the receiver's threshold stays what it was.
+    CHECK_EQ(pumped(d.eng, s, squelchOp(-70.0)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, listen).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return fact(s, "airband.listening") == "1"; }));
+    CHECK_EQ(pumped(d.eng, s, autoOp(1)).status(), FOXAPI_OK);
+    passesFor(d.eng, 600);
+    CHECK_EQ(pumped(d.eng, s, autoOp(0)).status(), FOXAPI_OK);
+    CHECK_EQ(squelchOf(s), -70.0);
 }
 
 // A PRESS OF "ABOVE THE NOISE" IS A HAND EVEN WHEN IT FINDS NOTHING TO WORK FROM: just after the monitor starts (or after AUTO rebuilt its block: every channel's level is
@@ -619,6 +650,127 @@ void testAboveTheNoiseBeforeALevel() {
     CHECK(!autoOn(s));
 }
 
+// ---- OFF PUTS THE THRESHOLD BACK (0.99.122): AUTO pressed on a station closed it, and pressed again it stayed closed --------------------------
+
+// The noise radio with a station on the receiver's channel: a carrier 40 dB over the noise, a manual threshold under it, audible.
+bool onAStation(Direct& d, testing::Session& s, double manualDb) {
+    g_carrierDb = -300.0;
+    if (!startOnNoiseRadio(d, s, -60.0)) { return false; }
+    g_carrierHz = s.state().vfoOffsetHz;
+    g_carrierDb = -20.0;
+    if (pumped(d.eng, s, squelchOp(manualDb)).status() != FOXAPI_OK) { return false; }
+    passesFor(d.eng, 700);
+    return true;
+}
+
+// AUTO on the station: the rule learns the station as the floor and the gate shuts. The fault's first half, which stays.
+void autoShutsIt(Direct& d, testing::Session& s, double manualDb) {
+    CHECK_EQ(pumped(d.eng, s, autoOp(1)).status(), FOXAPI_OK);
+    CHECK(thresholdMovedFrom(d, s, manualDb));
+    passesFor(d.eng, 900);
+    CHECK(squelchOf(s) > -20.0);
+    CHECK_EQ(Access::audibleSamples(d.eng, 1), 0);
+}
+
+void testOffPutsItBack() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    CHECK(onAStation(d, s, -40.0));
+    CHECK(Access::audibleSamples(d.eng, 1) > 1000);
+    autoShutsIt(d, s, -40.0);
+    CHECK_EQ(pumped(d.eng, s, autoOp(0)).status(), FOXAPI_OK);
+    CHECK(std::fabs(squelchOf(s) - (-40.0)) < 0.01);
+    passesFor(d.eng, 700);
+    CHECK(Access::audibleSamples(d.eng, 1) > 1000);
+
+    // ON TWICE does not forget: the second ON must not remember AUTO's own value.
+    autoShutsIt(d, s, -40.0);
+    CHECK_EQ(pumped(d.eng, s, autoOp(1)).status(), FOXAPI_OK);
+    CHECK_EQ(pumped(d.eng, s, autoOp(0)).status(), FOXAPI_OK);
+    CHECK(std::fabs(squelchOf(s) - (-40.0)) < 0.01);
+
+    // A HAND IN BETWEEN keeps its own value: OFF afterwards changes nothing, and the next ON remembers the hand's.
+    autoShutsIt(d, s, -40.0);
+    CHECK_EQ(pumped(d.eng, s, squelchOp(-55.0)).status(), FOXAPI_OK);
+    CHECK(!autoOn(s));
+    CHECK_EQ(pumped(d.eng, s, autoOp(0)).status(), FOXAPI_OK);
+    CHECK(std::fabs(squelchOf(s) - (-55.0)) < 0.01);
+    passesFor(d.eng, 300);
+    autoShutsIt(d, s, -55.0);
+    CHECK_EQ(pumped(d.eng, s, autoOp(0)).status(), FOXAPI_OK);
+    CHECK(std::fabs(squelchOf(s) - (-55.0)) < 0.01);
+    g_carrierDb = -300.0;
+}
+
+// RESTORED WITH AUTO ON: the stored threshold is AUTO's own last value, so there is nothing honest to put back and OFF opens the squelch.
+void testOffAfterARestoreOpens() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    g_carrierDb = -300.0;
+    cc::AppConfig cfg;
+    cfg.squelchDb = -10.0f;
+    cfg.squelchAuto = true;
+    d.eng.applyConfig(cfg);
+    CHECK(startOnNoiseRadio(d, s, -60.0));
+    CHECK(thresholdMovedFrom(d, s, -10.0));
+    CHECK_EQ(pumped(d.eng, s, autoOp(1)).status(), FOXAPI_OK);   // (ON for what is on already remembers nothing)
+    CHECK_EQ(pumped(d.eng, s, autoOp(0)).status(), FOXAPI_OK);
+    CHECK_EQ(squelchOf(s), -200.0);
+    passesFor(d.eng, 700);
+    CHECK(Access::audibleSamples(d.eng, 1) > 1000);
+}
+
+// A SAVED SECOND RADIO is restored by sending the ops: that is a restore too, not a hand's ON.
+void testOffAfterASavedRadioOpens() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    cc::AppConfig cfg;
+    cc::SavedRadio r;
+    r.number = 2;
+    r.sourceKind = "siggen";
+    r.squelchDb = -10.0;
+    r.squelchAuto = true;
+    cfg.radios.push_back(r);
+    d.eng.applyConfig(cfg);
+    CHECK(passUntil(d.eng, [&] { return !fact(s, "radio.2.state").empty(); }));
+    passes(d.eng, 2);
+    FoxCommand off = autoOp(0);
+    off.target = 2;
+    CHECK_EQ(pumped(d.eng, s, off).status(), FOXAPI_OK);
+    CHECK_EQ(Access::squelchDbOf(d.eng, 2), -200.0f);
+}
+
+// RADIO 2 ALONE: its ON and OFF are its own; the generator's tone is its station.
+void testOffOnRadioTwo() {
+    Direct d;
+    testing::Session s(api(), d.eng.apiHandle(), FOXAPI_SESSION_LOCAL, kLocalGrants);
+    CHECK(s.ok());
+    passes(d.eng, 2);
+    CHECK_EQ(pumped(d.eng, s, op(FOXAPI_OP_RADIO_ADD, 2, 1, 0.0, "generator")).status(), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return !fact(s, "radio.2.state").empty(); }));
+    CHECK_EQ(pumped(d.eng, s, testing::cmd(FOXAPI_OP_RUN, 0, 1)).status(), FOXAPI_OK);
+    const float one = Access::squelchDbOf(d.eng, 1);
+    const auto on2 = [&](FoxCommand c) {
+        c.target = 2;
+        return pumped(d.eng, s, c).status();
+    };
+    CHECK_EQ(on2(testing::cmd(FOXAPI_OP_RUN, 0, 1)), FOXAPI_OK);
+    CHECK_EQ(on2(squelchOp(-60.0)), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return Access::audibleSamples(d.eng, 2) > 1000; }));
+    CHECK_EQ(on2(autoOp(1)), FOXAPI_OK);
+    CHECK(passUntil(d.eng, [&] { return Access::squelchDbOf(d.eng, 2) > -40.0f; }));
+    passesFor(d.eng, 900);
+    CHECK_EQ(Access::audibleSamples(d.eng, 2), 0);
+    CHECK_EQ(on2(autoOp(0)), FOXAPI_OK);
+    CHECK_EQ(Access::squelchDbOf(d.eng, 2), -60.0f);
+    CHECK_EQ(Access::squelchDbOf(d.eng, 1), one);
+    passesFor(d.eng, 700);
+    CHECK(Access::audibleSamples(d.eng, 2) > 1000);
+}
+
 }  // namespace
 
 int main() {
@@ -631,6 +783,10 @@ int main() {
     testNewMeasurement();
     testAirbandRule();
     testAboveTheNoiseBeforeALevel();
+    testOffPutsItBack();
+    testOffAfterARestoreOpens();
+    testOffAfterASavedRadioOpens();
+    testOffOnRadioTwo();
     Access::removeFakeRadio();
     std::error_code ec;
     fs::remove_all(g_scratch, ec);

@@ -280,7 +280,11 @@ void Engine::restoreSavedRadios(const cascade::core::AppConfig& cfg) {
         if (s.bandwidthHz > 0.0) { send(cmd::makeNumInt(FOXAPI_OP_SET_BANDWIDTH, s.bandwidthHz, FOXAPP_BANDWIDTH_RECALLED)); }   // (put back, not a hand's: lane E18)
         send(cmd::makeNum(FOXAPI_OP_SET_VFO_OFFSET, s.vfoOffsetHz));
         send(cmd::makeNum(FOXAPI_OP_SET_SQUELCH, s.squelchDb));
-        if (s.squelchAuto) { send(cmd::makeInt(FOXAPP_OP_SET_SQUELCH_AUTO, 1)); }
+        if (s.squelchAuto) {
+            send(cmd::makeInt(FOXAPP_OP_SET_SQUELCH_AUTO, 1));
+            // THIS ON IS A RESTORE, not a person's: the threshold just sent is AUTO's own last value, so nothing is remembered and OFF opens the squelch.
+            receivers_[static_cast<std::size_t>(number) - 1u]->squelchBeforeAutoDb_.reset();
+        }
         send(cmd::makeNum(FOXAPI_OP_SET_VOLUME, s.volume));
         send(cmd::makeInt(FOXAPI_OP_SET_MUTED, s.muted ? 1 : 0));
         send(cmd::makeInt(FOXAPI_OP_SET_DEEMPHASIS, s.deemphasisIndex));
