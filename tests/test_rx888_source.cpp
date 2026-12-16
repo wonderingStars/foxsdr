@@ -695,6 +695,76 @@ int main() {
     }
 
     // =====================================================================
+    // 8b. THE SAVED RADIO AFTER A POWER CYCLE. A saved choice names the
+    //     serial the RUNNING firmware reported; after the radio has lost
+    //     power it is a bootloader again, with Cypress's serial, and the
+    //     saved one is nowhere on the bus until the firmware is sent. The
+    //     one bootloader stands in for it (field report, 0.99.121: "no RX888
+    //     with serial ... is connected" for a radio that was plugged in).
+    // =====================================================================
+    {
+        FakeRx888Bus bus;
+        bus.addBootloader("0000000004BE", "SDDC0050");
+        std::shared_ptr<FakeRx888Usb> boot = bus.deviceFor(0x00F3);
+        Rx888Source src;
+        attach(src, bus);
+        CHECK(src.open("serial=SDDC0050"));
+        CHECK(src.isOpen());
+        CHECK(src.firmwareWasUploaded());
+        CHECK(boot->jumped.load());
+        src.closeDevice();
+    }
+    {
+        // ... with another RX888 already running beside it: that one is not
+        // what was asked for and must not be taken just because it is listed
+        // first.
+        FakeRx888Bus bus;
+        bus.addStreamer("SDDC0051");
+        bus.addBootloader("0000000004BE", "SDDC0052");
+        std::shared_ptr<FakeRx888Usb> other = bus.deviceWithSerial("SDDC0051");
+        std::shared_ptr<FakeRx888Usb> wanted = bus.deviceWithSerial("SDDC0052");
+        Rx888Source src;
+        attach(src, bus);
+        CHECK(src.open("serial=SDDC0052"));
+        CHECK(src.isOpen());
+        CHECK(other->controls().empty());
+        CHECK(!wanted->controls().empty());
+        src.closeDevice();
+    }
+    {
+        // ... and the bootloader turns out to be some OTHER radio: the answer
+        // is the one there was before, and neither radio is opened.
+        FakeRx888Bus bus;
+        bus.addStreamer("SDDC0053");
+        bus.addBootloader("0000000004BE", "SDDC0054");
+        std::shared_ptr<FakeRx888Usb> running = bus.deviceWithSerial("SDDC0053");
+        std::shared_ptr<FakeRx888Usb> became = bus.deviceWithSerial("SDDC0054");
+        Rx888Source src;
+        attach(src, bus);
+        CHECK(!src.open("serial=SDDC0099"));
+        CHECK(!src.isOpen());
+        CHECK(std::string(src.lastError()) == "no RX888 with serial SDDC0099 is connected");
+        CHECK(running->controls().empty());
+        CHECK(became->controls().empty());
+        src.closeDevice();
+    }
+    {
+        // TWO BOOTLOADERS: nothing says which is wanted, so nothing is guessed.
+        FakeRx888Bus bus;
+        bus.addBootloader("0000000004BE", "SDDC0055");
+        bus.addBootloader("0000000004BF", "SDDC0056");
+        std::shared_ptr<FakeRx888Usb> first = bus.deviceWithSerial("0000000004BE");
+        std::shared_ptr<FakeRx888Usb> second = bus.deviceWithSerial("0000000004BF");
+        Rx888Source src;
+        attach(src, bus);
+        CHECK(!src.open("serial=SDDC0055"));
+        CHECK(std::string(src.lastError()) == "no RX888 with serial SDDC0055 is connected");
+        CHECK(!first->jumped.load());
+        CHECK(!second->jumped.load());
+        src.closeDevice();
+    }
+
+    // =====================================================================
     // 8c. WHICH OF THE TWO SENTENCES. A bootloader seen on the first look
     //     after the jump and gone afterwards did take the image: what is
     //     missing is the radio's second identity, not a replug.

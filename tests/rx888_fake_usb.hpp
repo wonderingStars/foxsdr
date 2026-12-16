@@ -830,6 +830,14 @@ public:
         entries_.back().hiddenAfterOwnJump = false;
     }
 
+    // The fake with this serial, for a bus that holds two radios of one kind.
+    std::shared_ptr<FakeRx888Usb> deviceWithSerial(const std::string& serial) const {
+        for (const Entry& e : entries_) {
+            if (e.info.serial == serial && e.device) { return e.device; }
+        }
+        return nullptr;
+    }
+
     // A device on the bus that is not one of ours, to prove the driver's
     // filter is a filter.
     void addStranger(std::uint16_t vid, std::uint16_t pid) {
