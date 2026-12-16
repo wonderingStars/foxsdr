@@ -10,6 +10,7 @@ import { Checkbox, Field, FieldKind } from "fields.slint";
 import { Slider } from "sliders.slint";
 import { RowKind, RowTone, TableRow, Table } from "table.slint";
 import { GridLabel } from "map.slint";
+import { TipTimer } from "tooltip.slint";
 
 export global MapJEvents {
     callback act(int, string, string);          // page index, the operation, its argument
@@ -96,12 +97,12 @@ export component MapJBar inherits Rectangle {
         units-key := Key { label: root.m.units; small: true; min-w: 0px; tooltip: @tr("The units the map's words use. Press to change them."); clicked => { MapJEvents.act(root.index, "units", ""); } }   // not-translated: the host's operation name
         Text { text: root.m.status; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
         Rectangle { horizontal-stretch: 1; }
-        if !root.tight : Text { text: root.m.cache-text; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
+        if !root.tight : Text { text: root.m.cache-text; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; note-ta := TouchArea { } TipTimer { x: 0px; y: 0px; hovered: note-ta.has-hover; text: root.m.cache-text; anchor-h: parent.height; } }
         if !root.tight : Key { label: @tr("Clear tile cache"); small: true; min-w: 0px; enabled: root.m.cache-has; tooltip: @tr("Deletes the map tiles kept on disk. Only tiles you have looked at are ever kept."); clicked => { MapJEvents.act(root.index, "cache-clear", ""); } }   // not-translated: the host's operation name
     }
     if root.tight : HorizontalLayout { spacing: 8px; alignment: start;
         Key { label: @tr("Clear tile cache"); small: true; min-w: 0px; enabled: root.m.cache-has; tooltip: @tr("Deletes the map tiles kept on disk. Only tiles you have looked at are ever kept."); clicked => { MapJEvents.act(root.index, "cache-clear", ""); } }   // not-translated: the host's operation name
-        Text { text: root.m.cache-text; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
+        Text { text: root.m.cache-text; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; note-ta2 := TouchArea { } TipTimer { x: 0px; y: 0px; hovered: note-ta2.has-hover; text: root.m.cache-text; anchor-h: parent.height; } }
     }
     if root.m.layers-open : VerticalLayout { spacing: 2px;
         Rectangle { height: 44px;      // two rows of switches: a grid left to itself takes the whole page
