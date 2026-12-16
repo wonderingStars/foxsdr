@@ -145,6 +145,9 @@ Saved start(const fs::path& profile, const std::function<void(SetupWindow&)>& pe
         ServiceOptions o;
         o.configPath = configPath;
         o.asksNewProfile = true;   // as the window's own options say: a new person is noted before anything is written
+        // AND ONE WHOLE PASS BEFORE THE FINAL SAVE, as the window's options say too (engine/window_service_options.cpp). The look is two commands, each a whole interface half: without this pass
+        // the save can fall between them and hold the first one only, which no run of the program can do (it failed here about one start in six).
+        o.finalPass = true;
         EngineService service(o);
         std::string why;
         CHECK(service.acquireConfig(why));
