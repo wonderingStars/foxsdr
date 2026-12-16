@@ -498,6 +498,36 @@ Findings assess(const Inventory& inv) {
         out.items.push_back(std::move(f));
     }
 
+    // AN RX888 WITHOUT ITS DRIVER (0.99.122). Both of its USB identities are Cypress FX3's own, which other USB 3 hardware shares, so the table above never claims them,
+    // and without WinUSB the program cannot ask the device what it is: the check said no radio was found at all. It is named as what it MAY be, nothing is installed for it
+    // and it is counted nowhere (countsFor below). With WinUSB bound it is left to the program's own list, which can ask it.
+    for (const std::uint16_t pid : {static_cast<std::uint16_t>(0x00f3), static_cast<std::uint16_t>(0x00f1)}) {
+        std::vector<const UsbNode*> nodes;
+        bool winusb = false;
+        for (const UsbNode& n : inv.usb) {
+            if (n.vid != 0x04b4 || n.pid != pid) { continue; }
+            nodes.push_back(&n);
+            winusb = winusb || iequals(n.service, "WinUSB");
+        }
+        if (nodes.empty() || winusb) { continue; }
+        Finding f;
+        f.kind = Kind::WrongDriver;
+        f.family = kFamilyRx888;
+        f.maybe = true;
+        f.deviceName = "RX888";
+        f.vid = 0x04b4;
+        f.pid = pid;
+        f.installed = boundOf(nodes).installed;
+        f.title = tr("May be an RX888: the WinUSB driver is missing");
+        f.explanation = tr("A Cypress FX3 USB device is plugged in without the WinUSB driver. An RX888 receiver looks like this, and so does some other USB 3 hardware, so "
+                           "FoxSDR cannot tell which it is.");
+        f.install = tr("If it is your RX888: install the WinUSB driver with Zadig (zadig.akeo.ie): tick Options -> List All Devices, select the device, choose WinUSB and click "
+                       "Replace Driver, then press CHECK AGAIN. An RX888 may need this twice: once as it is plugged in, and once more after FoxSDR has loaded its firmware.");
+        f.url = kZadigUrl;
+        out.items.push_back(std::move(f));
+        break;
+    }
+
     if (out.items.empty()) {
         Finding f;
         f.kind = Kind::NoDevice;
@@ -1145,14 +1175,24 @@ const DriverGuidance* guidanceForDriver(const std::string& driverKey) {
 
 // --- what a check found, said to the owner (mustfix-b, C3) -----------------------------------------------------------------------------------------------
 
+std::vector<std::pair<std::string, std::string>> countsFor(const Findings& f) {
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const Finding& x : f.items) {
+        if (!x.maybe) { out.emplace_back(kindName(x.kind), x.family); }
+    }
+    // a guess alone counts as what the check counted before it could guess: no radio on the ports
+    if (out.empty() && !f.items.empty()) { out.emplace_back(kindName(Kind::NoDevice), std::string()); }
+    return out;
+}
+
 void noteFindings(const Findings& f) {
     try {
         static std::mutex mu;
         static std::set<std::string>* const said = new std::set<std::string>();   // never destroyed: the probe's worker can outlive main (see knownDevices)
+        // the anonymous count (a fixed word for the kind, one for the family), once a session each in the ledger
+        for (const auto& [kind, family] : countsFor(f)) { cascade::core::health::noteSetupFinding(kind, family); }
         for (const Finding& x : f.items) {
-            // the anonymous count (a fixed word for the kind, one for the family), once a session each in the ledger
-            cascade::core::health::noteSetupFinding(kindName(x.kind), x.family);
-            if (x.kind == Kind::Usable || (x.vid == 0 && x.pid == 0)) { continue; }   // a usable radio is the scan's to report; NoDevice and NotChecked name no radio
+            if (x.maybe || x.kind == Kind::Usable || (x.vid == 0 && x.pid == 0)) { continue; }   // a guess is filed nowhere   // a usable radio is the scan's to report; NoDevice and NotChecked name no radio
             char usb[16];
             std::snprintf(usb, sizeof(usb), "%04x:%04x", static_cast<unsigned>(x.vid), static_cast<unsigned>(x.pid));
             const std::string once = std::string(usb) + "|" + kindName(x.kind);
