@@ -450,10 +450,11 @@ int main(int argc, char** argv) {
         };
         return ri;
     };
-    bool setupOffered = false;
+    bool setupOffered = false, setupPlays = false;
     if (boot.frames < 0 && !bounded.bounded() && !configPath.empty()) {
         const foxsdr::setupwin::RunOutcome r = foxsdr::setupwin::runAtStart(setupInputs());
         setupOffered = r.firstTimeSetup;
+        setupPlays = r.firstTimeSetup && r.setupFinished && r.finish.playing;
         if (r.backToLegacy && cascade::core::handover::preflight(cascade::core::handover::Window::Legacy).empty()) {   // a Legacy person, offered setup once, goes back to their window
             cascade::core::handover::Request back;
             back.from = cascade::core::handover::Window::New;
@@ -2803,7 +2804,7 @@ int main(int argc, char** argv) {
     // ---- RADIO SETUP BY ITSELF (setup_auto.hpp): this launch is counted here; the tick below decides ----
     const std::string setupDir = duties.about().configPath.empty() ? std::string() : std::filesystem::path(duties.about().configPath).parent_path().string();
     foxsdr::slintsetup::Memory setupMemory;
-    bool setupAutoDone = false, setupTourSeen = false;
+    bool setupAutoDone = setupOffered, setupTourSeen = false;
     bool setupTourPending = false;
     const auto setupWindowUp = std::chrono::steady_clock::now();
     if (boot.frames >= 0) {   // a bounded run neither reads nor writes the person's memory: FOXSDR_SLINT_SETUP_LAUNCH=<n> says which launch it stands for, and without it the page never opens by itself
@@ -4294,6 +4295,7 @@ int main(int argc, char** argv) {
                 start.newProfile = restored.newProfile;
                 start.settingsLoaded = restored.loaded;
                 start.bounded = bounded.bounded();
+                start.setupPlays = setupPlays;
                 start.savedRadioKept = !keep.empty();
                 start.radioOpen = (state.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING)) != 0u;
                 firstSoundTable = std::make_unique<foxsdr::slintkit::LiveTable>(api, session);

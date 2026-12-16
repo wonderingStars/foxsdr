@@ -14,6 +14,7 @@
 
 #include "core/config.hpp"
 #include "core/countries.hpp"
+#include "core/first_sound.hpp"   // systemCountry: where the country list opens
 #include "core/i18n.hpp"
 #include "core/package_identity.hpp"
 #include "core/plugin_repo.hpp"
@@ -978,6 +979,15 @@ SetupView SetupHost::view() {
             }
         }
         v.countryIndex = idx;
+        v.countryShowAt = idx;
+        if (idx < 0) {   // nothing chosen: the list opens at the country Windows is set to, shown and not chosen
+            const std::string here = firstsound::systemCountry();
+            int i = 0;
+            for (const Country& c : countries()) {
+                if (here == c.code) { v.countryShowAt = i; break; }
+                ++i;
+            }
+        }
         v.town = l.town;
         v.privacyLine = tr(kLocationPrivacyDraft);
         if (l.declined) { v.notes.push_back(tr("You chose not to say. Some plugins will ask for your place when they need it.")); }
@@ -1052,7 +1062,7 @@ SetupView SetupHost::view() {
     case Screen::Done: {
         v.title = tr("You're all set");
         const CurrentSettings* have = flow_.current();
-        v.subtitle = have ? tr("FoxSDR opens now.") : result_.playing ? tr("FoxSDR opens now and plays the strongest station it finds.") : tr("FoxSDR opens now. Plug in a radio and it is tested again by itself.");
+        v.subtitle = have ? tr("Press Open FoxSDR to start.") : result_.playing ? tr("Press Open FoxSDR to start. It then plays the strongest station it finds.") : tr("Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.");
         const SetupOutcome o = flow_.outcome();
         auto row = [&](const char* t, const std::string& s) {
             ViewItem it;

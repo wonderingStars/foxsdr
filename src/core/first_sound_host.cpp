@@ -165,6 +165,8 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
     v.radioId = radioId_;
     v.soapyId = soapyId_;
     if (v.deviceOpen) {
+        std::string kind;   // a radio the program opened itself: a SoapySDR one gets the same rate limit as one first sound opens
+        v.openIsSoapy = io_.fact("fact.radio.1.source", kind) && kind == "soapy";
         readRange(v);
         for (std::uint32_t i = 0;; ++i) {
             FoxListItem item{};
@@ -241,7 +243,9 @@ std::unique_ptr<FirstSoundHost> startFirstSound(Startup start, const std::string
         }
         if (const char* dir = std::getenv("FOXSDR_FIRST_SOUND_TRACE"); dir != nullptr) { traceDir = dir; }
     }
-    return std::make_unique<FirstSoundHost>(std::move(io), fmBandFor(systemCountry()), std::move(allowedDrivers), std::move(traceDir));
+    auto host = std::make_unique<FirstSoundHost>(std::move(io), fmBandFor(systemCountry()), std::move(allowedDrivers), std::move(traceDir));
+    if (start.setupPlays) { host->playTheOpenRadio(); }
+    return host;
 }
 
 }  // namespace cascade::core::firstsound

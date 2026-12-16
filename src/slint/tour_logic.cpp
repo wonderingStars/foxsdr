@@ -59,9 +59,10 @@ bool writeStateFile(const std::string& settingsDir, State s) {
 }
 State stateForNewProfile(State existing, bool brandNewProfile, bool setupOffered) {
     if (existing == State::Never) { return State::Never; }
-    const State owed = existing == State::Pending || brandNewProfile ? State::Pending : State::Absent;
-    // the setup was their welcome: no card over the running receiver (the menu entry stays). Absent stays absent: nothing is written for somebody who was owed nothing.
-    return setupOffered && owed == State::Pending ? State::Never : owed;
+    // the setup was their welcome: no card over the running receiver, now or at the next start (the menu entry stays). "absent" says neither taken nor refused, and nothing is
+    // written for somebody who was owed nothing.
+    if (setupOffered) { return State::Absent; }
+    return existing == State::Pending || brandNewProfile ? State::Pending : State::Absent;
 }
 
 // ---------------------------------------------------------------------------------------------------- offer
