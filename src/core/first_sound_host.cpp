@@ -1,8 +1,10 @@
 // first_sound_host.cpp - see first_sound_host.hpp.
 //
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "core/setup_flow.hpp"
 #include "core/first_sound_host.hpp"
 
+#include <filesystem>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -133,8 +135,21 @@ void FirstSoundHost::send(const Action& a) {
     io_.submit(c);
 }
 
+// ANSWERED: a station tuned, "no station", or the person's own hand. Anything else (no radio, it did not open, cut short) leaves the search owed.
+void FirstSoundHost::answered() {
+    watching_ = false;
+    if (!answerDir_.empty()) { (void)cascade::core::setup::markFirstSoundAnswered(std::filesystem::path(answerDir_)); }
+}
+
 void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
     if (ended_) {
+        if (watching_) {   // it ended with no answer: the person's hand still counts, for good
+            std::string now;
+            const std::uint64_t picks = io_.fact("fact.source.picks", now) ? std::strtoull(now.c_str(), nullptr, 10) : picks_;
+            const std::uint32_t device = st.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING);
+            if (picks > picks_ || (device == device_ && std::fabs(st.tunedHz - leftHz_) > 2000.0)) { answered(); }
+            if (device != device_) { device_ = device; leftHz_ = st.tunedHz; }   // a radio opening or closing moves the dial by itself
+        }
         // THE LINE GOES when the person tunes somewhere else ("tune anywhere" has been done), or after a while. It first waits for the dial to arrive.
         if (!line_.empty()) {
             const double target = controller_.tunedHz() > 0.0 ? controller_.tunedHz() : st.tunedHz;
@@ -185,11 +200,20 @@ void FirstSoundHost::tick(const FoxReceiverState& st, double nowS) {
             v.binCount = info.copied;
         }
     }
+    picks_ = v.sourcePicks;
     for (const Action& a : controller_.tick(v)) { send(a); }
     if (controller_.finished()) {
         ended_ = true;
         endedS_ = nowS;
         line_ = controller_.line();
+        const Result r = controller_.result();
+        if (r == Result::Playing || r == Result::WeakSignal || r == Result::NoStation || r == Result::UserTookOver) {
+            answered();
+        } else {
+            watching_ = true;
+            device_ = st.flags & (FOXAPI_RX_DEVICE_OPEN | FOXAPI_RX_DEVICE_OPENING);
+            leftHz_ = st.tunedHz;
+        }
         // (no frequency: this log travels in problem reports) how it ended, how long it took, how many looks, and what the signal judge heard
         const cascade::core::signal::Finding& f = controller_.signal();
         cascade::core::diagLogf("first sound: %s after %.1f s (%d look%s, signal %s%s)", controller_.logText(), controller_.elapsedS(), controller_.looksTaken(),
@@ -225,8 +249,9 @@ std::unique_ptr<FirstSoundHost> startFirstSound(Startup start, const std::string
     // (the address is only what the guard asks about: nothing is sent from here)
     start.testRun = !cascade::core::radioreport::outsideSendRefusal("https://foxsdr.com/", folder).empty();
     start.optIn = std::getenv("FOXSDR_FIRST_SOUND");
+    start.owed = !folder.empty() && cascade::core::setup::firstSoundOwed(std::filesystem::path(folder));
     if (!runsHere(start)) { return nullptr; }
-    cascade::core::diagLogf("first sound: a new profile - looking for a radio and an FM station");
+    cascade::core::diagLogf(start.newProfile ? "first sound: a new profile - looking for a radio and an FM station" : "first sound: still owed to a new profile - looking for an FM station");
     // THE TWO TEST SEAMS, a bounded or test run only: which radios may be used, and where to write what the scan saw.
     std::vector<std::string> allowedDrivers;
     std::string traceDir;
@@ -244,8 +269,9 @@ std::unique_ptr<FirstSoundHost> startFirstSound(Startup start, const std::string
         if (const char* dir = std::getenv("FOXSDR_FIRST_SOUND_TRACE"); dir != nullptr) { traceDir = dir; }
     }
     auto host = std::make_unique<FirstSoundHost>(std::move(io), fmBandFor(systemCountry()), std::move(allowedDrivers), std::move(traceDir));
-    if (start.setupPlays) { host->playTheOpenRadio(); }
-    if (start.setupRan) { host->countPicksFromNow(); }
+    if (playsTheRadioThereIs(start)) { host->playTheOpenRadio(); }
+    if (start.setupRan || (start.owed && !start.newProfile)) { host->countPicksFromNow(); }   // what the program restored or the setup picked is not the person's hand
+    if (!folder.empty()) { host->rememberAnswerIn(folder); }
     return host;
 }
 

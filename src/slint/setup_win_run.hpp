@@ -44,6 +44,7 @@ struct RunOutcome {
     bool setupFinished = false;                    // the whole setup ran to its end
     bool firstTimeSetup = false;                   // the first-time setup was offered (new or updating person), not the radio sheet
     bool sheetFixPressed = false;
+    bool radioLeftSelected = false;                // closed before the end, a NEW person, and a radio the check found working was selected again
     bool backToLegacy = false;                     // an existing Legacy person was offered setup and kept that look: the caller hands back to the Legacy window
     cascade::core::setup::FinishResult finish;
 };

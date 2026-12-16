@@ -46,6 +46,7 @@ bool shouldStart(bool firstRun, bool bounded, bool optedIn, bool savedRadioKept,
 
 // WHAT A WINDOW KNOWS ABOUT ITS START. Both windows fill this and neither decides anything itself.
 struct Startup {
+    bool owed = false;             // a new profile of an earlier start that has had no answer yet (setup_flow.hpp firstSoundOwed; startFirstSound asks)
     bool setupRan = false;         // the first-time setup was up before the window: what it chose itself is not the person taking over
     bool newProfile = false;       // EngineService::Restored::newProfile: no settings file, no copy of one and no first-run mark when the program started
     bool settingsLoaded = false;   // false in a hermetic run (no settings file named) and for a damaged file
@@ -57,6 +58,8 @@ struct Startup {
     bool setupPlays = false;       // the first-time setup was finished with a working radio: its last page says FoxSDR "plays the strongest station it finds"
 };
 bool runsHere(const Startup& s);
+// Is the radio that is there (open, or remembered) the one to search, with nothing else opened? After a setup that left one, and at a later start that is still owed.
+bool playsTheRadioThereIs(const Startup& s);
 
 // --- where FM broadcast is ---------------------------------------------------------
 struct Band {

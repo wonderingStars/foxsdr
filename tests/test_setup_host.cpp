@@ -788,7 +788,69 @@ void testPrivacyIsToday() {
 
 }  // namespace
 
+// CLOSED BEFORE THE END (0.99.122): the radio that is left in use, which the station search then takes (setup_win_run.cpp finish() selects exactly this one)
+void testClosingLeavesTheWorkingRadio() {
+    {
+        Rig r("close-before");
+        addRtl(r.w.inv, "USB\\A", true);
+        CHECK(r.host->chosenRadioId().empty());            // closed before the radio page was answered: nothing is chosen
+        CHECK(!setupLeavesARadioPlaying(true, false, false, !r.host->chosenRadioId().empty()));
+    }
+    {
+        Rig r("close-after");
+        addRtl(r.w.inv, "USB\\A", true);
+        passWelcomeAndRadio(r);                            // closed on the Sound page, or any page after
+        CHECK(!r.host->result().done);
+        CHECK(!r.host->chosenRadioId().empty());
+        CHECK(setupLeavesARadioPlaying(true, false, false, !r.host->chosenRadioId().empty()));
+    }
+    {
+        Rig r("close-broken");
+        addRtl(r.w.inv, "USB\\A", false);                  // the chosen radio does not work
+        CHECK(r.host->act("welcome.start"));
+        r.pump();
+        CHECK(r.host->chosenRadioId().empty());
+    }
+    {
+        Rig r("close-second");
+        addRtl(r.w.inv, "USB\\A", true);
+        addRtl(r.w.inv, "USB\\B", true);
+        CHECK(r.host->act("welcome.start"));
+        r.pump();
+        CHECK(r.host->act("radios.select:1"));
+        r.pump();
+        const std::string id = r.host->chosenRadioId();
+        CHECK(id.size() > 2 && id.compare(id.size() - 2, 2, ":1") == 0);   // the second one, not the first listed
+    }
+    CHECK(setupLeavesARadioPlaying(true, true, true, false));    // finished with a working radio, as before
+    CHECK(!setupLeavesARadioPlaying(true, true, false, false));  // finished without one: the ordinary first search
+    CHECK(!setupLeavesARadioPlaying(false, false, false, true)); // no first-time setup
+}
+
+// THE SEARCH IS OWED to a new profile until it has been answered: the note is written with the profile and the setup's own saves keep it
+void testTheOwedSearchSurvivesTheSetup() {
+    Rig r("owed-note");
+    fs::remove(r.dir / kSetupFile);
+    CHECK(markNewProfile(r.dir));
+    CHECK(firstSoundOwed(r.dir));
+    addRtl(r.w.inv, "USB\\A", true);
+    passWelcomeAndRadio(r);
+    CHECK(firstSoundOwed(r.dir));
+    CHECK(markFirstSoundAnswered(r.dir));
+    CHECK(!firstSoundOwed(r.dir));
+    CHECK(r.press(B::Next) || true);
+    CHECK(!firstSoundOwed(r.dir));                               // a later save does not bring it back
+
+    const fs::path old = fresh("owed-old");                      // somebody who has settings, or a note from 0.99.121: never owed
+    CHECK(!firstSoundOwed(old));
+    spit(old / kSetupFile, "{\"version\":1,\"status\":\"done\",\"origin\":\"new-profile\"}\n");
+    CHECK(!firstSoundOwed(old));
+    CHECK(!markFirstSoundAnswered(fresh("owed-none")));          // and nothing is made where there is no note
+}
+
 int main() {
+    testClosingLeavesTheWorkingRadio();
+    testTheOwedSearchSurvivesTheSetup();
     baseDir() = fs::temp_directory_path() / ("setup_host_" + std::to_string(TEST_GETPID()));
     fs::remove_all(baseDir());
     fs::create_directories(baseDir());
