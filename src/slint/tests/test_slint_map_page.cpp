@@ -507,5 +507,26 @@ int main() {
         CHECKV(without > 0 && with > 0, "low page: the note gave way %d times and stayed %d times", without, with);
     }
 
+    // THE TOOLBAR'S TWO GREY NOTES end in dots in a narrow window: resting the pointer on one gives the whole sentence in a tip.
+    {
+        PageTab t = makePage();
+        t.map.rx_text = ss("no receiver position: Set RX here, then click the map");
+        t.map.j.cache_text = ss("16 map tiles are kept on disk (1.2 MB).");
+        ui->set_page(t);
+        show(664.f, 600.f);
+        for (const char* note : {"no receiver position: Set RX here, then click the map", "16 map tiles are kept on disk (1.2 MB)."}) {
+            const auto at = find(note, Role::Text);
+            CHECKV(at.size() == 1, "note tip: '%s' is there %d times before the pointer rests", note, static_cast<int>(at.size()));
+            if (at.empty()) { continue; }
+            const auto p = at[0].absolute_position();
+            const auto sz = at[0].size();
+            win.dispatch_pointer_move_event(slint::LogicalPosition({p.x + 4.f, p.y + sz.height / 2.f}));
+            for (int i = 0; i < 12; ++i) { settle(milliseconds(100)); render(ui, 1600, 1600); }
+            CHECKV(find(note, Role::Text).size() == 2, "note tip: '%s' has no tip", note);
+            win.dispatch_pointer_move_event(slint::LogicalPosition({1500.f, 1500.f}));
+            for (int i = 0; i < 4; ++i) { settle(milliseconds(100)); render(ui, 1600, 1600); }
+        }
+    }
+
     return testSummary("test_slint_map_page");
 }

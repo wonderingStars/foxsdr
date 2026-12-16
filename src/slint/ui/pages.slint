@@ -474,7 +474,7 @@ component MapToolbar inherits Rectangle {
         fit-key := Key { label: @tr("Fit"); small: true; min-w: 0px; tooltip: @tr("Centre and zoom on every target"); clicked => { root.fit(root.index); } }
         if root.map.satellite : Key { label: @tr("WHOLE WORLD"); small: true; min-w: 0px; tooltip: @tr("Back out until the whole planet is in the window."); clicked => { root.world(root.index); } }
         rx-key := Key { label: root.map.pick-armed ? @tr("CLICK THE") + " " + @tr("MAP NOW") : @tr("Set RX here"); small: true; min-w: 0px; on: root.map.pick-armed; tooltip: @tr("The next click on the map sets the receiver position"); clicked => { root.set-rx(root.index); } }
-        Text { text: root.map.rx-text; font-size: Theme.font-small; color: root.map.rx-known ? Theme.fg-soft : Theme.dim; vertical-alignment: center; overflow: elide; }
+        Text { text: root.map.rx-text; font-size: Theme.font-small; color: root.map.rx-known ? Theme.fg-soft : Theme.dim; vertical-alignment: center; overflow: elide; note-ta := TouchArea { } TipTimer { x: 0px; y: 0px; hovered: note-ta.has-hover; text: root.map.rx-text; anchor-h: parent.height; } }
         Rectangle { horizontal-stretch: 1; }
         if root.map.following != "" : Text { text: root.map.following; font-size: Theme.font-small; color: Theme.accent-soft; vertical-alignment: center; }
         if root.map.following != "" : Key { label: @tr("Stop following"); small: true; min-w: 0px; clicked => { root.stop-following(root.index); } }
