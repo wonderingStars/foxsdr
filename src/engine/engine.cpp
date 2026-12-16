@@ -12,6 +12,7 @@
 #include "core/companion_programs.hpp"   // companion applications shelf
 #include "core/raw_file_id.hpp"
 #include "core/plugin_repo_helper.hpp"   // wire-c
+#include "core/preset_rate.hpp"
 
 #include "core/band_mode.hpp"
 #include "core/gain_write_log.hpp"
@@ -6183,6 +6184,8 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
     if (ps.sampleRateHz > 0.0 && rx().device_ != nullptr &&
         rx().pipeline_.activeSource().sampleRateHz() != ps.sampleRateHz) {
         // (CF3: the rate change is a driver call on the radio's lane, bounded in the Stop phase there - radioSetRate; this runs when the radio has answered.)
+        // A decoder that NEEDS a rate is left idle or deaf below it, and a radio's nearest listed rate can be below (0.99.122).
+        const double needHz = std::max(p.iqDecoder != nullptr ? p.iqDecoder->requiredRateHz : 0.0, cascade::core::minimumWorkingRateHz(p.name));
         (void)radioSetRate(ps.sampleRateHz, /*explicitRequest=*/true, [this](bool ok, const std::string& note) {
             if (ok) {
                 // A rate the driver COERCED is said (the refusal stays advisory,
@@ -6203,7 +6206,7 @@ void Engine::applyPluginPreset(const cascade::core::LoadedPlugin& p,
                 // rate that moves the tune is part of it and does not drop the "Go back" line a pass later.
                 if (retuneOffer_.have) { retuneOffer_.settled = false; }
             }
-        });
+        }, needHz);
     }
 
     if (ps.bandwidthHz > 0.0) {

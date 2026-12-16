@@ -300,6 +300,21 @@ set_target_properties(preset_probe_fixture PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_preset/$<CONFIG>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_preset/$<CONFIG>")
 
+# A PLUG-IN THAT NEEDS ONE I/Q RATE, with a preset asking for it (test_engine_preset_rate, 0.99.122). Its own directory.
+add_library(required_rate_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/required_rate_plugin.cpp")
+target_include_directories(required_rate_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+set_target_properties(required_rate_fixture PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_required_rate/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_required_rate/$<CONFIG>")
+add_library(floor_rate_fixture MODULE "${CMAKE_CURRENT_SOURCE_DIR}/fixtures/required_rate_plugin.cpp")
+target_include_directories(floor_rate_fixture PRIVATE "${CMAKE_SOURCE_DIR}/src/core")
+target_compile_definitions(floor_rate_fixture PRIVATE FIXTURE_AS_ADSB)
+set_target_properties(floor_rate_fixture PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_required_rate/$<CONFIG>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/fixture_required_rate/$<CONFIG>")
+
 # THE PAGE PROBES (lane E18; src/slint/tests/drive_noretune_run.cpp, tests/test_engine_api_retune_undo.cpp): one source built three times, each a module with a PAGE
 # (a panel), one PRESET of its own and a decoder, so that looking at three plugins' pages has three different retunes it must NOT make. All three in one directory.
 set(_page_probes
@@ -874,6 +889,10 @@ foreach(src ${CASCADE_TESTS})
         add_dependencies(${name} track_probe_fixture photo_probe_fixture cascade)
         add_test(NAME ${name} COMMAND ${name} "$<TARGET_FILE:track_probe_fixture>"
                  "$<TARGET_FILE:photo_probe_fixture>")
+    elseif(name STREQUAL "test_engine_preset_rate")
+        add_dependencies(${name} required_rate_fixture floor_rate_fixture)
+        set(CASCADE_TEST_ARGS_${name} "$<TARGET_FILE:required_rate_fixture>" "$<TARGET_FILE:floor_rate_fixture>")
+        add_test(NAME ${name} COMMAND ${name} ${CASCADE_TEST_ARGS_${name}})
     elseif(name STREQUAL "test_viewport_fallback_app")
         # Runs the real cascade.exe (built first) with the track fixture's map page, the plugin store
         # and the Fitted modules window open as separate windows, has the backend refuse the next

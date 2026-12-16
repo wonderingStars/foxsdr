@@ -1134,7 +1134,8 @@ private:
     // The scoped radio's answer: false with no radio open.
     bool radioLeavesControlThread() { return rx().device_ != nullptr && settingsMayRunOffControlThread(rx().sourceKind_); }
     // The open radio's rate, on its lane; `then` runs when it answers (before this returns when it does at once, which is what the answer says).
-    bool radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then);
+    // `needHz` (0.99.122): the rate the pressed plug-in's decoder requires, so that a radio with a fixed list is not left below it (core/preset_rate.hpp).
+    bool radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then, double needHz = 0.0);
     void showDeviceRate();
     void finishGainWrite(const std::string& stage, double asked, FoxCommandResult& out);
     // Frame-loop poll releasing a held retune once its interval has passed.

@@ -15,9 +15,11 @@
 #include <utility>
 
 #include "core/diag_log.hpp"
+#include "core/preset_rate.hpp"
 #include "core/radio_events.hpp"
 #include "core/stall_context.hpp"
 #include "core/rate_follow_status.hpp"
+#include "source/airspy_source.hpp"
 #include "source/device_source.hpp"
 #include "source/sdrplay_source.hpp"
 
@@ -125,7 +127,25 @@ void Engine::refuseResult(FoxCommandResult& r, std::int32_t status, const char* 
     std::snprintf(r.message, sizeof(r.message), "%s", why);
 }
 
-bool Engine::radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then) {
+namespace {
+
+// The rate to hand the driver: `hz` itself, or for a decoder that needs `needHz` the listed rate that reaches it. Only the radios whose lists are FIXED are
+// asked (the others take any rate, or their lists were not checked). An Airspy lists the current decimation's rates only, but answers a deliberate request over
+// every decimation, so all of them are considered. Called where a driver may be called.
+double rateToAsk(cascade::source::DeviceSource& d, double hz, double needHz) {
+    if (!(needHz > 0.0)) { return hz; }
+    const std::string key = d.driverKey();
+    if (key != "rtlsdr" && key != "sdrplay" && key != "airspy" && key != "airspyhf") { return hz; }
+    std::vector<double> rates = d.supportedSampleRatesHz();
+    if (auto* airspy = dynamic_cast<cascade::source::AirspySource*>(&d)) {
+        rates = cascade::core::everyDecimatedRateHz(rates, airspy->decimation(), airspy->decimationChoices());
+    }
+    return cascade::core::presetDeviceRateHz(hz, needHz, rates);
+}
+
+}  // namespace
+
+bool Engine::radioSetRate(double hz, bool explicitRequest, std::function<void(bool ok, const std::string& note)> then, double needHz) {
     if (rx().device_ == nullptr) { return false; }
     if (!radioLeavesControlThread()) {
         // ON THIS THREAD, AS AT 0.99.117. A RATE CHANGE ON A LIVE STREAM stops and restarts it (bounded driver steps: the lock wait and the vendor calls of
@@ -133,7 +153,8 @@ bool Engine::radioSetRate(double hz, bool explicitRequest, std::function<void(bo
         rre::RefusalWatch rateWatch;
         const cascade::gui::RateSetOutcome now = [&] {
             const cascade::core::stall::PassPhaseScope inStop(cascade::core::stall::PassPhase::Stop);
-            cascade::gui::RateSetOutcome o = cascade::gui::applySourceRate(*rx().device_, hz, rx().sourceError_, explicitRequest);
+            cascade::gui::RateSetOutcome o = cascade::gui::applySourceRate(*rx().device_, rateToAsk(*rx().device_, hz, needHz), rx().sourceError_,
+                                                                           explicitRequest, nullptr, hz);
             controlWatchdog_.heartbeat();
             return o;
         }();
@@ -148,9 +169,9 @@ bool Engine::radioSetRate(double hz, bool explicitRequest, std::function<void(bo
     RadioCall rc;
     rc.key = "rate";
     rc.what = "sample rate change";
-    rc.call = [set, hz, explicitRequest, was = rx().sourceError_, kind = rx().sourceKind_](cascade::source::DeviceSource& d) {
+    rc.call = [set, hz, needHz, explicitRequest, was = rx().sourceError_, kind = rx().sourceKind_](cascade::source::DeviceSource& d) {
         rre::RefusalWatch rateWatch;
-        *set = cascade::gui::applySourceRate(d, hz, was, explicitRequest);
+        *set = cascade::gui::applySourceRate(d, rateToAsk(d, hz, needHz), was, explicitRequest, nullptr, hz);
         auto* sp = dynamic_cast<cascade::source::SdrPlaySource*>(&d);
         // a refusal the driver did not say itself
         rateWatch.noteRefusalIf(!set->ok && !(sp != nullptr && sp->controlPending()), &d, kind.c_str(), rre::Control::Rate, set->sourceError);
