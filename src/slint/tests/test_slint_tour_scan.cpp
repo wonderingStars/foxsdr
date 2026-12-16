@@ -27,6 +27,7 @@ int main(int argc, char** argv) {
     ui = fs::weakly_canonical(ui);   // CMake hands "tests/../ui"
     if (!fs::exists(ui / "main.slint")) { std::printf("test_slint_tour_scan: no main.slint under %s\n", ui.string().c_str()); return 2; }
     const std::string mainSlint = slurp(ui / "main.slint");
+    const std::string tabStrip = slurp(ui / "tab_strip.slint");   // the centre tabs are their own file since 0.99.122, and stop 6 (PATCH) sits on one of them
     const std::string sections = slurp(ui / "sections.slint");
     const std::string tour = slurp(ui / "tour.slint");
     const std::string anchor = slurp(ui / "tour_anchor.slint");
@@ -38,9 +39,10 @@ int main(int argc, char** argv) {
     // the eight anchors: stop 1 is the Source row (Section's tour-stop), stops 2..8 are anchors inside the real controls
     CHECK(has(mainSlint, "tour-stop: root.bank-index == 0 && i == 1 ? 1 : 0"));
     CHECK(has(sections, "TourAnchor { stop: root.tour-stop; }"));
+    CHECK(has(mainSlint, "TabStrip {"));   // the strip that carries stop 6 is mounted
     for (int n = 2; n <= 8; ++n) {
-        const bool found = has(mainSlint, "TourAnchor { stop: " + std::to_string(n) + ";");
-        if (!found) { std::printf("      the anchor of stop %d is missing from main.slint\n", n); }
+        const bool found = has(n == 6 ? tabStrip : mainSlint, "TourAnchor { stop: " + std::to_string(n) + ";");
+        if (!found) { std::printf("      the anchor of stop %d is missing from %s\n", n, n == 6 ? "tab_strip.slint" : "main.slint"); }
         CHECK(found);
         // exactly one anchor per stop (two would fight over the rectangle) - stop 2 may sit in the compact workspace bar's own StopKey as well, so only a missing one fails
     }
