@@ -6,10 +6,12 @@
 // chord and not the old one; a cleared action answers nothing; a clash resolves as the classic window does; F2 and Ctrl+F2 are two chords.
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "key_dispatch.hpp"
+#include "simple_around.hpp"
 #include "system_logic.hpp"
 #include "host_logic.hpp"
 #include "test_check.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -292,6 +294,31 @@ void radioKeys() {
 
 }
 
+// 0.99.122: WHAT LIES AROUND THE SIMPLE VIEW (simple_around.hpp). Every id of the key table is asked, so a new action is silent in Simple until somebody says it has something to show there.
+void simpleViewKeys() {
+    using foxsdr::simplearound::shortcutShows;
+    const std::vector<std::string> onRadio = {"startStop", "volumeUp", "volumeDown", "tuneStepUp", "tuneStepDown", "tuneSpanUp", "tuneSpanDown"};
+    const std::vector<std::string> always = {"screenshot", "fullscreen", "escape", "palette", "uiSizeAuto", "helpTopics", "shortcuts"};
+    for (const std::string& id : onRadio) { CHECK(shortcutShows(id, true) && !shortcutShows(id, false)); }
+    for (const std::string& id : always) { CHECK(shortcutShows(id, true) && shortcutShows(id, false)); }
+    int silent = 0;
+    for (int i = 0; i < kKeyActionCount; ++i) {
+        const std::string id = keyAction(i).id;
+        if (std::find(onRadio.begin(), onRadio.end(), id) != onRadio.end() || std::find(always.begin(), always.end(), id) != always.end()) { continue; }
+        CHECK(!shortcutShows(id, true) && !shortcutShows(id, false));
+        ++silent;
+    }
+    CHECK(silent > 20);   // the modes, the banks, squelch, zoom, mute, record, quick tune, the settings page
+    CHECK(!shortcutShows("modeAM", true) && !shortcutShows("openSettings", true) && !shortcutShows("quickTune", true) && !shortcutShows("", true) && !shortcutShows("selectRadio2", true));
+    using foxsdr::simplearound::menuNeedsStandard;
+    for (const int id : {602, 611, 650, 651, 1000, 1001, 1063}) { CHECK(menuNeedsStandard(id)); }
+    for (const int id : {0, 601, 603, 604, 605, 606, 607, 610, 612, 660, 701, 999, 1064, 1990, 1993}) { CHECK(!menuNeedsStandard(id)); }
+    using foxsdr::simplearound::findRowStays;
+    for (const char* k : {"ABOUT", "HOW TO"}) { CHECK(findRowStays(k, true) && findRowStays(k, false)); }
+    for (const char* k : {"FREQUENCY", "CHANNEL", "BOOKMARK"}) { CHECK(findRowStays(k, true) && !findRowStays(k, false)); }
+    for (const char* k : {"BANK", "MODE", "SETTING", "SECTION", "CONTROL", "PLUGIN", "NOTICE", "PAGE", ""}) { CHECK(!findRowStays(k, true) && !findRowStays(k, false)); }
+}
+
 int main() {
     stockChords();
     modifiersDistinguish();
@@ -302,5 +329,6 @@ int main() {
     glyphShift();
     escapeLayers();
     radioKeys();
+    simpleViewKeys();
     return testSummary("test_slint_host_keydispatch");
 }

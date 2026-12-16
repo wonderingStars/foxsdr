@@ -136,10 +136,20 @@ struct Rig {
             p.setWindowChoice = [this](h::Window w) { choice = w; };
             wm::setMode(face, p);
         },
-        [this] { ++legacyCalls; }}};
+        [this] { ++legacyCalls; },
+        [this](Face face) { ++againCalls; againFace = face; }}};
+    int againCalls = 0;
+    Face againFace = Face::Legacy;
 };
 
 void newWindowSide() {
+    // 0.99.122: the face already in front, chosen again, changes nothing but is told to the window (a visit from Simple keeps Standard on it)
+    {
+        Rig r;
+        r.host.choose(Face::Standard);
+        CHECK(r.setCalls == 0 && r.legacyCalls == 0);
+        CHECK(r.againCalls == 1 && r.againFace == Face::Standard);
+    }
     // Standard in front: the control offers Simple and Legacy
     {
         Rig r;

@@ -106,6 +106,7 @@
 #include "transmit_publish.hpp"
 #include "scope_publish.hpp"
 #include "view3d_publish.hpp"
+#include "simple_around.hpp"
 #include "simple_view_choice.hpp"
 #include "simple_view_publish.hpp"
 #include "mode_switch_publish.hpp"
@@ -1176,6 +1177,23 @@ int main(int argc, char** argv) {
     simpleBank = std::make_unique<foxsdr::simpleview::SimpleViewPublisher>(*ui, publisher, kit, std::move(simpleHooks));
     simpleChoiceLive = [&](bool simple) { simpleBank->setSimple(simple); };
     simpleBank->wire();
+    // 0.99.122: WHAT LIES BEHIND THE SIMPLE VIEW (simple_around.hpp). A menu entry, a layout or a search row whose page is drawn in the Standard view is SHOWN there: the Standard view comes
+    // up with a key in the title bar that goes back. It is a visit, not a choice: the saved entry stays Simple, so the next start is Simple.
+    bool simpleVisit = false;
+    const auto visitStandard = [&] {
+        if (!simpleBank->simple()) { return; }
+        const std::string kept = duties.interfaceHalf().view3d;
+        simpleBank->setSimple(false);
+        cascade::core::AppConfig half = duties.interfaceHalf();
+        half.view3d = kept;
+        (void)duties.saveInterfaceHalf(half);
+        simpleVisit = true;
+        ui->set_simple_visit_label(ss(std::string("< ") + cascade::i18n::tr("Simple view")));
+        ui->set_simple_visit_tip(ss(cascade::i18n::tr("Show only what a beginner needs")));
+        ui->set_simple_visit(true);
+    };
+    const auto endVisit = [&] { simpleVisit = false; ui->set_simple_visit(false); };
+    ui->on_simple_visit_ended([&] { simpleBank->setSimple(true); endVisit(); });
     if (const char* sv = std::getenv("FOXSDR_SLINT_SIMPLE"); sv != nullptr && bounded.bounded()) { simpleBank->setSimple(std::string(sv) != "0"); }   // a bounded run's self-capture (scratch profile only; never set in a release)
 
     // ---- the view window and its fractions ----
@@ -1775,7 +1793,11 @@ int main(int argc, char** argv) {
     // setup's Look step) is folded into it: setLook is a thin call into this same function (core/setup_look.cpp), so the two callers cannot differ.
     const auto modePorts = [&] {
         cascade::core::windowmode::StorePorts p;
-        p.setSimple = [&](bool simple) { simpleBank->setSimple(simple); };
+        p.setSimple = [&](bool simple) {
+            if (simpleVisit && !simple) { simpleBank->setSimple(true); }   // Standard chosen during a visit: back to Simple first, so that the choice below is a change and is saved
+            endVisit();
+            simpleBank->setSimple(simple);
+        };
         p.setUiLook = [&duties](const std::string& word) {
             cascade::core::AppConfig half = duties.interfaceHalf();
             if (half.uiLook != word) { half.uiLook = word; (void)duties.saveInterfaceHalf(half); }
@@ -1785,7 +1807,8 @@ int main(int argc, char** argv) {
         };
         return p;
     };
-    foxsdr::modeswitch::ModeSwitchPublisher modeSwitch(*ui, {[&] { return simpleBank->simple(); }, [&](cascade::core::windowmode::Face face) { cascade::core::windowmode::setMode(face, modePorts()); }, [&] { handoverHost.choose(); }});
+    foxsdr::modeswitch::ModeSwitchPublisher modeSwitch(*ui, {[&] { return simpleBank->simple(); }, [&](cascade::core::windowmode::Face face) { cascade::core::windowmode::setMode(face, modePorts()); }, [&] { handoverHost.choose(); },
+        [&](cascade::core::windowmode::Face face) { if (simpleVisit && face == cascade::core::windowmode::Face::Standard) { cascade::core::windowmode::setMode(face, modePorts()); } }});   // Standard chosen during a visit stays, and is saved
     modeSwitch.wire();
     // A window started by a hand-over from Legacy that went well records its face in the three stores (the face the person chose, else the saved one); one started again after a failure records nothing.
     if (const auto arrived = cascade::core::windowmode::arrivalFace(boot.handover, cascade::core::handover::Window::New, simpleBank->simple())) { cascade::core::windowmode::setMode(*arrived, modePorts()); }
@@ -1971,6 +1994,7 @@ int main(int argc, char** argv) {
     });
     ui->on_menu_item_hovered([&](int) { ui->set_menu_open_sub(-1); });
     ui->on_menu_activated([&](int id) {
+        if (foxsdr::simplearound::menuNeedsStandard(id)) { visitStandard(); }   // drawn behind the Simple view: shown in the Standard view, with the way back
         if (menuKind == MenuKind::Channels && foxsdr::slintchannels::ChannelsPublisher::ownsMenuId(id)) { if (channelsp) { channelsp->menuActivated(id); } return; }
         switch (id) {
             case 101: case 102: case 104: {   // the same three settings the Display body saves (counterScale, readingsScale); this window does not draw the figures larger yet (the record, item 6)
@@ -2033,7 +2057,14 @@ int main(int argc, char** argv) {
             case 406: submit(op(FOXAPP_OP_MARKER_CLEAR)); break;
             case 601: ui->set_about_open(true); break;
             case 660: vehicle.request(false); break;   // vehicle mode (CV1c): the notice first, where today's text has not been ticked
-            case 602: bankIndex = 4; ui->set_bank_index(4); openSections[4].insert(5); break;
+            case 602: {   // Key bindings: the section is far down the SYSTEM bank, so it is scrolled to and marked, as a search row does (0.99.122)
+                bankIndex = 4; ui->set_bank_index(4); openSections[4].insert(5); ui->set_rail_folded(false);
+                foxsdr::slintfind::Reveal::Want want;
+                want.region = foxsdr::slintfind::Reveal::Region::Panel;
+                want.section = cascade::i18n::tr("Key bindings");
+                findReveal.start(std::move(want));
+                break;
+            }
             case 603: ui->invoke_shortcut(ss("screenshot")); break;
             case 604: slint::quit_event_loop(); break;
             case 605: if (helpSeam) { ++helpOpened; helpUrlOverride = foxsdr::slintgaps::manualUrl(); } else { helpOpened += foxsdr::slintgaps::openUrl(foxsdr::slintgaps::manualUrl()) ? 1 : 0; } break;   // item 10: the manual, in the default browser
@@ -3429,7 +3460,7 @@ int main(int argc, char** argv) {
     };
     rebuildPalette("");
     ui->on_palette_query_changed([&](slint::SharedString q) { rebuildPalette(std::string(q)); });
-    ui->on_palette_activated([&](int id) { if (id >= 0 && id < static_cast<int>(paletteActions.size())) { findReveal.cancel(); paletteActions[static_cast<std::size_t>(id)].run(); } });   // a new choice takes the last mark away
+    ui->on_palette_activated([&](int id) { if (id >= 0 && id < static_cast<int>(paletteActions.size())) { findReveal.cancel(); if (simpleBank->simple() && !foxsdr::simplearound::findRowStays(paletteActions[static_cast<std::size_t>(id)].kind, ui->global<::SimpleView>().get_face() == 0)) { visitStandard(); } paletteActions[static_cast<std::size_t>(id)].run(); } });   // a new choice takes the last mark away
 
     // ---- the shortcuts, by config id (the key table of the ImGui window, as the user has SAVED it: docs 6.56) ----
     // The root FocusScope names a key press and asks here; the answer is the config id of the action that holds the chord in the saved table (the interface half the
@@ -3466,14 +3497,20 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "foxsdr-slint: screenshot %s\n", path.string().c_str());
         return std::string();
     };
+    std::chrono::steady_clock::time_point savedNoteUntil{};
     const auto screenshot = [&] {
         const std::time_t t = std::time(nullptr); char stamp[32]; std::strftime(stamp, sizeof(stamp), "%Y%m%d-%H%M%S", std::localtime(&t));
-        const std::string why = screenshotTo(std::string("foxsdr-") + stamp + ".png");
+        const std::string name = std::string("foxsdr-") + stamp + ".png";
+        const std::string why = screenshotTo(name);
         if (!why.empty()) { std::fprintf(stderr, "foxsdr-slint: %s\n", why.c_str()); }
+        const std::string path = (std::filesystem::path(configPath).parent_path() / "screenshots" / name).string();
+        ui->set_saved_note(ss(why.empty() ? cascade::core::formatText(cascade::i18n::tr("Saved %s"), path.c_str()) : cascade::core::formatText(cascade::i18n::tr("The file could not be written: %s"), why.c_str())));
+        savedNoteUntil = std::chrono::steady_clock::now() + std::chrono::seconds(6);
     };
     ui->on_shortcut([&](slint::SharedString idS) {
         const std::string id(idS);
         if (vehicle.shortcut(id)) { return; }   // vehicle mode: its own STOP / START, the sound keys; nothing else works what its screen covers
+        if (simpleBank->simple() && !foxsdr::simplearound::shortcutShows(id, ui->global<::SimpleView>().get_face() == 0)) { return; }   // the Simple view: a key does something that is seen there, or nothing
         if (id == "startStop") { FoxCommand c = op(FOXAPI_OP_RUN); c.ival[0] = (state.flags & FOXAPI_RX_RUNNING) ? 0 : 1; submit(c); }
         else if (id == "mute") {
             if (cascade::gui::pluginMuteDown(state)) { holdAttentionUntil = std::chrono::steady_clock::now() + kHoldAttention; }
@@ -4588,6 +4625,8 @@ int main(int argc, char** argv) {
         // as the classic window bounds them (map_compositor.hpp mapLookOf). The kit republishes the maps only when the look changed.
         simpleBank->tick(state);   // THE SIMPLE VIEW: before the kit publishes, so a page its face asks for is built this tick
         modeSwitch.tick();         // THE MODE CONTROL: the face in front, republished only when it or the words changed
+        if (savedNoteUntil != std::chrono::steady_clock::time_point{} && std::chrono::steady_clock::now() >= savedNoteUntil) { savedNoteUntil = {}; ui->set_saved_note(ss("")); }
+        if (simpleVisit && simpleBank->simple()) { endVisit(); }   // back in the Simple view by any way (the view key, the search box)
         publisher.setRadios(workspace.mask());
         publisher.setMapLook(foxsdr::slintmap::mapLookOf(duties.interfaceHalf().aircraftIconPx, duties.interfaceHalf().mapTrailWidthPx, duties.interfaceHalf().mapTrailStyle));
         publisher.setListColumns(duties.interfaceHalf().mapListColumns);
@@ -5051,6 +5090,7 @@ int main(int argc, char** argv) {
             if (what == "about") { out = ui->get_about_open() ? "1" : "0"; return std::string(); }
             return "shown.import|storePlugin|about, not " + name;
         }
+        if (name == "saved.note") { out = std::string(ui->get_saved_note()); return std::string(); }   // where the last screenshot went (the note over the view)
         if (name == "focus.place") { out = std::string(ui->global<FocusProbe>().get_place()); return std::string(); }   // which of the strip's and title bar's keyboard scopes took the focus last (drive fixes 2, item 9)
         if (name == "palette.count") { out = std::to_string(paletteActions.size()); return std::string(); }   // the command palette's rows for the query last typed (drive fixes 2, item 6)
         if (name == "palette.first") { out = paletteActions.empty() ? std::string() : std::string(paletteActions.front().kind) + " " + paletteActions.front().title; return std::string(); }

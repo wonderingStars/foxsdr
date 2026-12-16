@@ -58,6 +58,7 @@ export component PresetBar inherits Rectangle {
                 property <int> idx: r * root.per-row + k;
                 property <bool> is-save: self.idx >= root.presets.length;
                 small: true;
+                shrinkable: true;   // 0.99.122: long labels give way (the word elides, the tip says it whole) instead of the last key running off the window
                 label: self.is-save ? root.save-label : root.presets[self.idx].label;
                 on: !self.is-save && root.presets[self.idx].lit;
                 ghost: self.is-save;

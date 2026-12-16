@@ -1,0 +1,3 @@
+#! frames=60
+# the run before ended while the Standard view was only being visited: the saved choice is still Simple
+20 state simple.state contains "view=simple"

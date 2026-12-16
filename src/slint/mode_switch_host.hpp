@@ -28,6 +28,7 @@ public:
         std::function<bool()> simpleUp;          // the Simple view is up (SimpleViewPublisher::simple)
         std::function<void(cascade::core::windowmode::Face)> setMode;   // windowmode::setMode over this window's ports (main.cpp): the three stores say the face
         std::function<void()> toLegacy;          // HandoverHost::choose
+        std::function<void(cascade::core::windowmode::Face)> chosenAgain;   // the face already in front was chosen (0.99.122: during a visit from Simple that keeps Standard)
     };
     explicit ModeSwitchHost(Hooks hooks) : hooks_(std::move(hooks)) {}
 
@@ -42,7 +43,9 @@ public:
         namespace wm = cascade::core::windowmode;
         const wm::Plan plan = wm::planFor(inFront(), face);
         switch (plan.kind) {
-            case wm::Kind::Stay: return;
+            case wm::Kind::Stay:
+                if (hooks_.chosenAgain) { hooks_.chosenAgain(face); }
+                return;
             case wm::Kind::InPlace:
                 if (hooks_.setMode) { hooks_.setMode(face); }
                 return;

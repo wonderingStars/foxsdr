@@ -346,6 +346,24 @@ int main() {
     CHECK(f.countInk(990, 408, 1022, kH, kWell) >= 6);                         // the unit MHz
     CHECK_EQ(f.countInk(1022, 408, kW, kH, kWell), 0);
 
+    // --- 0.99.122: a tick at the very end of the axis keeps its label clear of the unit (it was drawn over "MHz") ------
+    {
+        const auto ticks = [](std::vector<AxisTick> v) { return std::make_shared<slint::VectorModel<AxisTick>>(std::move(v)); };
+        const auto tick = [](float pos, const char* label) { AxisTick t{}; t.pos = pos; t.label = slint::SharedString(label); return t; };
+        const auto before = ui->get_freq_ticks();
+        ui->set_freq_ticks(ticks({tick(0.5f, "145.6")}));
+        const Frame bare = render(ui, kW, kH);
+        ui->set_freq_ticks(ticks({tick(0.5f, "145.6"), tick(1.0f, "146.6")}));
+        const Frame end = render(ui, kW, kH);
+        int moved = 0;   // the unit's own pixels, with and without the end label
+        for (int y = 408; y < kH; ++y) {
+            for (int x = 996; x < kW; ++x) { if (!end.near(x, y, bare.at(x, y), 8)) { ++moved; } }
+        }
+        CHECK_EQ(moved, 0);
+        CHECK(end.countInk(940, 408, 992, kH, kWell) >= 8);   // and the label is there, left of the unit
+        ui->set_freq_ticks(before);
+    }
+
     // --- the trace image fills the plot exactly: row 100 of the picture is page row 176 --------------------------
     CHECK(f.near(kPlotX + 500, kPlotY + 100, kGreen, 4));
     CHECK(f.near(kPlotX + 500, kPlotY + 99, kWell));

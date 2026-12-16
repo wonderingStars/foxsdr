@@ -1,0 +1,8 @@
+#! frames=120 size=800x700
+# std-toolbar (0.99.122, lane PI1): in a narrow Standard window the five groups of the spectrum toolbar fold under the tabs, and every one of their keys stays right of the rail panel and inside the window. The released
+# one folded once only: with all five groups on the second row the first was cut off at the left (not one trace key to be found at this width).
+30 expect "Normal" left >= "360"
++1 expect "Peak hold" left >= "360"
++1 expect "Persistence" right <= "800"
++1 expect "Full span" right <= "800"
++3 shot "std-toolbar-800.png"

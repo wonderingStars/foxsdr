@@ -412,7 +412,7 @@ component PagePrelude inherits VerticalLayout {
     callback setting-toggled(int, int, bool);
     callback browse-clicked(int, int);
     spacing: 0px;
-    if root.page.has-presets : PresetBar { presets: root.page.presets; save-label: @tr("+ Save");
+    if root.page.has-presets : PresetBar { presets: root.page.presets; save-label: @tr("+ Save"); columns: root.width < 840px ? 3 : 4;   // a narrow page wraps sooner
         pressed(i) => { root.preset-pressed(root.index, i); } forgot(i) => { root.preset-forgot(root.index, i); } save-clicked => { root.save-clicked(root.index); } }
     if root.page.has-settings : PluginSettingsForm { fields: root.page.fields;
         committed(id, text) => { root.setting-committed(root.index, id, text); }

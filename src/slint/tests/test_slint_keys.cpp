@@ -858,6 +858,39 @@ int main() {
         CHECK(band(g) == 0);                                                // the pointer left: the tip is gone
     }
 
+    // --- 0.99.122: a press puts the tip away, and it stays away until the pointer leaves and comes back: a tip that stays covers the key pressed (its words
+    //     by then naming what the key did before) and the first row of a list the key opened (the view key's list) ---
+    {
+        Scope scope("a press puts the tip away");
+        const Box tipKey = measure(f, 16, 648, 30, kKeyLine);
+        const auto band = [&](const Frame& g) { return g.countNear(tipKey.x - 4, tipKey.y + tipKey.h + 4, tipKey.x + 260, tipKey.y + tipKey.h + 44, kMenu, 3); };
+        away();
+        moveTo(win, float(tipKey.midX()), float(tipKey.midY()));
+        settle(milliseconds(750));
+        CHECK(band(shot()) > 500);                                          // the tip is up
+        press(win, float(tipKey.midX()), float(tipKey.midY()));
+        settle(milliseconds(30));
+        CHECKV(band(shot()) == 0, "while the key is held: %d menu pixels", band(shot()));
+        release(win, float(tipKey.midX()), float(tipKey.midY()));
+        settle(milliseconds(900));                                          // the pointer has not moved
+        CHECKV(band(shot()) == 0, "900 ms after the press, the pointer still on the key: %d menu pixels", band(shot()));
+        away();
+        settle(milliseconds(30));
+        moveTo(win, float(tipKey.midX()), float(tipKey.midY()));            // back again: the tip is told again
+        settle(milliseconds(750));
+        CHECK(band(shot()) > 500);
+        away();
+        settle(milliseconds(30));
+        // and a press that comes before the 600 ms are over: no tip opens afterwards
+        moveTo(win, float(tipKey.midX()), float(tipKey.midY()));
+        settle(milliseconds(150));
+        press(win, float(tipKey.midX()), float(tipKey.midY()));
+        release(win, float(tipKey.midX()), float(tipKey.midY()));
+        settle(milliseconds(900));
+        CHECKV(band(shot()) == 0, "pressed before the tip opened: %d menu pixels", band(shot()));
+        away();
+    }
+
     // --- the hazard key under the pointer: both stripe colours take a tint of menu-hot, the bands stay ---
     {
         Scope scope("hazard hover");
