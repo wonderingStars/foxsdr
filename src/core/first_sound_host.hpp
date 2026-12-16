@@ -39,6 +39,8 @@ public:
     // Before the first tick: "look for stations again" with the radio that is open (Controller::lookAgain).
     void lookAgain() { controller_.lookAgain(); }
     void playTheOpenRadio() { controller_.playTheOpenRadio(); }
+    void countPicksFromNow() { controller_.countPicksFromNow(); }
+    bool countsPicksFromNow() const { return controller_.countsPicksFromNow(); }
 
     bool finished() const { return controller_.finished(); }
     Result result() const { return controller_.result(); }

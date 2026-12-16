@@ -46,6 +46,7 @@ bool shouldStart(bool firstRun, bool bounded, bool optedIn, bool savedRadioKept,
 
 // WHAT A WINDOW KNOWS ABOUT ITS START. Both windows fill this and neither decides anything itself.
 struct Startup {
+    bool setupRan = false;         // the first-time setup was up before the window: what it chose itself is not the person taking over
     bool newProfile = false;       // EngineService::Restored::newProfile: no settings file, no copy of one and no first-run mark when the program started
     bool settingsLoaded = false;   // false in a hermetic run (no settings file named) and for a damaged file
     bool bounded = false;          // a --frames run
@@ -143,6 +144,8 @@ public:
     std::vector<Action> tick(const View& v);
     // Play on the radio that is already open or opening (the one the setup chose); no other radio is ever opened in this mode.
     void playTheOpenRadio() { adopt_ = true; }
+    void countPicksFromNow() { fromNow_ = true; }   // Before the first tick: sources chosen until now were not the person's (the setup's own)
+    bool countsPicksFromNow() const { return fromNow_; }
     bool finished() const { return result_ != Result::Pending; }
     Result result() const { return result_; }
     const Station& station() const { return best_; }
@@ -224,6 +227,7 @@ private:
     double spanHz_ = 0.0;
     double scanStartS_ = 0.0;
     // 0.99.121
+    bool fromNow_ = false;           // countPicksFromNow
     bool again_ = false;             // a look asked for again (lookAgain)
     double returnHz_ = 0.0;          // ...the frequency the person was on when they asked
     std::uint64_t picksBase_ = 0;    // ...and the sources they had chosen by then

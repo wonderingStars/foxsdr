@@ -1134,6 +1134,15 @@ void testAfterTheSetupTheChosenRadioIsPlayed() {
     CHECK(n.result() == fsn::Result::NotFmRadio);
     CHECK(air1090.log.empty());
 
+    // NO SETUP INVOLVED: a source the person chose before first sound began is their hand, as it always was
+    Radio chose;
+    chose.air = r.air;
+    chose.picks = 1;
+    fsn::Controller x;
+    drive(x, chose);
+    CHECK(x.result() == fsn::Result::UserTookOver);
+    CHECK(!logged(chose, "open "));
+
     // the chosen radio did not open: no OTHER radio is opened in its place
     Radio gone;
     fsn::Controller g;
@@ -1168,6 +1177,7 @@ void testAfterTheSetupTheChosenRadioIsPlayed() {
     looked.air = r.air;
     looked.picks = 2;
     fsn::Controller k;
+    k.countPicksFromNow();   // the setup was up: what it picked is its own (without this, see "chose" above)
     drive(k, looked);
     CHECK(k.result() == fsn::Result::Playing);
     CHECK(logged(looked, "open "));
@@ -1206,6 +1216,15 @@ void testTheHostPlaysTheSecondRadioWhenItIsTheOpenOne() {
     for (const FoxCommand& c : p.sent) { used = used || c.op == FOXAPI_OP_SET_CENTRE || c.op == FOXAPI_OP_SET_MODE; }
     CHECK(used);
     CHECK(opened(p).empty());
+
+    FakeDesk left;   // Skip: the setup was there, nothing it chose is played, its picks do not end the search
+    left.rows = d.rows;
+    fsn::Startup skipped;
+    skipped.newProfile = true;
+    skipped.setupRan = true;
+    const auto after = fsn::startFirstSound(skipped, "nowhere/config.json", left.io());
+    CHECK(after != nullptr);
+    CHECK(after && after->countsPicksFromNow());
 #ifdef _WIN32
     _putenv_s("FOXSDR_FIRST_SOUND", "");
 #else

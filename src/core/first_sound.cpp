@@ -317,7 +317,8 @@ std::vector<Action> Controller::tick(const View& v) {
         started_ = true;
         startS_ = v.nowS;
         phaseS_ = v.nowS;
-        picksBase_ = v.sourcePicks;   // what was chosen before this began (the setup's radio check and its pick) is not somebody taking over
+        // lookAgain and the setup only: everywhere else, a source the person chose before first sound began is their hand
+        if (again_ || adopt_ || fromNow_) { picksBase_ = v.sourcePicks; }
     }
     const auto enter = [&](Phase p) {
         phase_ = p;
