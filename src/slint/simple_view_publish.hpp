@@ -41,6 +41,8 @@ struct Hooks {
     std::function<void()> setupRadio;                                   // "Set up a radio": the setup run again, which opens at its radio page
     std::function<void()> placeOpen;                                    // "Tell FoxSDR where you are": the host's way to ask (the setup's own country-and-town entry; the Standard view's position entry only when no window could be made)
     cascade::core::firstsound::Band band;                               // the FM band of this country
+    std::function<std::optional<simplegain::Dev>()> gain;               // the chosen radio's gain (nothing: no open radio, or none to adjust); read every tick
+    std::function<void(const std::vector<simplegain::Send>&)> gainSend;  // ...and the writes the Gain row asks for (job SG1)
     std::function<BandList()> bandList;                                 // lane WF1's page: in AM its stations are on the keys (unset: FM, the view's own list); read every tick
 };
 
@@ -62,6 +64,8 @@ public:
     bool simple() const { return session_.simple(); }
     // The view switch: sends the engine nothing, so a radio that plays keeps playing; saves the choice.
     void setSimple(bool simple);
+    // The program closes: the radio gets back the gain it had before Simple changed it.
+    void closing();
     const std::string& chosen() const { return session_.chosen(); }
     // The read-back seam of a bounded run: "view=simple;face=<n>;rail=<id,id>;chosen=<id>;stations=<n>".
     std::string stateLine() const;
@@ -83,6 +87,8 @@ private:
     void publishAircraft(const foxsdr::slintkit::PluginRow& row, const FoxReceiverState& state);
     void feedStations(const FoxReceiverState& state);
     void release(bool leaving);
+    void gainTick(const std::optional<simplegain::Page>& page);   // the Gain row: applies, gives back and publishes (simple_gain.hpp)
+    void pressGain(int dir);                                      // its minus (-1), plus (+1) and Auto (0)
     RadioIn radioIn(const FoxReceiverState& state) const;
     bool changed(const std::string& key, const std::string& sig);
 
@@ -108,6 +114,8 @@ private:
     SteadyRows<::SimpleFact> factRows_;
     std::vector<Station> chipStations_;   // the stations the keys on screen stand for, in their order
     Memory memory_;
+    simplegain::Keeper gain_;
+    std::string gainPage_;           // the page whose gain the row is showing ("" no row)
     std::string memorySaved_;
     std::string typed_;              // the search box of "More"
     std::string freqNote_;           // "" or why what was typed was not tuned

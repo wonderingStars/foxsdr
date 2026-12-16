@@ -1171,6 +1171,9 @@ int main(int argc, char** argv) {
             return foxsdr::simplesquelch::Now{st.squelchDb, false};
         }));
     };
+    // The radio the four per-radio lists (gains, antennas, sample rates, decoders) are read for: the SELECTED one - asked for by number, not by where the session's focus is. A made-up radio of the test
+    // seam has no lists of its own in the engine, so it reads the focus (as before).
+    const auto listRadioNow = [&]() -> std::uint32_t { return (seam && seam->fake(radios.selected)) ? 0u : static_cast<std::uint32_t>(radios.selected) + 1u; };
     foxsdr::simpleview::Hooks simpleHooks;
     simpleHooks.band = cascade::core::firstsound::fmBandFor(cascade::core::firstsound::systemCountry());
     simpleHooks.radioTrouble = [&] { return simpleTrouble; };
@@ -1188,6 +1191,30 @@ int main(int argc, char** argv) {
                 case K::Volume: setVolume(a.value); break;
                 case K::SetBandwidth: { FoxCommand c = op(FOXAPI_OP_SET_BANDWIDTH); c.num[0] = a.value; submit(c); break; }
             }
+        }
+    };
+    // THE GAIN ROW (job SG1, simple_gain.hpp): the chosen radio's stage as the Standard view's gain dial reads it
+    simpleHooks.gain = [&]() -> std::optional<foxsdr::simplegain::Dev> {
+        if ((state.flags & FOXAPI_RX_DEVICE_OPEN) == 0u || !lists.haveGain) { return std::nullopt; }
+        std::vector<foxsdr::simplegain::Stage> stages;
+        for (std::uint32_t i = 0; i < 16u; ++i) {
+            FoxListItem it{}; it.structSize = sizeof(it);
+            if (readListFor(api, session, listRadioNow(), FOXAPI_LIST_GAINS, i, &it) <= 0) { break; }
+            stages.push_back({it.name, it.value[0], it.value[1], it.value[2], it.value[3]});
+        }
+        const int at = foxsdr::simplegain::stageFor(stages, state.centreHz);
+        if (at < 0) { return std::nullopt; }
+        const foxsdr::simplegain::Stage& s = stages[static_cast<std::size_t>(at)];
+        return foxsdr::simplegain::Dev{static_cast<int>(radios.selected) + 1, s.name, s.lo, s.hi, s.step, s.db,
+                                       (state.flags & FOXAPI_RX_AGC_SUPPORTED) != 0u, (state.flags & FOXAPI_RX_DEVICE_AGC) != 0u};
+    };
+    // NOT the Standard view's gain write: this one is never saved as the radio's own gain, so a gain a Simple page asked for cannot outlive the page
+    simpleHooks.gainSend = [&](const std::vector<foxsdr::simplegain::Send>& sends) {
+        for (const foxsdr::simplegain::Send& s : sends) {
+            FoxCommand c = op(s.isAuto ? FOXAPI_OP_SET_DEVICE_AGC : FOXAPP_OP_SET_GAIN_NO_READBACK);
+            if (s.isAuto) { c.ival[0] = s.on ? 1 : 0; }
+            else { std::snprintf(c.text, sizeof(c.text), "%s", s.stage.c_str()); c.num[0] = s.db; }
+            submit(c, static_cast<std::uint32_t>(s.radio));
         }
     };
     simpleHooks.loadText = [&duties] { return duties.interfaceHalf().view3d; };
@@ -1344,9 +1371,6 @@ int main(int argc, char** argv) {
     }
 
     // ---- the lists, re-read when listSeq moves ----
-    // The radio the four per-radio lists (gains, antennas, sample rates, decoders) are read for: the SELECTED one - asked for by number, not by where the session's focus is. A made-up radio of the test
-    // seam has no lists of its own in the engine, so it reads the focus (as before).
-    const auto listRadioNow = [&]() -> std::uint32_t { return (seam && seam->fake(radios.selected)) ? 0u : static_cast<std::uint32_t>(radios.selected) + 1u; };
     const auto readList = [&](std::uint32_t list, const std::function<void(const FoxListItem&)>& each) {
         for (std::uint32_t i = 0; i < 4096; ++i) {
             FoxListItem it{}; it.structSize = sizeof(it);
@@ -5864,6 +5888,7 @@ int main(int argc, char** argv) {
     windowStart.started();   // a loop that ended in order (or never had to run) is not a start-up fault, however short it was
 
     tick.stop();
+    simpleBank->closing();   // Simple gives the radio's gain back while the engine is still running
     if (frameMeter) { std::fprintf(stderr, "foxsdr-slint: %s\n", frameMeter->summary().c_str()); }
     std::fprintf(stderr, "foxsdr-slint: %d frames painted, %d buffer detaches (0 = every frame reused its buffer)\n", selected().wells.frames, selected().wells.detaches);
 

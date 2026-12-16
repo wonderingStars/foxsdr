@@ -725,5 +725,106 @@ int main() {
         CHECKV(find("Where you are", Role::Text).empty(), "the heading stays without the strip");
     }
 
+    // ------------------------------------------------------------ 13. THE GAIN ROW (job SG1): on the Radio, Aircraft and plugin faces, as the volume; not there when the host says so
+    {
+        int less = 0, more = 0, autos = 0;
+        G.on_gain_less([&] { ++less; });
+        G.on_gain_more([&] { ++more; });
+        G.on_gain_auto_pressed([&] { ++autos; });
+        G.set_gain_steps(6);
+        G.set_gain_step_count(10);
+        G.set_gain_label(ss("Gain"));
+        G.set_gain_auto(false);
+        G.set_face_note(ss(""));
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 900.f}}) {
+            for (const int face : {0, 1, 2}) {
+                G.set_face(face);
+                G.set_page_index(face == 2 ? 1 : 0);
+                G.set_gain_shown(true);
+                G.set_gain_auto_shown(true);
+                Frame f = show(w, h);
+                f.savePng(shotDir() + "simple-gain-face" + std::to_string(face) + "-" + std::to_string(static_cast<int>(w)) + ".png");
+                const auto minus = box("Less gain"), plus = box("More gain"), autoKey = box("Auto"), bars = box("Gain", Role::ProgressIndicator);
+                CHECKV(minus && plus && autoKey && bars, "face %d at %.0f: gain keys minus %d plus %d auto %d bars %d", face, w, minus ? 1 : 0, plus ? 1 : 0, autoKey ? 1 : 0, bars ? 1 : 0);
+                if (minus && plus && autoKey && bars) {
+                    for (const Box* b : {&*minus, &*plus, &*autoKey}) {
+                        CHECKV(b->h() >= 40.f && b->w() >= 40.f && b->x0 >= 248.f && b->x1 <= w + 0.5f && b->y1 <= h, "face %d at %.0f: a gain key at %.0f..%.0f, %.0f x %.0f", face, w, b->x0, b->x1, b->w(), b->h());
+                    }
+                    CHECKV(minus->x1 <= bars->x0 + 0.5f && bars->x1 <= plus->x0 + 0.5f && plus->x1 <= autoKey->x0, "face %d at %.0f: not in the order minus, bars, plus, Auto", face, w);
+                    const int was = less + more + autos;
+                    clickOn(*minus);
+                    clickOn(*plus);
+                    clickOn(*autoKey);
+                    CHECKV(less + more + autos == was + 3, "face %d at %.0f: %d of 3 presses answered", face, w, less + more + autos - was);
+                    if (face == 0) {
+                        const auto louder = box("Louder");
+                        CHECKV(louder && (w >= 1600.f ? std::fabs(louder->cy() - plus->cy()) < 2.f : plus->y0 >= louder->y1), "at %.0f the gain row is in the wrong place", w);
+                    }
+                }
+                G.set_gain_auto_shown(false);   // a radio with no automatic gain
+                (void)show(w, h);
+                CHECKV(!box("Auto").has_value() && box("More gain").has_value(), "face %d: the Auto key on a radio without one", face);
+                G.set_gain_shown(false);
+                (void)show(w, h);
+                CHECKV(!box("More gain").has_value() && !box("Less gain").has_value() && find("Gain", Role::Text).empty(), "face %d: the gain row where it could do nothing", face);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ 14. THE AIRCRAFT'S PICTURE (job SG1): the card of the opened aircraft shows the map page's photo, its credit and who it is
+    {
+        int opened = 0;
+        ui->global<KitEvents>().on_details_photo_clicked([&] { ++opened; });
+        slint::SharedPixelBuffer<slint::Rgba8Pixel> px(320, 214);
+        slint::Rgba8Pixel* o = px.begin();
+        for (int y = 0; y < 214; ++y) { for (int x = 0; x < 320; ++x) { o[y * 320 + x] = {static_cast<std::uint8_t>(x % 256), static_cast<std::uint8_t>(y), 160, 255}; } }
+        const slint::Image picture(px);
+        const auto pageWith = [&](bool card, bool ready, bool fetching) {
+            PageTab p = mapPage();
+            p.map.card_shown = card;
+            if (ready) { p.map.card.photo = picture; p.map.card.photo_ready = true; p.map.card.photo_credit = ss("Photo: A. Tester / Planespotters.net"); }
+            p.map.card.photo_fetching = fetching;
+            ui->set_pages(modelOf(std::vector<PageTab>{p, tablePage()}));
+        };
+        G.set_face(1);
+        G.set_page_index(0);
+        G.set_have_selected(true);
+        G.set_sel_who(ss("Virgin Atlantic \xC2\xB7 G-VTST"));
+        const char* key = "Open this photo's page in your browser";
+        for (const auto [w, h] : {std::pair<float, float>{1024.f, 700.f}, {1600.f, 900.f}}) {
+            pageWith(true, true, false);
+            Frame f = show(w, h);
+            f.savePng(shotDir() + "simple-photo-" + std::to_string(static_cast<int>(w)) + ".png");
+            const auto photo = box(key);
+            CHECKV(photo.has_value(), "at %.0f: no picture on the opened aircraft", w);
+            const auto row = box("FOXSDR1", Role::Text), who = box("Virgin Atlantic \xC2\xB7 G-VTST", Role::Text), credit = box("Photo: A. Tester / Planespotters.net", Role::Text);
+            CHECKV(credit && who, "at %.0f: credit %d, operator and registration %d", w, credit ? 1 : 0, who ? 1 : 0);
+            if (photo) {
+                CHECKV(photo->w() >= 190.f && photo->h() >= (h >= 900.f ? 180.f : 125.f), "at %.0f: the picture is only %.0f x %.0f", w, photo->w(), photo->h());
+                CHECKV(photo->x0 >= 248.f && photo->x1 <= w && photo->y1 <= h, "at %.0f: the picture leaves the window", w);
+                CHECKV(row.has_value(), "at %.0f: the list row is not found", w);
+                if (row) { CHECKV(photo->y1 <= row->y0 || photo->x1 <= row->x0 || photo->x0 >= row->x1, "at %.0f: the picture covers the list", w); }
+                if (credit) { CHECKV(credit->y0 >= photo->y1 - 0.5f && credit->y1 <= h, "at %.0f: the credit is not under the picture", w); }
+                const int was = opened;
+                clickOn(*photo);
+                CHECKV(opened == was + 1, "at %.0f: the picture does not open its page", w);
+            }
+            const auto map = box("Map", Role::Image);
+            CHECKV(map && map->h() >= 150.f, "at %.0f: the map left under the card is %.0f high", w, map ? map->h() : 0.f);
+            const auto withPhoto = box("FOX101", Role::Text);
+            pageWith(true, false, true);
+            (void)show(w, h);
+            CHECKV(!find("Fetching photo...", Role::Text).empty() && !box(key).has_value(), "at %.0f: the wait for the picture is not said", w);
+            pageWith(true, false, false);
+            (void)show(w, h);
+            const auto bare = box("FOX101", Role::Text);
+            CHECKV(!box(key).has_value() && find("Fetching photo...", Role::Text).empty(), "at %.0f: something of a picture where there is none", w);
+            CHECKV(bare && withPhoto && bare->x0 < withPhoto->x0 - 150.f, "at %.0f: an empty place is left where the picture would be", w);
+            pageWith(false, true, false);   // nothing opened by the person: no picture, whatever the model holds
+            (void)show(w, h);
+            CHECKV(!box(key).has_value(), "at %.0f: a picture with no aircraft opened", w);
+        }
+    }
+
     return testSummary("test_slint_simple_view");
 }

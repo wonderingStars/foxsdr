@@ -255,6 +255,18 @@ bool wholeNumber(const std::string& s, long long& out) {
     return true;
 }
 constexpr std::size_t kStartedKept = 8;
+constexpr std::size_t kGainsKept = 12;
+constexpr std::size_t kMemoryChars = 1024;   // config.cpp drops a longer "simpleMemory" whole
+// a gain stage's name as it can be kept in this text
+bool goodStage(const std::string& s) { return !s.empty() && s.size() <= 32 && s.find_first_of(";:,=") == std::string::npos; }
+std::string tenths(double db) { return std::to_string(std::llround(db * 10.0)); }
+bool tenthsOf(const std::string& s, double& db) {
+    long long v = 0;
+    const bool negative = !s.empty() && s.front() == '-';
+    if (!wholeNumber(negative ? s.substr(1) : s, v) || v > 100000) { return false; }
+    db = (negative ? -v : v) / 10.0;
+    return true;
+}
 }  // namespace
 
 std::string memoryText(const Memory& m) {
@@ -271,6 +283,18 @@ std::string memoryText(const Memory& m) {
     if (m.haveRadio) {
         part("radio=" + std::to_string(std::llround(m.tunedHz)) + "," + std::to_string(std::llround(m.centreHz)) + "," + std::to_string(std::llround(m.bandwidthHz)) + "," + std::to_string(m.demod));
     }
+    if (m.gainHeld && goodStage(m.gainHeld->stage)) {
+        part("gainheld=" + std::to_string(m.gainHeld->radio) + ":" + m.gainHeld->stage + ":" + (m.gainHeld->was.autoOn ? "1" : "0") + ":" + tenths(m.gainHeld->was.db));
+    }
+    // the gains last, newest first, and only as many as the config file takes
+    list.clear();
+    for (const simplegain::Choice& g : m.gains) {
+        if (!goodRunId(g.page) || !goodStage(g.stage)) { continue; }
+        const std::string one = g.page + ":" + g.stage + ":" + (g.set.autoOn ? std::string("a") : tenths(g.set.db));
+        if (out.size() + list.size() + one.size() + 8 > kMemoryChars) { break; }
+        list += (list.empty() ? "" : ",") + one;
+    }
+    if (!list.empty()) { part("gain=" + list); }
     return out;
 }
 
@@ -298,6 +322,27 @@ Memory memoryOf(const std::string& text) {
                 m.bandwidthHz = static_cast<double>(width);
                 m.demod = static_cast<unsigned>(demod);
             }
+        } else if (name == "gain") {
+            for (const std::string& one : splitOn(body, ',')) {
+                const std::vector<std::string> f = splitOn(one, ':');
+                simplegain::Choice g;
+                if (f.size() != 3 || !goodRunId(f[0]) || !goodStage(f[1]) || m.gains.size() >= kGainsKept) { continue; }
+                g.page = f[0];
+                g.stage = f[1];
+                g.set.autoOn = f[2] == "a";
+                if (!g.set.autoOn && !tenthsOf(f[2], g.set.db)) { continue; }
+                m.gains.push_back(g);
+            }
+        } else if (name == "gainheld") {
+            const std::vector<std::string> f = splitOn(body, ':');
+            long long radio = 0;
+            simplegain::Held h;
+            if (f.size() == 4 && wholeNumber(f[0], radio) && radio >= 1 && radio <= 64 && goodStage(f[1]) && (f[2] == "0" || f[2] == "1") && tenthsOf(f[3], h.was.db)) {
+                h.radio = static_cast<int>(radio);
+                h.stage = f[1];
+                h.was.autoOn = f[2] == "1";
+                m.gainHeld = h;
+            }
         }
     }
     return m;
@@ -308,6 +353,23 @@ void noteRecent(Memory& m, const std::string& runId) {
     m.recent.erase(std::remove(m.recent.begin(), m.recent.end(), runId), m.recent.end());
     m.recent.insert(m.recent.begin(), runId);
     if (m.recent.size() > kShortList) { m.recent.resize(kShortList); }
+}
+
+std::optional<simplegain::Page> gainPageOf(const std::string& chosenId, const PluginRow* row, SourceKind source) {
+    if (chosenId == kMoreId) { return std::nullopt; }
+    simplegain::Page none;
+    if (source != SourceKind::Radio) { return none; }   // the test signal, a recording and the sound card have no gain of a radio
+    if (chosenId == kRadioId) { return simplegain::Page{kRadioId, false}; }
+    // a plugin's page has a gain when the plugin is fed by the radio: it decodes its sound, its samples or its pictures
+    if (row == nullptr || !row->loaded || !(faceKindOf(*row) == FaceKind::Aircraft || row->decoder)) { return none; }
+    return simplegain::Page{row->runId.empty() ? row->file : row->runId, faceKindOf(*row) == FaceKind::Aircraft};
+}
+
+void noteGain(Memory& m, const simplegain::Choice& choice) {
+    if (!goodRunId(choice.page) || !goodStage(choice.stage)) { return; }
+    m.gains.erase(std::remove_if(m.gains.begin(), m.gains.end(), [&](const simplegain::Choice& g) { return g.page == choice.page; }), m.gains.end());
+    m.gains.insert(m.gains.begin(), choice);
+    if (m.gains.size() > kGainsKept) { m.gains.resize(kGainsKept); }
 }
 
 // ---- the keys of a plugin's page ----
@@ -678,6 +740,11 @@ std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKno
     if (n == 0) { return cascade::i18n::tr("No aircraft heard so far"); }
     if (n == 1) { return homeKnown ? cascade::i18n::tr("1 aircraft near you") : cascade::i18n::tr("1 aircraft heard"); }
     return cc::formatText(homeKnown ? cascade::i18n::tr("%zu aircraft near you") : cascade::i18n::tr("%zu aircraft heard"), n);   // "near you" only with a position of the person's own
+}
+
+std::string aircraftWhoText(const std::string& operatorName, const std::string& registration) {
+    if (operatorName.empty()) { return registration; }
+    return registration.empty() ? operatorName : operatorName + " \xC2\xB7 " + registration;
 }
 
 std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen) {

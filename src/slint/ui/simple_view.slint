@@ -11,7 +11,7 @@
 // 11 px, every key 44 px tall (the touch size), from 1024 x 700 up. NO TEXT IS EVER CUT BY A BOX: every text wraps or elides, and a key that elides says its whole name in its tooltip.
 import { Theme } from "theme.slint";
 import { Key } from "keys.slint";
-import { PageTab, PageBody } from "pages.slint";
+import { PageTab, PageBody, KitEvents } from "pages.slint";
 import { ScrollThumb } from "table.slint";
 import { TipTimer } from "tooltip.slint";
 import { SimpleWaterfall, SimpleWaterfallModel } from "simple_waterfall.slint";   // lit 2 = the AM band: the FM look has no key there
@@ -43,6 +43,14 @@ export global SimpleView {
     in property <int> volume-steps;
     in property <int> volume-step-count: 10;
     in property <string> volume-label;
+    // the Gain row (simple_gain.hpp): on the Radio face and every plugin face that receives from the chosen radio; not shown where it could do nothing
+    in property <bool> gain-shown;
+    in property <int> gain-steps;
+    in property <int> gain-step-count: 10;
+    in property <string> gain-label;
+    in property <bool> gain-auto-shown;
+    in property <bool> gain-auto;
+    in property <string> gain-auto-tip;
     in property <string> stations-title;
     in property <[SimpleChip]> stations;
     in property <string> stations-note;
@@ -64,6 +72,7 @@ export global SimpleView {
     in property <bool> have-selected;
     in property <string> sel-flight;
     in property <string> sel-type;
+    in property <string> sel-who;                        // the chosen aircraft's operator and registration, as the plugin's look-up answers them ("" none)
     in property <[SimpleFact]> sel-facts;
     in property <string> hint-text;                   // under the aircraft list: "Click an aircraft..."
     // the strip that asks where the receiver is (the Aircraft face only, and only with no saved position)
@@ -82,6 +91,9 @@ export global SimpleView {
     callback next-station();
     callback quieter();
     callback louder();
+    callback gain-less();
+    callback gain-more();
+    callback gain-auto-pressed();
     callback station-picked(int);
     callback look-again();
     callback tune-typed(string);
@@ -116,6 +128,17 @@ component SimpleBars inherits Rectangle {
             }
         }
     }
+}
+
+// THE GAIN: minus, bars, plus and Auto, as the volume beside it.
+component SimpleGainKeys inherits HorizontalLayout {
+    spacing: 10px;
+    alignment: end;
+    VerticalLayout { alignment: center; Text { text: @tr("Gain"); color: Theme.muted; font-size: Theme.font-body; } }
+    Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Less gain"); tooltip: @tr("Less gain"); clicked => { SimpleView.gain-less(); } }
+    VerticalLayout { alignment: center; SimpleBars { count: SimpleView.gain-step-count; lit: SimpleView.gain-steps; label: SimpleView.gain-label; bar-w: 8px; bar-h: 24px; } }
+    Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("More gain"); tooltip: @tr("More gain"); clicked => { SimpleView.gain-more(); } }
+    if SimpleView.gain-auto-shown : Key { height: 44px; min-w: 72px; label: @tr("Auto"); tooltip: SimpleView.gain-auto-tip; on: SimpleView.gain-auto; clicked => { SimpleView.gain-auto-pressed(); } }
 }
 
 // ONE ACTIVITY'S KEY: a name of up to three lines, then an ellipsis; the whole name in the tooltip and for a screen reader. Its width is what it is GIVEN, never what its name asks for.
@@ -348,6 +371,7 @@ component SimpleSourceNote inherits Rectangle {
 
 component SimpleRadioFace inherits Rectangle {
     property <int> chip-cols: max(3, Math.floor((root.width - 28px) / 150px));
+    property <bool> wide: root.width >= 1240px;       // the gain stands beside the volume; narrower, on a line of its own
     background: Theme.bg;
     // ONE STORY (0.99.122): while a plugin has the sound the page is that sentence and the key that gives it back; nothing says it is playing and no station is offered
     property <bool> held: SimpleView.radio-note != "" && SimpleView.sound-stop-label != "";
@@ -448,7 +472,10 @@ component SimpleRadioFace inherits Rectangle {
             Key { height: 44px; width: 52px; label: "-"; accessible-label: @tr("Quieter"); tooltip: @tr("Turn the sound down a little"); clicked => { SimpleView.quieter(); } }
             VerticalLayout { alignment: center; SimpleBars { count: SimpleView.volume-step-count; lit: SimpleView.volume-steps; label: SimpleView.volume-label; bar-w: 8px; bar-h: 24px; } }
             Key { height: 44px; width: 52px; label: "+"; accessible-label: @tr("Louder"); tooltip: @tr("Turn the sound up a little"); clicked => { SimpleView.louder(); } }
+            if root.wide && SimpleView.gain-shown : Rectangle { width: 14px; }
+            if root.wide && SimpleView.gain-shown : SimpleGainKeys { }
         }
+        if !root.held && !root.wide && SimpleView.gain-shown : SimpleGainKeys { }
         // the stations the FM look found, by the name the station sends when it has been heard
         if !root.held && SimpleView.search-shown : Text { text: SimpleView.stations-title; color: Theme.fg; font-size: 14px; font-weight: Theme.weight-semibold; overflow: elide; }
         if !root.held && SimpleView.stations.length > 0 : Rectangle {
@@ -542,6 +569,12 @@ component SimplePlaceStrip inherits Rectangle {
 
 component SimpleAircraftFace inherits Rectangle {
     in property <[PageTab]> pages;
+    // THE OPENED AIRCRAFT'S PICTURE. The map page's own details card holds it, and that card is left out of the drawing here (hide-card: it would cover the list), so the card
+    // above the map draws it. card-shown is true only for an aircraft the person opened (the list or the map): nothing is asked for before that.
+    property <bool> has-card: SimpleView.page-index >= 0 && SimpleView.page-index < root.pages.length && root.pages[SimpleView.page-index].map.card-shown;
+    property <bool> photo-ready: root.has-card && root.pages[SimpleView.page-index].map.card.photo-ready;
+    property <bool> photo-fetching: root.has-card && !root.photo-ready && root.pages[SimpleView.page-index].map.card.photo-fetching;
+    property <length> photo-h: root.height >= 800px ? 200px : 140px;
     background: Theme.bg;
     VerticalLayout {
         padding: 16px;
@@ -552,36 +585,69 @@ component SimpleAircraftFace inherits Rectangle {
             VerticalLayout { alignment: center; Text { text: SimpleView.farthest-text; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
             SimpleStartKey { }
         }
+        if SimpleView.gain-shown : SimpleGainKeys { }
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.place-body != "" : SimplePlaceStrip { }
         // the aircraft that is chosen: what the plugin knows about it, in the person's own units
         if SimpleView.have-selected : Rectangle {
-            height: 92px;
             background: Theme.panel-alt;
             border-radius: Theme.radius-panel;
             border-width: Theme.hairline;
             border-color: Theme.accent;
-            VerticalLayout {
+            vertical-stretch: 0;
+            HorizontalLayout {
                 padding: 10px;
-                spacing: 6px;
-                HorizontalLayout {
-                    spacing: 12px;
+                spacing: 12px;
+                // the whole picture is one key that opens the photo's page (the service's terms); its credit is text directly under it
+                if root.photo-ready : column := VerticalLayout {
+                    property <image> shot: root.pages[SimpleView.page-index].map.card.photo;
+                    property <length> shot-w: min(320px, root.photo-h * self.shot.width / max(self.shot.height, 1));
+                    width: max(230px, self.shot-w);
                     alignment: start;
-                    Text { text: SimpleView.sel-flight; color: Theme.fg; font-family: Theme.font-mono; font-size: 20px; font-weight: Theme.weight-semibold; }
-                    VerticalLayout { alignment: center; Text { text: SimpleView.sel-type; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
+                    spacing: 4px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: column.shot-w;
+                            height: root.photo-h;
+                            accessible-role: button;
+                            accessible-label: @tr("Open this photo's page in your browser");
+                            accessible-action-default => { KitEvents.details-photo-clicked(); }
+                            Image { width: 100%; height: 100%; source: column.shot; image-fit: contain; }
+                            TouchArea { mouse-cursor: MouseCursor.pointer; clicked => { KitEvents.details-photo-clicked(); } }
+                        }
+                    }
+                    Text { text: root.pages[SimpleView.page-index].map.card.photo-credit; color: Theme.muted; font-size: Theme.font-small; wrap: word-wrap; horizontal-alignment: center; }
                 }
-                HorizontalLayout {
-                    spacing: 8px;
-                    for f in SimpleView.sel-facts : Rectangle {
-                        background: Theme.well;
-                        border-radius: Theme.radius;
-                        accessible-role: text;
-                        accessible-label: f.name + ": " + f.value;
-                        VerticalLayout {
-                            padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
-                            Text { text: f.name; color: Theme.muted; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
-                            Text { text: f.value; color: Theme.fg; font-size: Theme.font-body; font-weight: Theme.weight-semibold; overflow: elide; accessible-role: none; }
+                if root.photo-fetching : VerticalLayout {
+                    width: 230px;
+                    alignment: center;
+                    Text { text: @tr("Fetching photo..."); color: Theme.muted; font-size: Theme.font-small; horizontal-alignment: center; wrap: word-wrap; }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        alignment: start;
+                        Text { text: SimpleView.sel-flight; color: Theme.fg; font-family: Theme.font-mono; font-size: 20px; font-weight: Theme.weight-semibold; }
+                        VerticalLayout { alignment: center; Text { text: SimpleView.sel-type; color: Theme.muted; font-size: Theme.font-body; overflow: elide; } }
+                    }
+                    if SimpleView.sel-who != "" : Text { text: SimpleView.sel-who; color: Theme.fg; font-size: Theme.font-body; overflow: elide; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        for f in SimpleView.sel-facts : Rectangle {
+                            background: Theme.well;
+                            border-radius: Theme.radius;
+                            accessible-role: text;
+                            accessible-label: f.name + ": " + f.value;
+                            VerticalLayout {
+                                padding-left: 10px; padding-right: 10px; padding-top: 4px; padding-bottom: 4px;
+                                Text { text: f.name; color: Theme.muted; font-size: Theme.font-small; overflow: elide; accessible-role: none; }
+                                Text { text: f.value; color: Theme.fg; font-size: Theme.font-body; font-weight: Theme.weight-semibold; overflow: elide; accessible-role: none; }
+                            }
                         }
                     }
                 }
@@ -603,6 +669,7 @@ component SimpleGenericFace inherits Rectangle {
             VerticalLayout { alignment: center; horizontal-stretch: 1; Text { text: SimpleView.title; color: Theme.fg; font-size: 18px; font-weight: Theme.weight-semibold; wrap: word-wrap; overflow: elide; accessible-role: none; } }
             SimpleStartKey { }
         }
+        if SimpleView.gain-shown : SimpleGainKeys { }
         if SimpleView.source-note != "" : SimpleSourceNote { }
         if SimpleView.radio-note != "" : SimpleSoundNote { }
         if SimpleView.face-note != "" && SimpleView.page-index >= 0 : Text { text: SimpleView.face-note; color: Theme.muted; font-size: Theme.font-body; wrap: word-wrap; }

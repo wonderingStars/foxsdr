@@ -313,6 +313,11 @@ void aircraft() {
         CHECK(aircraftHintText(one, false) == unsent && aircraftHintText(one, true) == unsent);
         CHECK(aircraftHintText(three, false) == choose);
         CHECK(aircraftHintText(three, true).empty());
+        // WHO it is (job SG1): operator and registration, either alone, nothing when the look-up has neither
+        CHECK(aircraftWhoText("Virgin Atlantic", "G-VTST") == "Virgin Atlantic \xC2\xB7 G-VTST");
+        CHECK(aircraftWhoText("Virgin Atlantic", "") == "Virgin Atlantic");
+        CHECK(aircraftWhoText("", "G-VTST") == "G-VTST");
+        CHECK(aircraftWhoText("", "").empty());
     }
     const std::string far = farthestText(list, UnitSystem::Metric);
     CHECK(far.rfind("Farthest heard: ", 0) == 0 && far.find("km") != std::string::npos);
@@ -1225,6 +1230,242 @@ void squelchIsOpen() {
     }
 }
 
+// THE GAIN ROW (job SG1; the owner, 0.99.122: "on the simple view they is no gain")
+namespace sg = foxsdr::simplegain;
+
+static sg::Dev rtl(double db = 29.7, bool autoOn = false) {
+    sg::Dev d;
+    d.radio = 1;
+    d.stage = "TUNER";
+    d.lo = 0.0;
+    d.hi = 49.6;
+    d.step = 0.1;
+    d.db = db;
+    d.autoHas = true;
+    d.autoOn = autoOn;
+    return d;
+}
+// what the radio does with what was sent
+static void radioDoes(sg::Dev& d, const std::vector<sg::Send>& sends) {
+    for (const sg::Send& s : sends) {
+        if (s.isAuto) { d.autoOn = s.on; }
+        else { d.db = s.db; }
+    }
+}
+// ticks until nothing more is asked
+static int run(sg::Keeper& k, const std::optional<sg::Page>& page, sg::Dev& d, const std::vector<sg::Choice>& chosen) {
+    int sent = 0;
+    for (int i = 0; i < 6; ++i) {
+        const std::vector<sg::Send> s = k.tick(page, d, chosen);
+        sent += static_cast<int>(s.size());
+        radioDoes(d, s);
+    }
+    return sent;
+}
+static bool near(double a, double b) { return std::fabs(a - b) < 0.05; }
+static const sg::Page kRadioPage{"radio", false};
+static const sg::Page kAirPage{"adsb-decoder", true};
+static const sg::Page kPagerPage{"pocsag", false};
+static const sg::Page kNoPage{"", false};
+
+void gainPages() {
+    const PluginRow air = row("Aircraft", "adsb-decoder-1.14.1.dll", "adsb-decoder", CASCADE_CAP_IQ_DECODER | CASCADE_CAP_TRACK_SOURCE);
+    const PluginRow pager = row("Pagers", "pocsag-1.0.dll", "pocsag", CASCADE_CAP_DECODER);
+    const PluginRow apt = row("Weather pictures", "apt-decoder-1.0.dll", "apt-decoder", CASCADE_CAP_IMAGE_DECODER);
+    const PluginRow mapOnly = row("Satellites", "sat-1.0.dll", "sat", CASCADE_CAP_TRACK_SOURCE | CASCADE_CAP_PANEL);
+    const auto id = [](const std::optional<sg::Page>& p) { return p ? p->id : std::string("?"); };
+    CHECK(id(gainPageOf(kRadioId, nullptr, SourceKind::Radio)) == "radio");
+    const auto a = gainPageOf(railIdOf(air.file), &air, SourceKind::Radio);
+    CHECK(a && a->id == "adsb-decoder" && a->aircraft);
+    const auto p = gainPageOf(railIdOf(pager.file), &pager, SourceKind::Radio);
+    CHECK(p && p->id == "pocsag" && !p->aircraft);
+    CHECK(id(gainPageOf(railIdOf(apt.file), &apt, SourceKind::Radio)) == "apt-decoder");
+    CHECK(id(gainPageOf(railIdOf(mapOnly.file), &mapOnly, SourceKind::Radio)) == "");   // it receives nothing from the radio
+    CHECK(id(gainPageOf("plugin:gone.dll", nullptr, SourceKind::Radio)) == "");
+    // no real radio: nothing to turn up
+    for (const SourceKind s : {SourceKind::Test, SourceKind::StandIn, SourceKind::Recording, SourceKind::SoundCard}) {
+        CHECK(id(gainPageOf(kRadioId, nullptr, s)) == "");
+        CHECK(id(gainPageOf(railIdOf(air.file), &air, s)) == "");
+    }
+    CHECK(!gainPageOf(kMoreId, nullptr, SourceKind::Radio).has_value());   // looking through "More" changes nothing
+    // a radio with nothing to adjust shows no row
+    CHECK(sg::adjustable(rtl()));
+    sg::Dev none = rtl();
+    none.stage.clear();
+    CHECK(!sg::adjustable(none));
+    sg::Dev flat = rtl();
+    flat.lo = flat.hi = 20.0;
+    CHECK(!sg::adjustable(flat));
+}
+
+void gainSteps() {
+    const sg::Dev d = rtl();
+    CHECK(sg::barsOf(d) == 10);
+    CHECK(near(sg::levelDb(d, 0), 0.0) && near(sg::levelDb(d, 10), 49.6));   // the top bar is the radio's highest
+    CHECK(sg::litOf(d, 29.7) == 6 && sg::litOf(d, 49.6) == 10 && sg::litOf(d, 0.0) == 0);
+    const auto up = sg::nextDb(d, 29.7, 1);
+    CHECK(up && near(*up, 34.7));
+    const auto down = sg::nextDb(d, 29.7, -1);
+    CHECK(down && near(*down, 24.8));
+    CHECK(!sg::nextDb(d, 49.6, 1) && !sg::nextDb(d, 0.0, -1));               // the limits
+    const auto last = sg::nextDb(d, 48.0, 1);
+    CHECK(last && near(*last, 49.6));
+    // a coarse radio steps by its own steps (HackRF LNA: 0..40 by 8)
+    sg::Dev h = rtl(16.0);
+    h.stage = "LNA";
+    h.hi = 40.0;
+    h.step = 8.0;
+    CHECK(sg::barsOf(h) == 5 && near(sg::nextDb(h, 16.0, 1).value_or(-1), 24.0) && near(sg::nextDb(h, 16.0, -1).value_or(-1), 8.0));
+    // one single step
+    sg::Dev one = rtl(0.0);
+    one.hi = 24.0;
+    one.step = 24.0;
+    CHECK(sg::adjustable(one) && sg::barsOf(one) == 1 && near(sg::nextDb(one, 0.0, 1).value_or(-1), 24.0) && near(sg::nextDb(one, 24.0, -1).value_or(-1), 0.0) && !sg::nextDb(one, 24.0, 1));
+    // an attenuator: the top bar is no attenuation at all
+    sg::Dev att = rtl(10.0);
+    att.stage = "Attenuator";
+    att.hi = 31.0;
+    att.step = 1.0;
+    CHECK(near(sg::levelDb(att, sg::barsOf(att)), 0.0) && sg::litOf(att, 0.0) == sg::barsOf(att));
+    CHECK(sg::nextDb(att, 10.0, 1).value_or(99) < 10.0);
+    // which stage: the radio's first, but an RX888 above the HF range has its VHF one
+    const std::vector<sg::Stage> rx888{{"HF ATT", -31.5, 0.0, 0.5, 0.0}, {"HF IF", -10.0, 30.0, 0.5, 0.0}, {"VHF RF", 0.0, 49.0, 0.5, 0.0}};
+    CHECK(sg::stageFor(rx888, 7.1e6) == 0 && sg::stageFor(rx888, 1090e6) == 2);
+    CHECK(sg::stageFor({{"TUNER", 0.0, 49.6, 0.1, 29.7}}, 1090e6) == 0);
+    CHECK(sg::stageFor({}, 1090e6) == -1);
+}
+
+void gainKeeping() {
+    const std::vector<sg::Choice> none;
+    // THE AIRCRAFT PAGE starts at the radio's highest gain, and gives back what was there
+    sg::Keeper k;
+    sg::Dev d = rtl(29.7);
+    CHECK(run(k, kRadioPage, d, none) == 0 && near(d.db, 29.7));               // FM and AM start exactly as before
+    CHECK(run(k, kPagerPage, d, none) == 0 && near(d.db, 29.7));               // ...and every other page
+    (void)run(k, kAirPage, d, none);
+    CHECK(near(d.db, 49.6) && k.held().has_value() && near(k.held().value_or(sg::Held{}).was.db, 29.7));
+    CHECK(run(k, kAirPage, d, none) == 0);                                     // once
+    (void)run(k, kRadioPage, d, none);                                         // leaving the page
+    CHECK(near(d.db, 29.7) && !k.held().has_value());
+    // leaving Simple
+    (void)run(k, kAirPage, d, none);
+    (void)run(k, kNoPage, d, none);
+    CHECK(near(d.db, 29.7) && !k.held().has_value());
+    // looking through "More" changes nothing
+    (void)run(k, kAirPage, d, none);
+    CHECK(run(k, std::nullopt, d, none) == 0 && near(d.db, 49.6));
+    // closing
+    radioDoes(d, k.closing(d));
+    CHECK(near(d.db, 29.7));
+    // automatic gain on: the Aircraft page switches it off, and it comes back
+    sg::Keeper ka;
+    sg::Dev a = rtl(20.0, true);
+    (void)run(ka, kAirPage, a, none);
+    CHECK(!a.autoOn && near(a.db, 49.6));
+    (void)run(ka, kRadioPage, a, none);
+    CHECK(a.autoOn && !ka.held().has_value());
+    // back and forth before the radio has answered: what is given back is still what was there first
+    sg::Keeper kq;
+    sg::Dev q = rtl(29.7);
+    const auto first = kq.tick(kAirPage, q, none);
+    (void)kq.tick(kRadioPage, q, none);   // (not yet applied)
+    (void)kq.tick(kAirPage, q, none);
+    radioDoes(q, first);
+    (void)run(kq, kAirPage, q, none);
+    CHECK(near(q.db, 49.6) && near(kq.held().value_or(sg::Held{}).was.db, 29.7));
+    (void)run(kq, kRadioPage, q, none);
+    CHECK(near(q.db, 29.7));
+    // A PERSON'S OWN CHOICE on a page is applied there and given back on leaving
+    sg::Keeper kc;
+    sg::Dev c = rtl(29.7);
+    const std::vector<sg::Choice> mine{{"adsb-decoder", "TUNER", {false, 36.4}}, {"radio", "TUNER", {false, 14.4}}};
+    (void)run(kc, kAirPage, c, mine);
+    CHECK(near(c.db, 36.4));                                                   // never overwritten by the aircraft rule
+    (void)run(kc, kRadioPage, c, mine);
+    CHECK(near(c.db, 14.4) && near(kc.held().value_or(sg::Held{}).was.db, 29.7));   // page to page: the first value is kept
+    (void)run(kc, kPagerPage, c, mine);
+    CHECK(near(c.db, 29.7) && !kc.held().has_value());
+    // a choice made for another radio's stage is not this one's
+    sg::Keeper ks;
+    sg::Dev s = rtl(29.7);
+    CHECK(run(ks, kRadioPage, s, {{"radio", "LNA", {false, 40.0}}}) == 0);
+    // somebody else sets the gain while Simple holds one: it is theirs and stays
+    sg::Keeper ko;
+    sg::Dev o = rtl(29.7);
+    (void)run(ko, kAirPage, o, none);
+    o.db = 12.5;
+    CHECK(run(ko, kAirPage, o, none) == 0);
+    CHECK(run(ko, kRadioPage, o, none) == 0 && near(o.db, 12.5));
+    // the radio goes away and comes back: still given back
+    sg::Keeper kg;
+    sg::Dev g = rtl(29.7);
+    (void)run(kg, kAirPage, g, none);
+    CHECK(kg.tick(kRadioPage, std::nullopt, none).empty() && kg.held().has_value());
+    (void)run(kg, kRadioPage, g, none);
+    CHECK(near(g.db, 29.7));
+    // after a restart (or a crash): what was remembered as "before" goes back
+    sg::Keeper kr;
+    kr.load(sg::Held{1, "TUNER", {false, 29.7}});
+    sg::Dev r = rtl(49.6);
+    (void)run(kr, kRadioPage, r, none);
+    CHECK(near(r.db, 29.7) && !kr.held().has_value());
+}
+
+void gainPresses() {
+    sg::Dev d = rtl(29.7);
+    const auto up = sg::pressed("radio", d, {false, 29.7}, 1);
+    CHECK(up && up->page == "radio" && up->stage == "TUNER" && !up->set.autoOn && near(up->set.db, 34.7));
+    CHECK(!sg::pressed("radio", d, {false, 49.6}, 1));                         // at the top already
+    // Auto on, and off again
+    const auto on = sg::pressed("radio", d, {false, 29.7}, 0);
+    CHECK(on && on->set.autoOn);
+    sg::Dev a = rtl(20.0, true);
+    const auto off = sg::pressed("radio", a, {true, 20.0}, 0);
+    CHECK(off && !off->set.autoOn && near(off->set.db, 20.0));
+    const auto minus = sg::pressed("radio", a, {true, 20.0}, -1);             // a minus or plus under Auto takes over by hand
+    CHECK(minus && !minus->set.autoOn && minus->set.db < 20.0);
+    d.autoHas = false;
+    CHECK(!sg::pressed("radio", d, {false, 29.7}, 0));                         // no Auto where the radio has none
+    // pressed, applied, given back
+    sg::Keeper k;
+    sg::Dev r = rtl(29.7);
+    std::vector<sg::Choice> chosen;
+    (void)run(k, kRadioPage, r, chosen);
+    chosen = {sg::pressed("radio", r, k.shown(r), 1).value_or(sg::Choice{})};
+    const auto sent = k.tick(kRadioPage, r, chosen);
+    CHECK(near(k.shown(r).db, 34.7));                                          // the row shows it at once, before the radio has answered
+    radioDoes(r, sent);
+    (void)run(k, kRadioPage, r, chosen);
+    CHECK(near(r.db, 34.7));
+    chosen = {{"radio", "TUNER", {true, 0.0}}};
+    (void)run(k, kRadioPage, r, chosen);
+    CHECK(r.autoOn);
+    (void)run(k, kNoPage, r, chosen);
+    CHECK(!r.autoOn && near(r.db, 29.7));
+}
+
+void gainMemory() {
+    Memory m;
+    noteGain(m, {"radio", "TUNER", {false, 34.7}});
+    noteGain(m, {"adsb-decoder", "VHF RF", {true, 0.0}});
+    noteGain(m, {"radio", "IF", {false, -40.0}});                              // replaces the page's
+    CHECK(m.gains.size() == 2u && !m.gains.empty() && m.gains[0].page == "radio");
+    m.gainHeld = sg::Held{2, "TUNER", {true, 29.7}};
+    const Memory b = memoryOf(memoryText(m));
+    CHECK(b.gains.size() == 2u);
+    if (b.gains.size() == 2u) { CHECK(b.gains[0].stage == "IF" && near(b.gains[0].set.db, -40.0) && b.gains[1].set.autoOn && b.gains[1].stage == "VHF RF"); }
+    CHECK(b.gainHeld && b.gainHeld->radio == 2 && b.gainHeld->stage == "TUNER" && b.gainHeld->was.autoOn && near(b.gainHeld->was.db, 29.7));
+    // older settings have none; a damaged entry is skipped
+    CHECK(memoryOf("recent=pocsag").gains.empty() && !memoryOf("recent=pocsag").gainHeld);
+    CHECK(memoryOf("gain=radio:TUNER:x,:TUNER:1,radio::1;gainheld=1:TUNER").gains.empty());
+    CHECK(memoryOf("gain=radio:TUNER:297;recent=pocsag").recent.size() == 1u);
+    // the config file drops a text over 1024 characters whole: many pages must not cost the rest
+    for (int i = 0; i < 80; ++i) { noteGain(m, {"a-rather-long-plugin-run-identifier-" + std::to_string(i), "LINEARITY", {false, 21.0}}); }
+    CHECK(memoryText(m).size() <= 1024u);
+    const Memory many = memoryOf(memoryText(m));
+    CHECK(!many.gains.empty() && many.gains.front().page == "a-rather-long-plugin-run-identifier-79");
+}
+
 int main() {
     bothTrackListsAreRead();
     savedEntry();
@@ -1262,5 +1503,10 @@ int main() {
     leavingGivesTheSoundBack();
     pluginKeys();
     squelchIsOpen();
+    gainPages();
+    gainSteps();
+    gainKeeping();
+    gainPresses();
+    gainMemory();
     return testSummary("test_slint_host_simple_view");
 }
