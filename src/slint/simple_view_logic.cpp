@@ -673,10 +673,17 @@ std::vector<AircraftRow> aircraftListOf(const std::vector<AircraftIn>& in, const
     return rows;
 }
 
-std::string aircraftCountText(std::size_t placed) {
-    if (placed == 0) { return cascade::i18n::tr("No aircraft heard so far"); }
-    if (placed == 1) { return cascade::i18n::tr("1 aircraft near you"); }
-    return cc::formatText(cascade::i18n::tr("%zu aircraft near you"), placed);
+std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKnown) {
+    const std::size_t n = rows.size();   // every aircraft in the list: one heard without a position is heard all the same
+    if (n == 0) { return cascade::i18n::tr("No aircraft heard so far"); }
+    if (n == 1) { return homeKnown ? cascade::i18n::tr("1 aircraft near you") : cascade::i18n::tr("1 aircraft heard"); }
+    return cc::formatText(homeKnown ? cascade::i18n::tr("%zu aircraft near you") : cascade::i18n::tr("%zu aircraft heard"), n);   // "near you" only with a position of the person's own
+}
+
+std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen) {
+    const bool anyPlaced = std::any_of(rows.begin(), rows.end(), [](const AircraftRow& r) { return r.placed; });
+    if (!rows.empty() && !anyPlaced) { return cascade::i18n::tr("No position received from any aircraft heard, so the map shows none."); }
+    return chosen ? std::string() : std::string(cascade::i18n::tr("Choose an aircraft in the list to see its details."));
 }
 
 std::string farthestText(const std::vector<AircraftRow>& rows, cc::access::UnitSystem units) {

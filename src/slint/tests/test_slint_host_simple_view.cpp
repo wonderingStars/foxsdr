@@ -295,7 +295,22 @@ void aircraft() {
     if (list.size() == 4u) { CHECK(list[0].id == "near" && list[1].id == "mid" && list[2].id == "far" && list[3].id == "N"); }
     CHECK(aircraftListOf({}, home, UnitSystem::Metric).empty());
     // the head and the farthest heard
-    CHECK(aircraftCountText(0) == "No aircraft heard so far" && aircraftCountText(1) == "1 aircraft near you" && aircraftCountText(7) == "7 aircraft near you");
+    // the head counts EVERY aircraft in the list, with a position or without one, and says "near you" only when the person's own position is set
+    {
+        AircraftRow placedRow, noPlace;
+        placedRow.placed = true;
+        const std::vector<AircraftRow> none, one{noPlace}, three{placedRow, noPlace, noPlace};
+        CHECK(aircraftCountText(none, false) == "No aircraft heard so far" && aircraftCountText(none, true) == "No aircraft heard so far");
+        CHECK(aircraftCountText(one, false) == "1 aircraft heard" && aircraftCountText(one, true) == "1 aircraft near you");
+        CHECK(aircraftCountText(three, false) == "3 aircraft heard" && aircraftCountText(three, true) == "3 aircraft near you");
+        // the line under the map says why it is empty when nothing heard has a position, chosen or not
+        const std::string choose = "Choose an aircraft in the list to see its details.";
+        const std::string unsent = "No position received from any aircraft heard, so the map shows none.";
+        CHECK(aircraftHintText(none, false) == choose);
+        CHECK(aircraftHintText(one, false) == unsent && aircraftHintText(one, true) == unsent);
+        CHECK(aircraftHintText(three, false) == choose);
+        CHECK(aircraftHintText(three, true).empty());
+    }
     const std::string far = farthestText(list, UnitSystem::Metric);
     CHECK(far.rfind("Farthest heard: ", 0) == 0 && far.find("km") != std::string::npos);
     CHECK(farthestText({}, UnitSystem::Metric).empty());

@@ -253,7 +253,10 @@ AircraftRow aircraftRowOf(const AircraftIn& in, const Home& home, cascade::core:
 // Every aircraft, nearest first; one with no distance (unplaced, or no home) goes after the placed ones, by flight name.
 std::vector<AircraftRow> aircraftListOf(const std::vector<AircraftIn>& in, const Home& home, cascade::core::access::UnitSystem units);
 // "7 aircraft near you" / "1 aircraft near you" / "No aircraft yet": the head of the face.
-std::string aircraftCountText(std::size_t placed);
+// The head over the face: every aircraft in the list, "near you" only when the person's position is set.
+std::string aircraftCountText(const std::vector<AircraftRow>& rows, bool homeKnown);
+// The line under the map: how to choose one, or (none has sent a position) why the map shows none.
+std::string aircraftHintText(const std::vector<AircraftRow>& rows, bool chosen);
 // "Farthest heard: 141 km" from the rows, "" when none has a distance.
 std::string farthestText(const std::vector<AircraftRow>& rows, cascade::core::access::UnitSystem units);
 

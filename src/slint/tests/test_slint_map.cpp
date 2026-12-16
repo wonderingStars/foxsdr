@@ -799,6 +799,14 @@ int main() {
             if (five.near(500, y, rgb(0x2b2f37), 6)) { bottom5 = std::max(bottom5, y); }
         }
         CHECK(plate1.n > 0 && bottom1 > 20 && bottom5 > bottom1 + 3 * 14);          // the plate grows by a row each: four more rows, 16 px apiece
+        // A LADDER'S TITLE IS LETTERED ONCE, with no swatch: its plate is a swatch and a gap (16 px) narrower than the same words as an ordinary row
+        const auto plateLeft = [&](bool heading) {
+            ui->set_legend(std::make_shared<slint::VectorModel<LegendRow>>(std::vector<LegendRow>{LegendRow{"ALTITUDE - kft", slint::Color::from_rgb_uint8(0xff, 0x20, 0x20), heading}}));
+            Frame f2 = render(ui, kW, kH);
+            return boxOf(f2, 100, 8, kW - 8, 40, rgb(0x2b2f37), 6).x0;
+        };
+        const int leftRow = plateLeft(false), leftTitle = plateLeft(true);
+        CHECK(leftRow > 100 && std::abs((leftTitle - leftRow) - 16) <= 1);
         ui->set_legend(std::make_shared<slint::VectorModel<LegendRow>>(std::vector<LegendRow>{}));
         Frame none = render(ui, kW, kH);
         CHECK(regionInk(none, 420, 0, kW, 140) == 0);                               // no rows: no plate (the emergency's label ends before 420)

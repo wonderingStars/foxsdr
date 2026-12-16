@@ -446,14 +446,14 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
         in.push_back(std::move(a));
     }
     const std::vector<AircraftRow> rows = aircraftListOf(in, home, units);
-    std::size_t placed = 0;
-    for (const AircraftRow& r : rows) { if (r.placed) { ++placed; } }
     const AircraftRow* chosen = nullptr;
     for (const AircraftRow& r : rows) { if (!selected.empty() && r.id == selected) { chosen = &r; } }
-    std::string sig = std::to_string(placed) + "|" + farthestText(rows, units);
+    const std::string head = aircraftCountText(rows, home.known);
+    const std::string hint = aircraftHintText(rows, chosen != nullptr);
+    std::string sig = head + "|" + hint + "|" + farthestText(rows, units);   // the very words shown, so that none of them can go stale
     if (chosen != nullptr) { sig += "|" + chosen->flight + chosen->type + chosen->height + chosen->speed + chosen->distance + chosen->direction; }
     if (!changed("aircraft", sig)) { return; }
-    g.set_count_text(ss(aircraftCountText(placed)));
+    g.set_count_text(ss(head));
     g.set_farthest_text(ss(farthestText(rows, units)));
     g.set_have_selected(chosen != nullptr);
     if (chosen != nullptr) {
@@ -473,7 +473,7 @@ void SimpleViewPublisher::publishAircraft(const foxsdr::slintkit::PluginRow& row
         add(cascade::i18n::tr("Direction"), chosen->direction);
         factRows_.set(facts);
     }
-    g.set_hint_text(ss(chosen != nullptr ? std::string() : std::string(cascade::i18n::tr("Choose an aircraft in the list to see its details."))));
+    g.set_hint_text(ss(hint));
 }
 
 // THE PAGE'S KEYS and, once per opening, the rate the plugin waits for (only one the radio offers; a person's later choice is not fought)
