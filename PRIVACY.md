@@ -192,6 +192,9 @@ exactly as many.
 - Street maps. The first-time setup installs the Map Imagery plugin, which fetches map pictures from OpenStreetMap (tile.openstreetmap.org). Each
   request tells that server your internet address and which area the map shows, down to about a street when you zoom right in. Your position itself
   is not sent. Map pictures you have already seen are kept on your computer. Turning the plugin off stops these requests.
+- Aircraft decoder. FoxSDR installs the ADS-B Aircraft Decoder plugin by itself, at the first start or after an update, even if you skip or close
+  the setup. While it runs, unless you untick Online aircraft info + photos in its settings, it asks foxsdr.com, api.adsbdb.com and
+  api.planespotters.net about aircraft you see and open; removing the plugin stops these requests.
 - **The Airband section's airport lookup makes no network request.** The
   airport frequency table (the FAA's for the United States, OurAirports' for
   everywhere else) is built into FoxSDR. "Nearest airports" compares your
