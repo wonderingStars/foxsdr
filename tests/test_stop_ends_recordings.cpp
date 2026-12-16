@@ -1250,6 +1250,27 @@ std::string enclosingMember(const std::vector<std::string>& lines, std::size_t a
     return "?";
 }
 
+// THE ONE SWAP ALLOWED OUTSIDE installSource(), BY NAME: Receiver's destructor (engine/receiver.hpp) takes the source OUT, never puts one in, when a setting is still inside the
+// radio, and hands the radio to the lane (0baff6e5). It can swap nothing under a take: a receiver is destroyed only by a radio's removal, which ends its takes first, or with the
+// engine, after teardown() has ended every radio's (~Engine calls teardown() if nobody did). Both are pinned below, because the allowance rests on them.
+bool inReceiverDestructor(const std::vector<std::string>& lines, std::size_t at) {
+    for (std::size_t i = at + 1; i-- > 0;) {
+        if (lines[i].rfind("    ~Receiver() {", 0) == 0) { return true; }
+        if (lines[i].rfind("    }", 0) == 0 || lines[i].rfind("};", 0) == 0) { return false; }  // another member ends first
+    }
+    return false;
+}
+
+// Back from `at` to the nearest line at the file's left edge (the start of its function): does any line between hold `what`?
+bool saidEarlierInTheFunction(const std::vector<std::string>& lines, std::size_t at, const char* what) {
+    for (std::size_t i = at + 1; i-- > 0;) {
+        if (lines[i].find(what) != std::string::npos) { return true; }
+        const std::string& l = lines[i];
+        if (!l.empty() && l[0] != ' ' && l[0] != '\t' && l[0] != '\r' && l[0] != '#') { return false; }
+    }
+    return false;
+}
+
 void everyStopUsesTheRoutine() {
     // The window and, since engine stage 3a, the engine it holds: the
     // receiver's routines moved into src/engine verbatim.
@@ -1263,6 +1284,9 @@ void everyStopUsesTheRoutine() {
     int elsewhere = 0;
     int swapsInInstall = 0;
     int swapsElsewhere = 0;
+    int swapsInDestructor = 0;
+    int removalsAfterTheTakes = 0;
+    std::string teardownBody;
     int startsInRoutine = 0;
     int startsElsewhere = 0;
     std::string startBody;
@@ -1296,6 +1320,9 @@ void everyStopUsesTheRoutine() {
                 const std::string m = enclosingMember(lines, i);
                 if (m == "installSource") {
                     ++swapsInInstall;
+                } else if (e.path().filename().string() == "receiver.hpp" && l.find("pipeline_.setSource(nullptr,") != std::string::npos &&
+                           inReceiverDestructor(lines, i)) {
+                    ++swapsInDestructor;
                 } else {
                     ++swapsElsewhere;
                     std::printf("FAIL: pipeline_.setSource() outside installSource(), in "
@@ -1312,6 +1339,13 @@ void everyStopUsesTheRoutine() {
                     std::printf("FAIL: pipeline_.start() outside startReceiver(), in "
                                 "AppWindow::%s at %s:%zu\n",
                                 m.c_str(), e.path().filename().string().c_str(), i + 1);
+                }
+            }
+            if (l.find("dead.reset();") != std::string::npos && saidEarlierInTheFunction(lines, i, "endTakes(true, true,")) { ++removalsAfterTheTakes; }
+            if (l.rfind("void Engine::teardown()", 0) == 0) {
+                for (std::size_t k = i; k < lines.size(); ++k) {
+                    teardownBody += lines[k] + "\n";
+                    if (k > i && lines[k].rfind("}", 0) == 0) { break; }
                 }
             }
             if (l.rfind("void AppWindow::startReceiver()", 0) == 0 || l.rfind("void Engine::startReceiver()", 0) == 0) {
@@ -1346,6 +1380,12 @@ void everyStopUsesTheRoutine() {
                 swapsElsewhere);
     CHECK(swapsInInstall == 1);
     CHECK(swapsElsewhere == 0);
+    // the destructor's one, and what makes it harmless to a take
+    CHECK(swapsInDestructor == 1);
+    CHECK(removalsAfterTheTakes == 1);
+    for (const char* end : {"stopIqRecording();", "stopAudioRecording();", "stopMpxRecording();", "stopIfRecording();"}) {
+        CHECK(teardownBody.find(end) != std::string::npos);
+    }
     std::printf("  pipeline_.start(): %d in startReceiver, %d elsewhere\n", startsInRoutine,
                 startsElsewhere);
     CHECK(startsInRoutine == 1);

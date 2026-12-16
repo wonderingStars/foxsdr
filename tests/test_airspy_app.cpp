@@ -480,16 +480,14 @@ int main() {
             CHECK(Access::chainRate(app) == 1.25e6);
             CHECK(Access::sourceError(app).empty());
         }
-        // The worker path: the list pick asks for the rate the chain runs at
-        // (the generic 2 MS/s every device open asks for - app_window.cpp's
-        // kSoapyRateHz[kSoapyRateDefaultIndex]). THIS IS NOT A DELIBERATE
-        // rate request (0.99.44 repair) - a raised decimation must stay
-        // exactly where the user left it across a generic default-rate ask,
-        // so the radio stays trapped inside /8 here, same as before 8ba18c4.
-        // (An 0.99.43 attempt made the plain path search every decimation
-        // too, which is what let this generic ask silently walk the
-        // remembered /8 to /1 - the very next gain or mode touch would then
-        // have saved /1 over the user's own /8; see the test below.)
+        // The worker path: a pick from the Source list, where NOBODY CHOSE a
+        // rate. Since 5444a9cd the open asks for the rate on the radio's own
+        // list nearest to the default, so no coercion line is raised. The
+        // decimation must still be on the radio BEFORE that: the list read is
+        // then the /8 one (312.5 kS/s and 1.25 MS/s), the ask is 1.25 MS/s and
+        // the radio runs at its 10 MS/s. Read before the /8, the ask would be
+        // 2.5 MS/s and the radio's own rate would end at 2.5, not 10. The
+        // remembered /8 stays where the user left it (0.99.44 repair).
         Access::selectGenerator(app);
         CHECK(Access::selectAirspy(app));
         have = Access::haveRadio(app);
@@ -500,12 +498,9 @@ int main() {
                         Access::sourceError(app).c_str());
             CHECK(Access::radioDecimation(app) == 8);
             CHECK(Access::chainRate(app) == Access::radioRate(app));
-            // The pick asks for the generator's 2 MS/s, which no Airspy rate
-            // is, so a coercion line is right - but it must name a DECIMATED
-            // rate (1.25), proving /8 was on the radio before the request.
-            // Before the fix it named the undecimated 2.5.
-            CHECK(Access::sourceError(app).find("2.5 MS/s") == std::string::npos);
-            CHECK(Access::sourceError(app).find("1.25 MS/s") != std::string::npos);
+            CHECK(Access::radioHardwareRate(app) == 10.0e6);
+            CHECK(Access::chainRate(app) == 1.25e6);
+            CHECK(Access::sourceError(app).empty());
         }
 
         // --- 0.99.44 REPAIR: a list pick followed by a gain change must
@@ -521,6 +516,36 @@ int main() {
                         memOf(Access::config(app)).decimation);
             CHECK(Access::radioDecimation(app) == 8);
             CHECK(memOf(Access::config(app)).decimation == 8);
+        }
+    }
+
+    // --- A RATE SOMEBODY DID CHOOSE, AND THE RADIO HAS NOT GOT. A saved 2 MS/s
+    //     is no Airspy rate, so the coercion line is raised - and it must name
+    //     the DECIMATED rate (1.25), which proves the remembered /8 was on the
+    //     radio before the request. Asked first, it would name 2.5 MS/s.
+    {
+        cascade::core::AppConfig cfg = saved;
+        cfg.sourceKind = "airspy";
+        cfg.nativeArgs = kArgs;
+        cfg.sampleRateHz = 2.0e6;
+        cascade::core::AirspySetting s;
+        s.mode = "linear";
+        s.linearity = 15;
+        s.decimation = 8;
+        cfg.airspy[kKey] = s;
+        th::TestWindow app;
+        Access::restore(app, cfg);
+        const bool have = Access::haveRadio(app);
+        CHECK(have);
+        if (have) {
+            std::printf("  restore at a saved 2 MS/s under /8: radio %.0f, chain %.0f, error \"%s\"\n",
+                        Access::radioHardwareRate(app), Access::chainRate(app),
+                        Access::sourceError(app).c_str());
+            CHECK(Access::radioDecimation(app) == 8);
+            CHECK(Access::radioHardwareRate(app) == 10.0e6);
+            CHECK(Access::chainRate(app) == 1.25e6);
+            CHECK(Access::sourceError(app).find("2.5 MS/s") == std::string::npos);
+            CHECK(Access::sourceError(app).find("1.25 MS/s") != std::string::npos);
         }
     }
 
