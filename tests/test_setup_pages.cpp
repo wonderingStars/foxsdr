@@ -152,7 +152,7 @@ struct Walk {
     }
     void passSound() { if (!act("sound.yes")) { CHECK(act("next")); } }
     void passAntennas() { CHECK(act("ant.toggle", 0)); CHECK(act("next")); }
-    void passLocation() { (void)act("loc.decline"); CHECK(act("next")); }
+    void passLocation() { CHECK(act("loc.decline")); CHECK(screen() != Screen::Location); }   // the key goes on by itself
 
     // From the start to the plugins page; every page on the way is held to the rule, gone back from, and passed again.
     void toPlugins() {
@@ -177,7 +177,8 @@ struct Walk {
         CHECK(screen() == Screen::Location);
         back({Screen::Antennas});
         CHECK(act("next"));
-        (void)act("loc.decline");
+        CHECK(act("loc.decline"));
+        back({Screen::Location});
         page();
         CHECK(act("next"));
         CHECK(screen() == Screen::PluginsAsk);
