@@ -813,6 +813,26 @@ foreach(src ${_foxsdr_slint_test_sources})
     else()
         message(STATUS "foxsdr-slint tests: ${name} has no specimens/${family}_specimen.slint yet - not registered")
     endif()
+    # The map page's toolbar is measured in German too (0.99.122): the product's own bundled translations, built as for the object faces above.
+    if(name STREQUAL "test_slint_map_page" AND TARGET ${name})
+        find_package(Python3 QUIET COMPONENTS Interpreter)
+        if(Python3_Interpreter_FOUND)
+            set(mp_po_dir "${CMAKE_CURRENT_BINARY_DIR}/translations-map-page")
+            set(mp_po_stamp "${mp_po_dir}/translations.stamp")
+            file(GLOB mp_catalogues CONFIGURE_DEPENDS "${FOXSDR_REPO_ROOT}/resources/lang/*.json")
+            file(GLOB_RECURSE mp_ui_files CONFIGURE_DEPENDS "${FOXSDR_SLINT_UI_DIR}/*.slint")
+            list(FILTER mp_ui_files EXCLUDE REGEX "/specimens/")
+            add_custom_command(OUTPUT "${mp_po_stamp}"
+                COMMAND "${Python3_EXECUTABLE}" "${FOXSDR_REPO_ROOT}/tools/slint-po.py" "${FOXSDR_SLINT_UI_DIR}" "${FOXSDR_REPO_ROOT}/resources/lang" "${mp_po_dir}" --stamp "${mp_po_stamp}" --quiet
+                DEPENDS "${FOXSDR_REPO_ROOT}/tools/slint-po.py" ${mp_catalogues} ${mp_ui_files}
+                COMMENT "${name}: translations from resources/lang" VERBATIM)
+            add_custom_target(${name}-translations DEPENDS "${mp_po_stamp}")
+            add_dependencies(${name} ${name}-translations)
+            set_property(TARGET ${name} PROPERTY SLINT_BUNDLE_TRANSLATIONS "${mp_po_dir}")
+            set_property(TARGET ${name} PROPERTY SLINT_TRANSLATION_DOMAIN "foxsdr-slint")
+            set_property(TARGET ${name} PROPERTY SLINT_NO_DEFAULT_TRANSLATION_CONTEXT ON)
+        endif()
+    endif()
     # diag_log.cpp (listed by name in these five tests) has called radioreport::pathsToToken since eae6cefc; radio_report.cpp pulls in the telemetry, the health ledger and the issue-report writer,
     # so, as tester_host does, the engine library supplies them instead of listing the chain by hand.
     if(name MATCHES "^test_slint_(host_keydispatch|lanec_host|host_patch|host_system|host_sdrplaydiag)$" AND TARGET cascade_engine)
