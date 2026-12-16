@@ -726,5 +726,48 @@ int main() {
         syncMapPages(other, {"AIS"}, none);
         CHECK(!keepMapView(held, other[0]) && other[0].spanDeg == 180.0);   // another plugin's page takes nothing
     }
+    // NOTHING HEARD, NO LOCATION (0.99.122, UT1 K16): the view the person zoomed to comes back after Stop and Start too, and the first aircraft does not take it from them.
+    {
+        std::vector<MapPage> pages;
+        const std::vector<PluginRow> none;
+        const auto restart = [&] { syncMapPages(pages, {}, none); syncMapPages(pages, {"ADS-B"}, none); return findMapPage(pages, "ADS-B"); };
+        const auto nothing = [](MapPage&) { return false; };
+        int framed = 0;
+        const auto aircraft = [&](MapPage& p) { ++framed; p.centreLat = 48.0; p.centreLon = 2.0; p.spanDeg = 8.0; return true; };
+        FaceMapView face;
+        MapPage* pg = restart();
+        tickFaceMapView(face, *pg, nothing);
+        pg->centreLat = 51.0; pg->spanDeg = 4.5;                 // the person zooms
+        tickFaceMapView(face, *pg, nothing);
+        pg = restart();
+        tickFaceMapView(face, *pg, nothing);
+        CHECK(pg->centreLat == 51.0 && pg->spanDeg == 4.5);
+        CHECK(pg->viewFitted);                                   // the map's own first fit leaves it too
+        tickFaceMapView(face, *pg, aircraft);
+        CHECK(pg->spanDeg == 4.5 && pg->centreLat == 51.0);      // theirs
+        // the page is left and opened again: nothing of the last opening comes back
+        face = {};
+        pg = restart();
+        tickFaceMapView(face, *pg, nothing);
+        CHECK(pg->spanDeg == 180.0 && pg->centreLat == 20.0);
+        // not touched: the first aircraft frames it, once, and that view is the one kept
+        pg = restart();
+        tickFaceMapView(face, *pg, nothing);
+        framed = 0;
+        tickFaceMapView(face, *pg, aircraft);
+        tickFaceMapView(face, *pg, aircraft);
+        CHECK(framed == 1 && pg->spanDeg == 8.0);
+        pg = restart();
+        tickFaceMapView(face, *pg, aircraft);
+        CHECK(framed == 1 && pg->spanDeg == 8.0);
+        // a view left from before this opening is not a move made in it
+        face = {};
+        pg->spanDeg = 3.0;
+        tickFaceMapView(face, *pg, nothing);
+        tickFaceMapView(face, *pg, nothing);
+        framed = 0;
+        tickFaceMapView(face, *pg, aircraft);
+        CHECK(framed == 1 && pg->spanDeg == 8.0);
+    }
     return testSummary("test_slint_host_kit");
 }

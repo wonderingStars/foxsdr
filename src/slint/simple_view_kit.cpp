@@ -83,23 +83,21 @@ void KitPublisher::faceFrameMap(const std::string& file, bool haveHome, double l
     if (r == nullptr) { return; }
     MapPage* pg = findMapPage(kit_.mapPages(), r->name);
     if (pg == nullptr) { return; }   // the plugin has no map page yet: asked again on the next tick
-    if (faceFramed_ == r->name) { (void)keepMapView(faceHeld_, *pg); return; }   // framed already: its view is remembered, and put back after Stop and Start
-    std::vector<cascade::core::HostTrack> mine;
-    for (const cascade::core::HostTrack& t : kit_.tracks()) { if (t.plugin == r->name) { mine.push_back(t); } }
-    const MapSurface& ms = surfaceFor(r->name);
-    const double aspect = ms.h > 0 ? static_cast<double>(ms.w) / ms.h : 1.6;
-    if (!foxsdr::simpleview::frameFaceView(haveHome, latDeg, lonDeg, mine, aspect, pg->centreLat, pg->centreLon, pg->spanDeg)) { return; }   // nothing to open round yet
-    pg->viewFitted = true;
-    pg->followedId.clear();
-    holdMapView(faceHeld_, *pg);
-    faceFramed_ = r->name;
+    // framed once an opening, its view remembered across Stop and Start (kit_logic tickFaceMapView)
+    tickFaceMapView(faceMap_, *pg, [&](MapPage& p) {
+        std::vector<cascade::core::HostTrack> mine;
+        for (const cascade::core::HostTrack& t : kit_.tracks()) { if (t.plugin == r->name) { mine.push_back(t); } }
+        const MapSurface& ms = surfaceFor(r->name);
+        const double aspect = ms.h > 0 ? static_cast<double>(ms.w) / ms.h : 1.6;
+        return foxsdr::simpleview::frameFaceView(haveHome, latDeg, lonDeg, mine, aspect, p.centreLat, p.centreLon, p.spanDeg);
+    });
 }
 
 void KitPublisher::faceRelease(bool leaving) {
     facePage_.clear();
     faceNewestFirst_.clear();
     outputFilter_ = outputLoan_.giveBack(outputFilter_);   // Standard's decoder output page shows what it showed
-    if (leaving) { faceFramed_.clear(); }
+    if (leaving) { faceMap_ = {}; }   // the next opening frames anew and remembers nothing of this one
     if (faceSort_.held) {
         MapSurface& ms = surfaceFor(faceSort_.plugin);
         ms.sortKey = faceSort_.key;

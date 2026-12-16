@@ -734,6 +734,27 @@ bool keepMapView(HeldMapView& held, MapPage& pg) {
     return true;
 }
 
+void tickFaceMapView(FaceMapView& face, MapPage& pg, const std::function<bool(MapPage&)>& frame) {
+    if (face.settled == pg.plugin) { (void)keepMapView(face.held, pg); return; }
+    if (frame(pg)) {
+        pg.viewFitted = true;
+        pg.followedId.clear();
+        holdMapView(face.held, pg);
+        face.settled = pg.plugin;
+        return;
+    }
+    // nothing to open round yet: remembered all the same
+    if (!keepMapView(face.held, pg)) {
+        holdMapView(face.held, pg);
+        face.opened = face.held;
+        return;
+    }
+    if (face.held.centreLat != face.opened.centreLat || face.held.centreLon != face.opened.centreLon || face.held.spanDeg != face.opened.spanDeg) {
+        pg.viewFitted = true;   // moved or zoomed by hand: neither a later frame nor the map's own first fit moves it
+        face.settled = pg.plugin;
+    }
+}
+
 bool mapDragPans(MapPage& pg) {
     if (pg.followedId.empty()) { return true; }   // nothing followed: the drag moves the map
     pg.followAsk = true;                          // a followed target: the map stays on it and the page asks
