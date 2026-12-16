@@ -398,6 +398,11 @@ int main() {
         const Lang langs[] = {{"", "Map options", "Set RX here", "Layers", "Map"}, {"de", "Karteneinstellungen", "RX hierher setzen", "Ebenen", "Karte"}};
         for (const auto& lang : langs) {
             CHECK(slint::select_bundled_translation(lang.code));
+            {
+                PageTab g = makePage();
+                if (*lang.code) { g.map.j.units = ss("Einheiten: Automatisch"); }
+                ui->set_page(g);
+            }
             for (const float pw : {420.f, 560.f, 700.f, 1024.f}) {
                 if (pw < 500.f && *lang.code) { continue; }   // below the sizes asked for: German's keys alone no longer fit there; the English case is the folding itself
                 const std::string at = std::string(*lang.code ? lang.code : "en") + " " + std::to_string(static_cast<int>(pw));
@@ -440,6 +445,7 @@ int main() {
                 };
                 const auto closed = gather();
                 check(closed, "closed");
+                for (const auto& c : closed) { CHECKV(c.second.x1 <= m->x1 + 1.f, "%s: %s ends at %.0f, past the page's edge %.0f", at.c_str(), c.first.c_str(), c.second.x1, m->x1); }
                 const auto rx = box(lang.rx, Role::Button), layers = box(lang.layers, Role::Button), opts = box(lang.options, Role::Button);
                 CHECKV(rx && layers && opts, "%s: a key of the toolbar is not there", at.c_str());
                 if (!rx || !layers || !opts) { continue; }

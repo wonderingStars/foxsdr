@@ -80,19 +80,28 @@ export component MapJBar inherits Rectangle {
     in property <int> index;
     // the bar is exactly as tall as its rows: a layout left to itself takes the page's spare height and pushes the map away
     height: bar.preferred-height;
+    // "Clear tile cache" takes a line of its own where the keys beside it leave it no room (0.99.122: German at 560 wide drew it half off the window)
+    min-width: 0px;
+    clear-words := Text { x: 0px; y: 0px; width: 0px; height: 0px; visible: false; text: @tr("Clear tile cache"); font-family: Theme.font-ui; font-size: Theme.font-small; accessible-role: none; }
+    property <bool> tight: root.width < 108px + layers-key.preferred-width + replay-key.preferred-width + sessions-key.preferred-width + filter-key.preferred-width + units-key.preferred-width
+        + clear-words.preferred-width;
     bar := VerticalLayout {
     spacing: 4px;
     padding-left: 10px; padding-right: 10px; padding-bottom: 6px;
     HorizontalLayout { spacing: 8px; alignment: start;
-        Key { label: @tr("Layers"); small: true; min-w: 0px; on: root.m.layers-open; tooltip: @tr("Switch the map's layers on and off"); clicked => { MapJEvents.act(root.index, "layers", ""); } }   // not-translated: the host's operation name
-        Key { label: @tr("Replay"); small: true; min-w: 0px; on: root.m.replay.shown; tooltip: @tr("Play back where the targets were"); clicked => { MapJEvents.act(root.index, "replay-bar", ""); } }   // not-translated: the host's operation name
-        Key { label: @tr("Sessions"); small: true; min-w: 0px; on: root.m.session.shown; tooltip: @tr("Play back a kept session of sound and map objects"); clicked => { MapJEvents.act(root.index, "sess-bar", ""); } }   // not-translated: the host's operation name
-        Key { label: @tr("Filter"); small: true; min-w: 0px; on: root.m.filter.shown; tooltip: @tr("Choose which aircraft are shown"); clicked => { MapJEvents.act(root.index, "filter-bar", ""); } }   // not-translated: the host's operation name
-        Key { label: root.m.units; small: true; min-w: 0px; tooltip: @tr("The units the map's words use. Press to change them."); clicked => { MapJEvents.act(root.index, "units", ""); } }   // not-translated: the host's operation name
+        layers-key := Key { label: @tr("Layers"); small: true; min-w: 0px; on: root.m.layers-open; tooltip: @tr("Switch the map's layers on and off"); clicked => { MapJEvents.act(root.index, "layers", ""); } }   // not-translated: the host's operation name
+        replay-key := Key { label: @tr("Replay"); small: true; min-w: 0px; on: root.m.replay.shown; tooltip: @tr("Play back where the targets were"); clicked => { MapJEvents.act(root.index, "replay-bar", ""); } }   // not-translated: the host's operation name
+        sessions-key := Key { label: @tr("Sessions"); small: true; min-w: 0px; on: root.m.session.shown; tooltip: @tr("Play back a kept session of sound and map objects"); clicked => { MapJEvents.act(root.index, "sess-bar", ""); } }   // not-translated: the host's operation name
+        filter-key := Key { label: @tr("Filter"); small: true; min-w: 0px; on: root.m.filter.shown; tooltip: @tr("Choose which aircraft are shown"); clicked => { MapJEvents.act(root.index, "filter-bar", ""); } }   // not-translated: the host's operation name
+        units-key := Key { label: root.m.units; small: true; min-w: 0px; tooltip: @tr("The units the map's words use. Press to change them."); clicked => { MapJEvents.act(root.index, "units", ""); } }   // not-translated: the host's operation name
         Text { text: root.m.status; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
         Rectangle { horizontal-stretch: 1; }
-        Text { text: root.m.cache-text; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
+        if !root.tight : Text { text: root.m.cache-text; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
+        if !root.tight : Key { label: @tr("Clear tile cache"); small: true; min-w: 0px; enabled: root.m.cache-has; tooltip: @tr("Deletes the map tiles kept on disk. Only tiles you have looked at are ever kept."); clicked => { MapJEvents.act(root.index, "cache-clear", ""); } }   // not-translated: the host's operation name
+    }
+    if root.tight : HorizontalLayout { spacing: 8px; alignment: start;
         Key { label: @tr("Clear tile cache"); small: true; min-w: 0px; enabled: root.m.cache-has; tooltip: @tr("Deletes the map tiles kept on disk. Only tiles you have looked at are ever kept."); clicked => { MapJEvents.act(root.index, "cache-clear", ""); } }   // not-translated: the host's operation name
+        Text { text: root.m.cache-text; font-size: Theme.font-hint; color: Theme.dim; vertical-alignment: center; overflow: elide; }
     }
     if root.m.layers-open : VerticalLayout { spacing: 2px;
         Rectangle { height: 44px;      // two rows of switches: a grid left to itself takes the whole page
