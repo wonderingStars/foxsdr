@@ -297,6 +297,8 @@ private:
     unsigned fedRuns_ = 0;
     bool installPending_ = false;
     bool welcome_ = false;
+    bool lookPicked_ = false;                                  // the Look page was pressed in this run
+    void keepLookOnClose();
     bool sheetAsk_ = false;
     bool sheetFix_ = false;
     bool closed_ = false;
