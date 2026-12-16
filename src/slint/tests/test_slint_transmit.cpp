@@ -388,5 +388,49 @@ int main() {
 
     const Frame last = shot();
     last.savePng(shotDir() + "transmit-specimen-final.png");
+
+    // ================= THE CAPTIONS ARE WHOLE (0.99.122, fault F): English where it always was, German, French and Russian uncut =================
+    {
+        ui->set_page_w(560.0f);   // the width the page's window has
+        ui->set_m_open(open);
+        const auto block = [&](const char* id, int side) {
+            Rect r;
+            for (const auto& e : slint::testing::ElementHandle::find_by_element_id(ui, std::string("TransmitPage::") + id)) {
+                if ((e.absolute_position().x >= 600.0f) != (side == 1)) { continue; }
+                const auto p = e.absolute_position();
+                const auto z = e.size();
+                r = Rect{p.x, p.y, z.width, z.height};
+            }
+            return r;
+        };
+        const auto at = [](float a, float b) { return std::fabs(a - b) < 0.05f; };
+        for (const char* lang : {"en", "de", "fr", "ru"}) {   // English first: a bundled language cannot be switched back off in a process
+            const bool english = std::string(lang) == "en";
+            if (!english) { CHECKV(slint::select_bundled_translation(lang), "the %s words are not bundled in this program", lang); }
+            settle(milliseconds(30));
+            const Frame f = shot();
+            f.savePng(shotDir() + "transmit-captions-" + lang + ".png");
+            const Rect radio = block("radiocap", 0), tx = block("txcap", 0), input = block("inputcap", 0), audio = block("audiocap", 0), arm = block("armcap", 0);
+            const Rect addr = block("addr", 0), power = block("powerslot", 0), meter = block("meterslot", 0);
+            const struct { const char* name; Rect r; float need; float floor; } caps[] = {
+                {"radiocap", radio, ui->get_need_radio(), 48.0f}, {"txcap", tx, ui->get_need_tx(), 80.0f}, {"inputcap", input, ui->get_need_input(), 48.0f},
+                {"audiocap", audio, ui->get_need_audio(), 48.0f}, {"armcap", arm, ui->get_need_arm(), 0.0f}};
+            for (const auto& c : caps) {
+                std::printf("  %s %-9s wide %.1f, its words %.1f\n", lang, c.name, c.r.w, c.need);
+                CHECKV(c.r.ok() && c.r.w >= c.need - 0.05f, "%s: %s is %.1f wide, its words need %.1f", lang, c.name, c.r.w, c.need);
+                CHECKV(c.r.w >= c.floor - 0.05f, "%s: %s is narrower than it was: %.1f", lang, c.name, c.r.w);
+            }
+            // what stands beside a caption gives the room: the right end of each row's field, slider and bar is where it was, and they stay usable
+            CHECKV(at(addr.x + addr.w, 340.0f), "%s: the address field ends at %.1f", lang, addr.x + addr.w);
+            CHECKV(at(power.x + power.w, 352.0f) && power.w >= 120.0f, "%s: the power slider is %.1f wide and ends at %.1f", lang, power.w, power.x + power.w);
+            CHECKV(at(meter.x + meter.w, 320.0f) && meter.w >= 120.0f, "%s: the audio bar is %.1f wide and ends at %.1f", lang, meter.w, meter.x + meter.w);
+            if (english) {   // the figures of the page as it was
+                CHECK(at(radio.x, 24.0f) && at(radio.w, 48.0f) && at(addr.x, 80.0f) && at(addr.w, 260.0f));
+                CHECK(at(tx.x, 24.0f) && at(tx.w, 80.0f) && at(power.x, 112.0f) && at(power.w, 240.0f));
+                CHECK(at(input.x, 24.0f) && at(input.w, 48.0f));
+                CHECK(at(audio.x, 24.0f) && at(audio.w, 48.0f) && at(meter.x, 80.0f) && at(meter.w, 240.0f));
+            }
+        }
+    }
     return testSummary("test_slint_transmit");
 }

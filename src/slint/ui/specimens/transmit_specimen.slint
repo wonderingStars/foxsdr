@@ -9,6 +9,7 @@
 // of the window finds them. The models are in-out, the test changes them.
 import { Theme, Skin, Workbench } from "../theme.slint";
 import { ChipTone } from "../chips.slint";
+import { Caption } from "../keys.slint";
 import { TxChoice, TransmitPageModel, TransmitEvents, TransmitPage } from "../transmit_page.slint";
 export { Theme, Skin, Workbench, ChipTone, TxChoice, TransmitPageModel, TransmitEvents }
 
@@ -17,11 +18,24 @@ export component TransmitSpecimen inherits Window {
     height: 700px;
     background: Theme.bg;
 
+    // the caption words unconstrained, to say how wide each has to be in the language in hand
+    probe-radio := Caption { x: 0px; y: 0px; visible: false; label: @tr("RADIO"); }
+    probe-tx := Caption { x: 0px; y: 0px; visible: false; label: @tr("TX POWER"); }
+    probe-input := Caption { x: 0px; y: 0px; visible: false; label: @tr("INPUT"); }
+    probe-audio := Caption { x: 0px; y: 0px; visible: false; label: @tr("AUDIO"); }
+    probe-arm := Caption { x: 0px; y: 0px; visible: false; label: @tr("ARM FOR PLUGINS"); }
+    out property <length> need-radio: probe-radio.preferred-width;
+    out property <length> need-tx: probe-tx.preferred-width;
+    out property <length> need-input: probe-input.preferred-width;
+    out property <length> need-audio: probe-audio.preferred-width;
+    out property <length> need-arm: probe-arm.preferred-width;
+    in property <length> page-w: 580px;
+
     in-out property <TransmitPageModel> m-idle;
     in-out property <TransmitPageModel> m-open;
     out property <bool> idle-ptt-down: idle.ptt-down;
     out property <bool> open-ptt-down: open.ptt-down;
 
-    idle := TransmitPage { x: 10px; y: 10px; width: 580px; height: 660px; model: root.m-idle; }
-    open := TransmitPage { x: 620px; y: 10px; width: 580px; height: 660px; model: root.m-open; }
+    idle := TransmitPage { x: 10px; y: 10px; width: root.page-w; height: 660px; model: root.m-idle; }
+    open := TransmitPage { x: 620px; y: 10px; width: root.page-w; height: 660px; model: root.m-open; }
 }
