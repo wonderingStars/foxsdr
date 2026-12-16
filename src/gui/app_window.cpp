@@ -13468,10 +13468,13 @@ void AppWindow::drawPatchView() {
         // that tall - never under its floor, so a page with no decoder row
         // still has a pane that reads as one.
         const float rowsBottom = ImGui::GetCursorScreenPos().y - ImGui::GetStyle().ItemSpacing.y;
-        const float infoH = std::max(rowsBottom - bandTL.y,
+        // BELOW THE TRANSPORT ROW when the row needs the room (a 1024 x 700 window drew the pane over PRESETS and the status line).
+        const float infoLeft = bandTL.x + pageW - infoW;
+        const float infoTop = patchTransportRight_ + cascade::gui::patch::kPatchPaneGap > infoLeft ? patchTransportBottom_ : bandTL.y;
+        const float infoH = std::max(rowsBottom - infoTop,
                                      cascade::gui::uiscale::px(cascade::gui::patch::kPatchInfoMinH));
-        const ImVec2 infoTL(bandTL.x + pageW - infoW, bandTL.y);
-        ImGui::SetCursorScreenPos(ImVec2(bandTL.x, bandTL.y + infoH + ImGui::GetStyle().ItemSpacing.y));
+        const ImVec2 infoTL(infoLeft, infoTop);
+        ImGui::SetCursorScreenPos(ImVec2(bandTL.x, infoTop + infoH + ImGui::GetStyle().ItemSpacing.y));
         ImGui::Separator();
 
         const ImVec2 avail = ImGui::GetContentRegionAvail();
