@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR stvara vlastiti",
   "FoxSDR may not use this radio yet": "FoxSDR još možda ne smije koristiti ovaj radio",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR treba modul SoapySDR za ovaj radio",
+  "Higher frequencies": "Više frekvencije",
+  "Lower frequencies": "Niže frekvencije",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Za početak pritisnite „Otvori FoxSDR“. Zatim reproducira najjaču postaju koju nađe.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Za početak pritisnite „Otvori FoxSDR“. Priključite radio i on će se sam ponovno testirati.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDR čita frekvenciju i način rada primopredajnika te pomiče vlastito središte i način rada da se podudaraju (panadapter), ili odgovara dnevničkom programu na virtualnom COM priključku. Nikada ne šalje naredbu koja uključuje odašiljač: jedine poruke koje šalje primopredajniku su dva čitanja FA; i MD;.",

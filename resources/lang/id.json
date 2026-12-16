@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR membuat sendiri",
   "FoxSDR may not use this radio yet": "FoxSDR mungkin belum boleh memakai radio ini",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR butuh modul SoapySDR untuk radio ini",
+  "Higher frequencies": "Frekuensi lebih tinggi",
+  "Lower frequencies": "Frekuensi lebih rendah",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Tekan Buka FoxSDR untuk mulai. Lalu diputar stasiun terkuat yang ditemukannya.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Tekan Buka FoxSDR untuk mulai. Colokkan radio dan radio itu diuji lagi dengan sendirinya.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDR membaca frekuensi dan mode transceiver lalu menggeser pusat dan modenya sendiri agar cocok (panadapter), atau menjawab program log pada port COM virtual. FoxSDR tidak pernah mengirim perintah yang menghidupkan pemancar: satu-satunya pesan ke transceiver adalah dua pembacaan FA; dan MD;.",

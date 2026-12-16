@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR izveido savu",
   "FoxSDR may not use this radio yet": "FoxSDR vēl, iespējams, nedrīkst izmantot šo radio",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR šim radio vajadzīgs SoapySDR modulis",
+  "Higher frequencies": "Augstākas frekvences",
+  "Lower frequencies": "Zemākas frekvences",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Lai sāktu, nospiediet “Atvērt FoxSDR”. Pēc tam tiks atskaņota stiprākā atrastā stacija.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Lai sāktu, nospiediet “Atvērt FoxSDR”. Pievienojiet radio, un tas tiks pārbaudīts vēlreiz automātiski.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDR nolasa raiduztvērēja frekvenci un režīmu un pārvieto savu centru un režīmu, lai tie sakristu (panadapter), vai atbild žurnāla programmai virtuālā COM portā. Tas nekad nesūta komandu, kas ieslēgtu raidītāju: vienīgie ziņojumi raiduztvērējam ir divi nolasījumi FA; un MD;.",

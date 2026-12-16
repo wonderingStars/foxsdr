@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR 自行產生",
   "FoxSDR may not use this radio yet": "FoxSDR 目前可能還不能使用這台無線電",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR 需要 SoapySDR 模組才能使用這台無線電",
+  "Higher frequencies": "較高頻率",
+  "Lower frequencies": "較低頻率",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "按「開啟 FoxSDR」開始。然後播放它找到的最強電台。",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "按「開啟 FoxSDR」開始。接上無線電後，它會自動再次測試。",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDR 會讀取收發機的頻率和模式，並移動自己的中心頻率和模式使其相符（全景轉接器），或在虛擬 COM 連接埠上回應紀錄程式。它絕不會傳送使發射機發射的指令：傳給電台的訊息只有兩個讀取指令 FA; 和 MD;。",

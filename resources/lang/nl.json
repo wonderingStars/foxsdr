@@ -1876,6 +1876,8 @@
   "FoxSDR makes its own": "FoxSDR maakt een eigen certificaat",
   "FoxSDR may not use this radio yet": "FoxSDR mag deze radio misschien nog niet gebruiken",
   "FoxSDR needs the SoapySDR module for this radio": "FoxSDR heeft de SoapySDR-module voor deze radio nodig",
+  "Higher frequencies": "Hogere frequenties",
+  "Lower frequencies": "Lagere frequenties",
   "Press Open FoxSDR to start. It then plays the strongest station it finds.": "Druk op ‘FoxSDR openen’ om te beginnen. Daarna speelt het de sterkste zender die het vindt.",
   "Press Open FoxSDR to start. Plug in a radio and it is tested again by itself.": "Druk op ‘FoxSDR openen’ om te beginnen. Sluit een radio aan en die wordt vanzelf opnieuw getest.",
   "FoxSDR reads a transceiver's frequency and mode and moves its own centre and mode to match (a panadapter), or answers a logging program on a virtual COM port. It never sends a command that keys the transmitter: the only messages it sends to a rig are the two reads FA; and MD;.": "FoxSDR leest de frequentie en modus van een zendontvanger en verplaatst zijn eigen midden en modus om overeen te komen (een panadapter), of beantwoordt een logboekprogramma op een virtuele COM-poort. Het stuurt nooit een commando dat de zender inschakelt: de enige berichten naar een zendontvanger zijn de twee leesopdrachten FA; en MD;.",

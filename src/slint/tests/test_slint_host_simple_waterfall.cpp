@@ -387,6 +387,50 @@ void theWheelAndTheArrowKeys() {
     CHECK_NEAR(r4.in.tunedHz, 918000.0, 1.0);
 }
 
+// THE ARROW KEYS (job SG1; owner, 16 Dec: "go forward and back"): half of what the picture shows, to a whole channel, picture, marker and sound together, and they stop at the band's ends.
+void theArrowKeysMoveByHalfThePicture() {
+    for (const bool am : {false, true}) {
+        Controller c(regionFor("GB"));
+        const double start = am ? 909.0e3 : 94.8e6, step = am ? 9000.0 : 100000.0;
+        const double lo = am ? c.region().amLoHz : c.region().fm.loHz, hi = am ? c.region().amHiHz : c.region().fm.hiHz;
+        Radio r(start, 300000.0, am ? kDemodAm : kDemodWfm);
+        r.run(c, 0.5);
+        const double width = c.view().window.widthHz(), at = c.view().vfoPos, was = c.view().window.loHz;
+        const double want = snapChannel(start + width / 2.0, am ? BandKind::Am : BandKind::Fm, c.region());
+        CHECK(want > start + step);
+        CHECK(c.view().canDown && c.view().canUp);
+        r.apply(c.page(1));
+        CHECK_NEAR(c.view().tunedHz, want, 1.0);
+        CHECK_NEAR(c.view().window.widthHz(), width, 1.0);
+        r.run(c, 1.0);
+        CHECK_NEAR(r.in.tunedHz, want, 1.0);        // what is heard is the marker
+        CHECK_NEAR(c.view().tunedHz, want, 1.0);
+        CHECK_NEAR(std::remainder(want - (am ? 531.0e3 : 0.0), step), 0.0, 1.0);
+        if (!am) {   // the picture moved with it and the marker stayed where it was (the AM picture can already be the whole band)
+            CHECK_NEAR(c.view().window.loHz - was, want - start, 1.0);
+            CHECK_NEAR(c.view().vfoPos, at, 0.001);
+        }
+        for (const Mark& m : c.view().marks) { CHECK(std::fabs(m.pos - c.view().window.fracOf(m.hz)) < 1.0e-6 && m.pos >= 0.0 && m.pos <= 1.0); }
+        for (const int dir : {1, -1}) {
+            int presses = 0;
+            while ((dir > 0 ? c.view().canUp : c.view().canDown) && presses < 80) { r.apply(c.page(dir)); r.run(c, 0.6); ++presses; }
+            CHECKV(presses < 80, "%s %d: %d presses", am ? "AM" : "FM", dir, presses);
+            CHECK_NEAR(r.in.tunedHz, dir > 0 ? hi : lo, 1.0);
+            CHECK(c.page(dir).empty());             // no wrap to the other end
+            CHECK(!(dir > 0 ? c.view().canUp : c.view().canDown) && (dir > 0 ? c.view().canDown : c.view().canUp));
+            CHECK(c.view().window.fracOf(r.in.tunedHz) >= 0.0 && c.view().window.fracOf(r.in.tunedHz) <= 1.0);
+        }
+    }
+    // a station found where the picture was is not drawn where the picture now is
+    Controller c(regionFor("GB"));
+    Radio r(94.8e6);
+    r.in.fmStations = {Known{94.6e6, 30.0, "Old", false}};
+    r.run(c, 0.5);
+    CHECK(!c.view().marks.empty());
+    for (int i = 0; i < 4; ++i) { r.apply(c.page(1)); r.run(c, 0.6); }
+    for (const Mark& m : c.view().marks) { CHECKV(m.label != "Old", "the old name is still drawn at %.3f", m.pos); }
+}
+
 void theAmAndFmKeys() {
     Controller c(regionFor("GB"));
     Radio r(94.8e6);
@@ -922,6 +966,7 @@ int main() {
     aDragMovesTheTuning();
     aDragToTheEdgeMovesAlongTheBand();
     theWheelAndTheArrowKeys();
+    theArrowKeysMoveByHalfThePicture();
     theAmAndFmKeys();
     aBandKeyTakesTheStrongestFound();
     aRadioWithoutAm();
