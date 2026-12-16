@@ -85,11 +85,12 @@ public:
             return clearNow(true);
         }
         if (got > 0) {
+            const bool wasSilent = silent_;
             open_ = false;
             silent_ = false;
             recovered = true;
             backAt_ = Clock::now();
-            if (silent_) {
+            if (wasSilent) {
                 core::diagWarnf("%s: %s; the pipe was cleared and samples are back after %lld ms", tag_, first_.c_str(), msSince(since_));
             } else {
                 core::diagWarnf("%s: a read failed (%s); the pipe was cleared and samples are back after %lld ms", tag_, first_.c_str(), msSince(since_));

@@ -41,6 +41,13 @@ bool isSddcPid(std::uint16_t pid) {
     return pid == rx888::kPidBootloader || pid == rx888::kPidStreamer;
 }
 
+// A saved choice names a radio by its whole serial or by the end of it.
+bool serialMatches(const std::string& have, const std::string& want) {
+    const std::string h = lowered(have);
+    const std::string w = lowered(want);
+    return h.size() >= w.size() && h.compare(h.size() - w.size(), w.size(), w) == 0;
+}
+
 // The sentence BOTH transports report for a control transfer that ran out of
 // time (winusb_device.cpp and usbfs_device.cpp; tests/test_winusb_abandon.cpp
 // holds the first). The interface has no error code to ask instead.
@@ -574,17 +581,30 @@ bool Rx888Source::uploadFirmwareLocked(cascade::usb::UsbDevice& boot) {
     return true;
 }
 
-bool Rx888Source::awaitStreamer(cascade::usb::UsbDeviceInfo& out, std::string& error) {
+bool Rx888Source::awaitStreamer(const std::string& wantSerial,
+                                const std::vector<std::string>& runningBefore,
+                                cascade::usb::UsbDeviceInfo& out, std::string& error) {
     const auto deadline = std::chrono::steady_clock::now() + kFirmwareReenumerateBudget;
-    bool sawBootloader = false;
+    bool bootloaderStillThere = false;
+    bool anotherRadioCameBack = false;
     for (;;) {
+        // WHAT THE LAST LOOK SHOWED, not any look: the first one can come before the
+        // jumped bootloader has left the bus, and one sighting of it then would tell a
+        // person whose second identity is unbound to unplug the radio instead.
+        bootloaderStillThere = false;
         for (const cascade::usb::UsbDeviceInfo& d : listDevices()) {
             if (d.vid != rx888::kUsbVid) { continue; }
             if (d.pid == rx888::kPidStreamer) {
-                out = d;
-                return true;
+                if (wantSerial.empty() || serialMatches(d.serial, wantSerial)) {
+                    out = d;
+                    return true;
+                }
+                if (std::find(runningBefore.begin(), runningBefore.end(), d.path) ==
+                    runningBefore.end()) {
+                    anotherRadioCameBack = true;
+                }
             }
-            if (d.pid == rx888::kPidBootloader) { sawBootloader = true; }
+            if (d.pid == rx888::kPidBootloader) { bootloaderStillThere = true; }
         }
         if (std::chrono::steady_clock::now() >= deadline) { break; }
         std::this_thread::sleep_for(kFirmwarePollInterval);
@@ -593,7 +613,10 @@ bool Rx888Source::awaitStreamer(cascade::usb::UsbDeviceInfo& out, std::string& e
     // different: still a bootloader means the image did not take, and
     // nothing at all means the device came back under an identity Windows
     // has not been told to give WinUSB.
-    if (sawBootloader) {
+    if (anotherRadioCameBack) {
+        // The bootloader that stood in was a different radio from the one asked for.
+        error = "no RX888 with serial " + wantSerial + " is connected";
+    } else if (bootloaderStillThere) {
         error =
             "the RX888 is still in its bootloader after the firmware was sent; unplug it, plug it "
             "back in and try again";
@@ -614,7 +637,7 @@ std::vector<cascade::usb::UsbDeviceInfo> Rx888Source::listDevices() {
 // --- open / close ---------------------------------------------------------
 
 bool Rx888Source::resolveDevice(const std::string& args, cascade::usb::UsbDeviceInfo& out,
-                                std::string& error) {
+                                std::string& standInFor, std::string& error) {
     std::vector<cascade::usb::UsbDeviceInfo> ours;
     for (const cascade::usb::UsbDeviceInfo& d : listDevices()) {
         // Keep only the SDDC family: a caller may hand us a list from a wider
@@ -629,14 +652,27 @@ bool Rx888Source::resolveDevice(const std::string& args, cascade::usb::UsbDevice
 
     const std::string serial = argValue(args, "serial");
     if (!serial.empty()) {
-        const std::string want = lowered(serial);
+        const cascade::usb::UsbDeviceInfo* waiting = nullptr;
+        int waitingCount = 0;
         for (const cascade::usb::UsbDeviceInfo& d : ours) {
-            const std::string have = lowered(d.serial);
-            if (have == want || (have.size() >= want.size() &&
-                                 have.compare(have.size() - want.size(), want.size(), want) == 0)) {
+            if (serialMatches(d.serial, serial)) {
                 out = d;
                 return true;
             }
+            if (d.pid == rx888::kPidBootloader) {
+                waiting = &d;
+                ++waitingCount;
+            }
+        }
+        // NOT LISTED, BUT ONE RADIO IS WAITING FOR ITS FIRMWARE. The serial saved for a
+        // radio is the one its running firmware reported; after a power cycle it is a
+        // bootloader again, with Cypress's serial, and the saved one is nowhere on the
+        // bus until the image is sent. Exactly one bootloader stands in, and only the
+        // asked-for serial is accepted when it comes back. With two, nothing says which.
+        if (waitingCount == 1) {
+            out = *waiting;
+            standInFor = serial;
+            return true;
         }
         error = "no RX888 with serial " + serial + " is connected";
         return false;
@@ -674,7 +710,8 @@ bool Rx888Source::open(const std::string& args) {
 
     cascade::usb::UsbDeviceInfo info;
     std::string error;
-    if (!resolveDevice(args, info, error)) {
+    std::string standInFor;   // not empty: a bootloader stands in for this serial
+    if (!resolveDevice(args, info, standInFor, error)) {
         setError(error);
         return false;
     }
@@ -700,14 +737,23 @@ bool Rx888Source::open(const std::string& args) {
         // THE WHOLE REASON THIS DRIVER CARRIES A FIRMWARE. Nothing below this
         // point exists on a bootloader: no bulk endpoint, no vendor requests,
         // no ADC.
+        // The radios already running, noted before the upload: one that appears beside
+        // them afterwards is the one that was just loaded.
+        std::vector<std::string> runningBefore;
+        for (const cascade::usb::UsbDeviceInfo& d : listDevices()) {
+            if (d.vid == rx888::kUsbVid && d.pid == rx888::kPidStreamer) {
+                runningBefore.push_back(d.path);
+            }
+        }
         if (!uploadFirmwareLocked(*dev)) { return false; }
         dev.reset();  // the bootloader has gone; its handle is worthless
         cascade::usb::UsbDeviceInfo streamer;
-        if (!awaitStreamer(streamer, error)) {
+        if (!awaitStreamer(standInFor, runningBefore, streamer, error)) {
             setError(error);
             return false;
         }
-        // DELIBERATELY NOT MATCHED AGAINST THE ARGS STRING. The serial a
+        // NOT MATCHED AGAINST THE ARGS STRING when this bootloader was the choice
+        // (awaitStreamer matches only when it stood in for a saved serial): The serial a
         // bootloader reports is Cypress's and the one the running firmware
         // reports is the SDDC image's, so "the same radio" cannot be decided
         // by comparing them across the upload. With one radio on the bus this

@@ -1618,6 +1618,39 @@ int main() {
         fake->ensureError = "this radio's USB layout could not be read, so its streaming alternate setting was not checked";
         CHECK(src.open(""));   // could not look: not a verdict about the radio, so the open goes on and start decides
         CHECK(src.isOpen());
+        CHECK(fake->altCalls().empty());   // ... and a transport that says why is not second-guessed
+        src.closeDevice();
+    }
+
+    // =====================================================================
+    // A TRANSPORT THAT DOES NOT READ DESCRIPTORS (Linux). The setting the
+    // radio starts in has no endpoints at all, so queueing the first read
+    // fails ("No such file or directory", field reports from two Linux
+    // installs, 0.99.116). libmirisdr selects alternate setting 3 for bulk;
+    // so does this driver when the transport cannot say.
+    // =====================================================================
+    {
+        MiriSdrSource src;
+        FakeMiriSdrUsb* fake = attachFake(src);
+        fake->transportCannotSay = true;
+        fake->streamAltRequired = 3;
+        {
+            std::vector<int> ramp(252 * 2);
+            for (std::size_t i = 0; i < ramp.size(); ++i) { ramp[i] = static_cast<int>(i) - 200; }
+            fake->queueBulk(pack16(ramp));
+        }
+        CHECK(src.open(""));
+        CHECK(fake->currentAlt() == 3);
+        CHECK(fake->altCalls().size() == 1);
+        CHECK(src.start());
+        CHECK(src.running());
+        std::size_t total = 0;
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(3);
+        while (total == 0 && std::chrono::steady_clock::now() < deadline) {
+            std::complex<float> chunk[512];
+            total += src.read(chunk, 512);
+        }
+        CHECK(total > 0);
         src.closeDevice();
     }
 

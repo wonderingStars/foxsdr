@@ -575,7 +575,10 @@ private:
     // bootloader and jumps to it; awaitStreamer polls the transport's list
     // until the device comes back, bounded by kFirmwareReenumerateBudget.
     bool uploadFirmwareLocked(cascade::usb::UsbDevice& boot);
-    bool awaitStreamer(cascade::usb::UsbDeviceInfo& out, std::string& error);
+    // wantSerial empty: the bootloader was the choice and the first radio listed is taken.
+    // Not empty: it stood in for that serial and no other is accepted.
+    bool awaitStreamer(const std::string& wantSerial, const std::vector<std::string>& runningBefore,
+                       cascade::usb::UsbDeviceInfo& out, std::string& error);
 
     std::vector<cascade::usb::UsbDeviceInfo> listDevices();
 
@@ -609,7 +612,7 @@ private:
     void setName(std::string n);
 
     bool resolveDevice(const std::string& args, cascade::usb::UsbDeviceInfo& out,
-                       std::string& error);
+                       std::string& standInFor, std::string& error);
 
     mutable std::mutex devMutex_;
 

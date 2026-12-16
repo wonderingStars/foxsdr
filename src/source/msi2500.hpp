@@ -387,6 +387,11 @@ constexpr double kBlocksPerSecond = 24000.0;
 // The reference fills its bulk transfers from endpoint 1 IN (sync.c, async.c).
 constexpr std::uint8_t kRxEndpoint = 0x81;
 
+// The alternate setting of interface 0 whose 0x81 is bulk. The setting the device starts
+// in has no endpoints; libmirisdr selects this one for bulk transfers. Used only where the
+// transport cannot read the descriptors and find it for itself (Linux, usbfs).
+constexpr std::uint8_t kBulkAlternateSetting = 3;
+
 // Sixty-four blocks a transfer. A multiple of 1024 so blocks never straddle a
 // transfer, and therefore a multiple of the 512 WinUSB requires. At the fixed
 // 24000 blocks a second that is 2.67 ms of signal WHATEVER the rate, which is

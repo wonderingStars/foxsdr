@@ -141,8 +141,16 @@ public:
     int ensureCalls() const { return ensureCalls_.load(); }
     // The transport cannot stream the radio (review of 98aa57e2, finding B): ensureStreamingSetting answers false with this lastError().
     std::string ensureError;
+    // The Linux transport: it does not look at the descriptors at all, so the
+    // answer is false with nothing to say (usb_device.hpp's default).
+    bool transportCannotSay = false;
     bool ensureStreamingSetting(std::uint8_t) override {
         ensureCalls_.fetch_add(1);
+        if (transportCannotSay) {
+            std::lock_guard<std::mutex> lk(mutex_);
+            lastError_.clear();
+            return false;
+        }
         if (!ensureError.empty()) {
             std::lock_guard<std::mutex> lk(mutex_);
             lastError_ = ensureError;
