@@ -478,5 +478,34 @@ int main() {
         ui->set_torn_mode(false);
     }
 
+    // THE EMPTY LIST IN A LOW PAGE (0.99.122, UT1): "No targets. ..." was cut after its first line by the note under the list. The sentence is whole wherever the list's row can hold it;
+    // the note gives way, and is back where there is room for both.
+    {
+        ui->set_torn_mode(false);
+        PageTab t = makePage();
+        t.map.list_footnote = ss("Distance and bearing need the RX position above.");
+        t.map.list_rows = modelOf(std::vector<TableRow>{});
+        t.map.list_columns = modelOf(std::vector<slint::SharedString>{ss("CALLSIGN"), ss("ID"), ss("NOTE")});
+        t.map.list_widths = modelOf(std::vector<float>{100.f, 90.f, 60.f});
+        ui->set_page(t);
+        const std::string sentence = "No targets. Decoded aircraft, ships and stations appear here.";
+        int without = 0, with = 0;
+        for (float ph = 130.f; ph <= 460.f; ph += 5.f) {
+            show(664.f, ph);
+            const auto map = find("Map");
+            const auto words = find(sentence, Role::Text);
+            const auto note = find("Distance and bearing need the RX position above.", Role::Text);
+            if (map.empty() || map[0].size().height < 90.f) { continue; }
+            const float rowBottom = map[0].absolute_position().y + map[0].size().height;
+            CHECKV(words.size() == 1, "low page %.0f: the empty sentence is there %d times", ph, static_cast<int>(words.size()));
+            if (words.empty()) { continue; }
+            const float bottom = words[0].absolute_position().y + words[0].size().height;
+            const float limit = note.empty() ? rowBottom : note[0].absolute_position().y;
+            CHECKV(bottom <= limit + 0.5f, "low page %.0f (row %.0f high): the sentence ends at %.0f, past %s at %.0f", ph, map[0].size().height, bottom, note.empty() ? "the row's end" : "the note", limit);
+            (note.empty() ? without : with) += 1;
+        }
+        CHECKV(without > 0 && with > 0, "low page: the note gave way %d times and stayed %d times", without, with);
+    }
+
     return testSummary("test_slint_map_page");
 }

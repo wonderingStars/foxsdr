@@ -803,13 +803,24 @@ export component PageBody inherits Rectangle {
                                 clicked => { MapJEvents.act(root.index, "cols-reset", ""); } }   // not-translated: the host's operation name
                         }
                     }
-                    Table { vertical-stretch: 1; columns: root.page.map.list-columns; rows: root.page.map.list-rows; column-widths: root.page.map.list-widths; empty-text: @tr("No targets. Decoded aircraft, ships and stations appear here.");
+                    // THE LIST, AND WHILE IT IS EMPTY THE NOTE UNDER IT (0.99.122, UT1: the empty sentence was cut after its first line by the note). The sentence keeps its full height: the note stands under it
+                    // only where there is room for both, and gives way where there is not.
+                    box := Rectangle { vertical-stretch: 1;
+                        property <bool> takes-note: root.page.map.list-rows.length == 0 && !root.page.map.card-shown && root.page.map.list-footnote != "" && !root.bare;
+                        sentence := Text { x: 0px; y: 0px; width: max(1px, parent.width - 24px); height: 0px; visible: false; text: @tr("No targets. Decoded aircraft, ships and stations appear here."); font-family: Theme.font-ui; font-size: Theme.font-small; wrap: word-wrap; accessible-role: none; }
+                        words := Text { x: 0px; y: 0px; width: parent.width; height: 0px; visible: false; text: root.page.map.list-footnote; font-size: Theme.font-hint; wrap: word-wrap; accessible-role: none; }
+                        property <length> note-h: words.preferred-height;
+                        // 22 px of headings, 6 px above the sentence, 4 px between it and the note
+                        property <bool> note-shown: self.takes-note && self.height - self.note-h - 4px >= 22px + 6px + sentence.preferred-height;
+                        Table { x: 0px; y: 0px; width: parent.width; height: parent.height - (box.note-shown ? box.note-h + 4px : 0px); columns: root.page.map.list-columns; rows: root.page.map.list-rows; column-widths: root.page.map.list-widths; empty-text: @tr("No targets. Decoded aircraft, ships and stations appear here.");
                         clicked(r) => { root.map-list-clicked(root.index, r); } row-pressed(r) => { root.map-list-double-clicked(root.index, r); } }
+                        if box.note-shown : Text { x: 0px; y: parent.height - self.height; width: parent.width; height: box.note-h; text: root.page.map.list-footnote; font-size: Theme.font-hint; color: Theme.dim; wrap: word-wrap; }
+                    }
                     if root.page.map.card-shown && !root.hide-card : TargetDetails { heading: root.page.map.card.heading; chip: root.page.map.card.chip; lamp: root.page.map.card.lamp; lines: root.page.map.card.lines; gone: root.page.map.card.gone;
                         can-go: root.page.map.card.can-go; following: root.page.map.card.following; show-close: true;
                         photo: root.page.map.card.photo; photo-ready: root.page.map.card.photo-ready; photo-fetching: root.page.map.card.photo-fetching; photo-credit: root.page.map.card.photo-credit;
                         go-clicked => { KitEvents.decode-details-go(); } follow-clicked => { KitEvents.decode-details-follow(); } close-clicked => { KitEvents.map-card-close(root.index); } photo-clicked => { KitEvents.details-photo-clicked(); } }
-                    if root.page.map.list-footnote != "" && !root.bare : Text { text: root.page.map.list-footnote; font-size: Theme.font-hint; color: Theme.dim; wrap: word-wrap; horizontal-stretch: 1; }
+                    if root.page.map.list-footnote != "" && !root.bare && !box.takes-note : Text { text: root.page.map.list-footnote; font-size: Theme.font-hint; color: Theme.dim; wrap: word-wrap; horizontal-stretch: 1; }
                 }
                 // THE DIVIDER (MAP FOCUS): 6 px between the list and the map. The list's width follows the pointer from the press (absolute pointer x, not "current width plus this move", which compounds when
                 // the divider moves under the pointer): 0 hides the list, half the row is the most; a double-click puts it back at 260 px.
