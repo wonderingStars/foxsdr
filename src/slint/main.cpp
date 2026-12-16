@@ -1381,7 +1381,7 @@ int main(int argc, char** argv) {
         const bool running = (state.flags & FOXAPI_RX_RUNNING) != 0;
         switch (bank) {
             case 0:
-                add(0, FOX_TR_NOOP("Patch"), (state.flags & FOXAPI_RX_PATCH_RUNNING) ? "PATCH RUNNING" : "RECEIVER VIEW", (state.flags & FOXAPI_RX_PATCH_RUNNING) ? ChipTone::Warn : ChipTone::Neutral);
+                add(0, FOX_TR_NOOP("Patch"), (state.flags & FOXAPI_RX_PATCH_RUNNING) ? cascade::i18n::tr("PATCH RUNNING") : cascade::i18n::tr("RECEIVER VIEW"), (state.flags & FOXAPI_RX_PATCH_RUNNING) ? ChipTone::Warn : ChipTone::Neutral);
                 add(1, FOX_TR_NOOP("Source"), (state.flags & FOXAPI_RX_DEVICE_OPEN) ? lower(state.deviceName).find("rtl") != std::string::npos ? "RTL-SDR" : "OPEN" : "GENERATOR", (state.flags & FOXAPI_RX_DEVICE_OPEN) ? ChipTone::Good : ChipTone::Neutral);
                 add(2, FOX_TR_NOOP("Radio"), modeName(state.demodMode), ChipTone::Warn);
                 add(3, FOX_TR_NOOP("Audio filters"), (state.flags & (FOXAPI_RX_NR | FOXAPI_RX_NOTCH | FOXAPI_RX_AUTO_NOTCH)) ? "ON" : "OFF", (state.flags & (FOXAPI_RX_NR | FOXAPI_RX_NOTCH | FOXAPI_RX_AUTO_NOTCH)) ? ChipTone::Good : ChipTone::Neutral);
@@ -1450,14 +1450,14 @@ int main(int argc, char** argv) {
     };
     const auto displayBlock = [&](std::vector<MenuEntry>& e) {
         e.push_back(entry(MenuItemKind::Separator, 0, ""));
-        e.push_back(entry(MenuItemKind::Heading, 300, "Display"));
-        e.push_back(entry(MenuItemKind::Radio, 301, "Range: Automatic", "", !rangeManual));
-        e.push_back(entry(MenuItemKind::Radio, 302, "Range: Manual", "", rangeManual));
-        e.push_back(entry(MenuItemKind::Heading, 0, ("Floor " + fmt("%.0f dB", state.dbMin)).c_str()));
-        e.push_back(entry(MenuItemKind::Slider, 303, "Floor", "", false, rangeManual, static_cast<float>(std::clamp((state.dbMin + 160.0) / 140.0, 0.0, 1.0))));
-        e.push_back(entry(MenuItemKind::Heading, 0, ("Ceiling " + fmt("%.0f dB", state.dbMax)).c_str()));
-        e.push_back(entry(MenuItemKind::Slider, 304, "Ceiling", "", false, rangeManual, static_cast<float>(std::clamp((state.dbMax + 100.0) / 120.0, 0.0, 1.0))));
-        e.push_back(entry(MenuItemKind::Item, 305, "Reset display to defaults"));
+        e.push_back(entry(MenuItemKind::Heading, 300, cascade::i18n::tr("Display")));
+        e.push_back(entry(MenuItemKind::Radio, 301, cascade::i18n::tr("Range: Automatic"), "", !rangeManual));
+        e.push_back(entry(MenuItemKind::Radio, 302, cascade::i18n::tr("Range: Manual"), "", rangeManual));
+        e.push_back(entry(MenuItemKind::Heading, 0, (std::string(cascade::i18n::tr("Floor")) + " " + fmt("%.0f dB", state.dbMin)).c_str()));
+        e.push_back(entry(MenuItemKind::Slider, 303, cascade::i18n::tr("Floor"), "", false, rangeManual, static_cast<float>(std::clamp((state.dbMin + 160.0) / 140.0, 0.0, 1.0))));
+        e.push_back(entry(MenuItemKind::Heading, 0, (std::string(cascade::i18n::tr("Ceiling")) + " " + fmt("%.0f dB", state.dbMax)).c_str()));
+        e.push_back(entry(MenuItemKind::Slider, 304, cascade::i18n::tr("Ceiling"), "", false, rangeManual, static_cast<float>(std::clamp((state.dbMax + 100.0) / 120.0, 0.0, 1.0))));
+        e.push_back(entry(MenuItemKind::Item, 305, cascade::i18n::tr("Reset display to defaults")));
     };
     const auto abBlock = [&](std::vector<MenuEntry>& e) {   // lane B (S21): the A and B measurement markers, set where the menu was opened
         e.push_back(entry(MenuItemKind::Separator, 0, ""));
@@ -1470,36 +1470,36 @@ int main(int argc, char** argv) {
         menuKind = kind;
         switch (kind) {
             case MenuKind::Counter:
-                e.push_back(entry(MenuItemKind::Heading, 0, "TUNED - HERTZ"));
-                e.push_back(entry(MenuItemKind::Checked, 101, "Enlarge figures", "", duties.interfaceHalf().counterScale >= 2));
-                e.push_back(entry(MenuItemKind::Checked, 102, "Normal size", "", duties.interfaceHalf().counterScale < 2));
-                e.push_back(entry(MenuItemKind::Checked, 103, "Show tuner switches", "", showNudges));
-                e.push_back(entry(MenuItemKind::Heading, 0, "Counter face"));
-                e.push_back(entry(MenuItemKind::Radio, 111, "Nixie tubes", "", face == Face::Nixie));
-                e.push_back(entry(MenuItemKind::Radio, 112, "Neon", "", face == Face::Drum));
-                e.push_back(entry(MenuItemKind::Radio, 113, "Plain", "", face == Face::Plain));
+                e.push_back(entry(MenuItemKind::Heading, 0, cascade::i18n::tr("TUNED - HERTZ")));
+                e.push_back(entry(MenuItemKind::Checked, 101, cascade::i18n::tr("Enlarge figures"), "", duties.interfaceHalf().counterScale >= 2));
+                e.push_back(entry(MenuItemKind::Checked, 102, cascade::i18n::tr("Normal size"), "", duties.interfaceHalf().counterScale < 2));
+                e.push_back(entry(MenuItemKind::Checked, 103, cascade::i18n::tr("Show tuner switches"), "", showNudges));
+                e.push_back(entry(MenuItemKind::Heading, 0, cascade::i18n::tr("Counter face")));
+                e.push_back(entry(MenuItemKind::Radio, 111, cascade::i18n::tr("Nixie tubes"), "", face == Face::Nixie));
+                e.push_back(entry(MenuItemKind::Radio, 112, cascade::i18n::tr("Neon"), "", face == Face::Drum));
+                e.push_back(entry(MenuItemKind::Radio, 113, cascade::i18n::tr("Plain"), "", face == Face::Plain));
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
-                e.push_back(entry(MenuItemKind::Checked, 104, "Enlarge every reading", "", duties.interfaceHalf().readingsScale > 1.0f));
+                e.push_back(entry(MenuItemKind::Checked, 104, cascade::i18n::tr("Enlarge every reading"), "", duties.interfaceHalf().readingsScale > 1.0f));
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
-                e.push_back(entry(MenuItemKind::Item, 105, "Copy frequency", fmt("%.6f MHz", state.tunedHz / 1e6).c_str()));
-                e.push_back(entry(MenuItemKind::Item, 106, "Paste frequency", "", false, foxsdr::slintgaps::pasteFrequencyOffered(clipGet())));   // (drive fixes 2, item 5: it was `!!clipGet().empty()`, offered only while the clipboard was empty)
+                e.push_back(entry(MenuItemKind::Item, 105, cascade::i18n::tr("Copy frequency"), fmt("%.6f MHz", state.tunedHz / 1e6).c_str()));
+                e.push_back(entry(MenuItemKind::Item, 106, cascade::i18n::tr("Paste frequency"), "", false, foxsdr::slintgaps::pasteFrequencyOffered(clipGet())));   // (drive fixes 2, item 5: it was `!!clipGet().empty()`, offered only while the clipboard was empty)
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
-                e.push_back(entry(MenuItemKind::Checked, 107, "Lock the tuning step", "", laneC.stepLocked()));
-                e.push_back(entry(MenuItemKind::Checked, 108, "Delta lock", "", laneC.deltaOn(workspace.selectedRadio())));
+                e.push_back(entry(MenuItemKind::Checked, 107, cascade::i18n::tr("Lock the tuning step"), "", laneC.stepLocked()));
+                e.push_back(entry(MenuItemKind::Checked, 108, cascade::i18n::tr("Delta lock"), "", laneC.deltaOn(workspace.selectedRadio())));
                 break;
             case MenuKind::Trace:
-                e.push_back(entry(MenuItemKind::Checked, 201, "Normal", "", traceMode == 0));
-                e.push_back(entry(MenuItemKind::Checked, 202, "Peak hold", "", traceMode == 1));
-                e.push_back(entry(MenuItemKind::Checked, 203, "Average", "", traceMode == 2));
+                e.push_back(entry(MenuItemKind::Checked, 201, cascade::i18n::tr("Normal"), "", traceMode == 0));
+                e.push_back(entry(MenuItemKind::Checked, 202, cascade::i18n::tr("Peak hold"), "", traceMode == 1));
+                e.push_back(entry(MenuItemKind::Checked, 203, cascade::i18n::tr("Average"), "", traceMode == 2));
                 e.push_back(entry(MenuItemKind::Checked, 206, std::string(cascade::i18n::tr("Persistence")).c_str(), "", traceMode == 3));
                 e.push_back(entry(MenuItemKind::Checked, 207, std::string(cascade::i18n::tr("Min hold")).c_str(), "", traceMode == 4));   // lane B (S5)
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
-                e.push_back(entry(MenuItemKind::Item, 204, "Reset trace", "", false, traceMode != 0));
-                e.push_back(entry(MenuItemKind::Heading, 0, "Average length"));
+                e.push_back(entry(MenuItemKind::Item, 204, cascade::i18n::tr("Reset trace"), "", false, traceMode != 0));
+                e.push_back(entry(MenuItemKind::Heading, 0, cascade::i18n::tr("Average length")));
                 {
                     const std::array<std::pair<const char*, double>, 7> presets{{{"100 ms", 0.1}, {"200 ms", 0.2}, {"500 ms", 0.5}, {"1 s", 1.0}, {"2 s", 2.0}, {"5 s", 5.0}, {"10 s", 10.0}}};
                     for (std::size_t i = 0; i < presets.size(); ++i) { e.push_back(entry(MenuItemKind::Radio, 211 + static_cast<int>(i), presets[i].first, "", std::fabs(averageLengthS - presets[i].second) < 1e-9)); }
-                    e.push_back(entry(MenuItemKind::Slider, 218, "Average length", "", false, true, static_cast<float>(std::clamp(std::log(averageLengthS / 0.05) / std::log(200.0), 0.0, 1.0))));
+                    e.push_back(entry(MenuItemKind::Slider, 218, cascade::i18n::tr("Average length"), "", false, true, static_cast<float>(std::clamp(std::log(averageLengthS / 0.05) / std::log(200.0), 0.0, 1.0))));
                 }
                 e.push_back(entry(MenuItemKind::Heading, 0, std::string(cascade::i18n::tr("Persistence decay")).c_str()));
                 e.push_back(entry(MenuItemKind::Radio, 221, std::string(cascade::i18n::tr("Fast")).c_str(), "", persistenceDecayIdx == 0));
@@ -1532,26 +1532,26 @@ int main(int argc, char** argv) {
                     const ViewWindow v = currentView();
                     if (std::fabs(fracOf(lists.markers[i].hz, v.centreHz, v.spanHz) - fracOf(menuHz, v.centreHz, v.spanHz)) * selected().plot.w <= 6.0) { menuMarkerNear = static_cast<int>(i); break; }
                 }
-                e.push_back(entry(MenuItemKind::Item, 401, "Drop marker here", fmt("%.3f MHz", menuHz / 1e6).c_str(), false, menuHz > 0 && lists.markers.size() < 200));
-                if (menuMarkerNear >= 0) { e.push_back(entry(MenuItemKind::Item, 402, ("Remove marker M" + std::to_string(lists.markers[static_cast<std::size_t>(menuMarkerNear)].id)).c_str())); }
+                e.push_back(entry(MenuItemKind::Item, 401, cascade::i18n::tr("Drop marker here"), fmt("%.3f MHz", menuHz / 1e6).c_str(), false, menuHz > 0 && lists.markers.size() < 200));
+                if (menuMarkerNear >= 0) { e.push_back(entry(MenuItemKind::Item, 402, cascade::core::formatText(cascade::i18n::tr("Remove marker M%d"), static_cast<int>(lists.markers[static_cast<std::size_t>(menuMarkerNear)].id)).c_str())); }
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
-                e.push_back(entry(MenuItemKind::Item, 403, "List markers...", std::to_string(lists.markers.size()).c_str()));
-                e.push_back(entry(MenuItemKind::Item, 404, "Copy markers to clipboard", "", false, !lists.markers.empty()));
-                e.push_back(entry(MenuItemKind::Submenu, 405, "Clear all markers", "", false, !lists.markers.empty()));
+                e.push_back(entry(MenuItemKind::Item, 403, cascade::i18n::tr("List markers..."), std::to_string(lists.markers.size()).c_str()));
+                e.push_back(entry(MenuItemKind::Item, 404, cascade::i18n::tr("Copy markers to clipboard"), "", false, !lists.markers.empty()));
+                e.push_back(entry(MenuItemKind::Submenu, 405, cascade::i18n::tr("Clear all markers"), "", false, !lists.markers.empty()));
                 abBlock(e);
                 displayBlock(e);
                 break;
             }
             case MenuKind::MarkerClear:
-                e.push_back(entry(MenuItemKind::Item, 406, ("Yes, remove all " + std::to_string(lists.markers.size())).c_str()));
+                e.push_back(entry(MenuItemKind::Item, 406, cascade::core::formatText(cascade::i18n::tr("Yes, remove all %zu"), lists.markers.size()).c_str()));
                 break;
             case MenuKind::TuneStep: {
-                e.push_back(entry(MenuItemKind::Heading, 0, "Tune step"));
+                e.push_back(entry(MenuItemKind::Heading, 0, cascade::i18n::tr("Tune step")));
                 for (std::size_t i = 0; i < kTuneSteps.size(); ++i) { e.push_back(entry(MenuItemKind::Radio, 501 + static_cast<int>(i), kTuneSteps[i].first, "", std::fabs(tuneStepHz - kTuneSteps[i].second) < 1e-9)); }
                 break;
             }
             case MenuKind::Modes:   // the compact strip's picker: the eight modes as radio items
-                e.push_back(entry(MenuItemKind::Heading, 0, "Mode"));
+                e.push_back(entry(MenuItemKind::Heading, 0, cascade::i18n::tr("Mode")));
                 for (int m = 0; m < 8; ++m) { e.push_back(entry(MenuItemKind::Radio, 701 + m, modeName(demodOfIndex(m)), "", modeIndex(state.demodMode) == m)); }
                 break;
             case MenuKind::App:   // the top-level menu: About FoxSDR holds the AboutSlint widget the licence requires
@@ -1565,8 +1565,8 @@ int main(int argc, char** argv) {
                 e.push_back(entry(MenuItemKind::Item, 605, "Help: the manual"));
                 e.push_back(entry(MenuItemKind::Item, 606, "Keyboard shortcuts", "Shift F1"));
                 e.push_back(entry(MenuItemKind::Item, 607, "Recordings..."));
-                e.push_back(entry(MenuItemKind::Item, 650, "Sky positions..."));          // screen lane J
-                e.push_back(entry(MenuItemKind::Item, 651, "Antenna calculator..."));     // screen lane J
+                e.push_back(entry(MenuItemKind::Item, 650, cascade::i18n::tr("Sky positions...")));          // screen lane J
+                e.push_back(entry(MenuItemKind::Item, 651, cascade::i18n::tr("Antenna calculator...")));     // screen lane J
                 e.push_back(entry(MenuItemKind::Separator, 0, ""));
                 e.push_back(entry(MenuItemKind::Item, 604, "Quit"));
                 break;
@@ -3009,7 +3009,7 @@ int main(int argc, char** argv) {
     ui->on_marker_hovered([&](int i) {
         if (i >= 0 && i < static_cast<int>(lists.markers.size())) {
             const auto& m = lists.markers[static_cast<std::size_t>(i)];
-            ui->set_marker_tooltip(ss("M" + std::to_string(m.id) + " " + fmtMHz(m.hz) + (m.note.empty() ? "" : " \xC2\xB7 " + m.note) + " \xC2\xB7 right-click to remove"));
+            ui->set_marker_tooltip(ss("M" + std::to_string(m.id) + " " + fmtMHz(m.hz) + (m.note.empty() ? "" : " \xC2\xB7 " + m.note) + " \xC2\xB7 " + cascade::i18n::tr("right-click to remove")));
         }
     });
     // THE PANES' GESTURES (ui/workspace.slint WorkspaceModel): each is aimed at its pane's radio (FoxCommand.target = the radio's number, radio_view.hpp aimAt) and does NOT move the selection;
@@ -3362,11 +3362,11 @@ int main(int argc, char** argv) {
         paletteActions.clear();
         const std::string q = lower(query);
         const auto matches = [&](const std::string& s) { return q.empty() || lower(s).find(q) != std::string::npos; };
-        const auto add = [&](const char* kind, const std::string& title, const std::string& detail, std::function<void()> fn) {
-            if (matches(title) || matches(detail)) { paletteActions.push_back({kind, title, detail, std::move(fn)}); }
+        const auto add = [&](const char* kind, const std::string& title, const std::string& detail, std::function<void()> fn, const std::string& english = std::string()) {
+            if (matches(title) || matches(detail) || (!english.empty() && matches(english))) { paletteActions.push_back({kind, title, detail, std::move(fn)}); }   // `english`: the row's own words, typed in English
         };
         double hz = 0;
-        if (!q.empty() && parseFrequencyHz(query, hz)) { paletteActions.push_back({"FREQUENCY", "Tune to " + fmtMHz(hz), "the receiver", [=] { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }}); }
+        if (!q.empty() && parseFrequencyHz(query, hz)) { paletteActions.push_back({"FREQUENCY", cascade::core::formatText(cascade::i18n::tr("Tune to %s"), fmtMHz(hz).c_str()), cascade::i18n::tr("the receiver"), [=] { setFrequency(hz, FOXAPP_TUNE_FROM_TYPED); }}); }
         // CHANNELS (lane CH1): "cb 19", "pmr 8", "marine 16", "channel 16", "cb" - found by the plan's rules, not by a substring of a title
         std::size_t channelFrom = 0, channelTo = 0;   // these rows, and whether they name one channel (they then lead the box)
         bool channelNumbered = false;
@@ -3378,20 +3378,20 @@ int main(int argc, char** argv) {
             }
             channelTo = paletteActions.size();
         }
-        const char* bankNames[5] = {"Signal path", "Decode", "Tools", "Extend", "System"};
-        for (int b = 0; b < 5; ++b) { add("BANK", bankNames[b], "show the bank", [=, &bankIndex] { bankIndex = b; ui->set_bank_index(b); }); }
-        for (int m = 0; m < 8; ++m) { add("MODE", std::string("Mode ") + modeName(demodOfIndex(m)), "demodulation", [=] { setMode(demodOfIndex(m)); }); }
+        const char* bankNames[5] = {FOX_TR_NOOP("Signal path"), FOX_TR_NOOP("Decode"), FOX_TR_NOOP("Tools"), FOX_TR_NOOP("Extend"), FOX_TR_NOOP("System")};
+        for (int b = 0; b < 5; ++b) { add("BANK", cascade::i18n::tr(bankNames[b]), cascade::i18n::tr("show the bank"), [=, &bankIndex] { bankIndex = b; ui->set_bank_index(b); }, std::string(bankNames[b]) + " show the bank"); }
+        for (int m = 0; m < 8; ++m) { add("MODE", cascade::core::formatText(cascade::i18n::tr("Mode %s"), std::string(modeName(demodOfIndex(m))).c_str()), cascade::i18n::tr("demodulation"), [=] { setMode(demodOfIndex(m)); }, std::string("Mode ") + modeName(demodOfIndex(m)) + " demodulation"); }
         for (const auto& bm : lists.bookmarks) { const auto id = bm.id; add("BOOKMARK", bm.name, fmtMHz(bm.hz), [=] { FoxCommand c = op(FOXAPI_OP_BOOKMARK_TUNE); c.ival[0] = static_cast<int64_t>(id); submit(c); }); }
         // THE PLUGIN MENUS' SWITCH, found by its two labels (the switch itself is at the top of the DECODE panel)
         for (const bool simple : {true, false}) {
-            add("SETTING", simple ? cascade::i18n::tr("Plugin menus: Simple") : cascade::i18n::tr("Plugin menus: Expert"), "Decode bank", [=, &bankIndex] {
+            add("SETTING", simple ? cascade::i18n::tr("Plugin menus: Simple") : cascade::i18n::tr("Plugin menus: Expert"), cascade::i18n::tr("Decode bank"), [=, &bankIndex] {
                 bankIndex = 1;
                 ui->set_bank_index(1);
                 ui->global<MenuEvents>().invoke_mode_chosen(simple);
-            });
+            }, FOX_TR_NOOP("Decode bank"));
         }
         if (!q.empty()) { add("SETTING", cascade::i18n::tr("Simple view"), cascade::i18n::tr("Show only what a beginner needs"), [&simpleBank] { simpleBank->setSimple(true); }); }   // the way in from the Standard view (typed text only: the box's first list is unchanged); the way back is "Show all controls"
-        for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, publisher.simpleMenus() ? "plugin" : "fitted module", [=, &bankIndex, &publisher] { bankIndex = 1; ui->set_bank_index(1); publisher.pickModule(pl); }); }   // the DECODE bank beside it, and the module shown (lane E29)
+        for (const auto& pl : lists.pluginNames) { add("PLUGIN", pl, publisher.simpleMenus() ? cascade::i18n::tr("plugin") : cascade::i18n::tr("fitted module"), [=, &bankIndex, &publisher] { bankIndex = 1; ui->set_bank_index(1); publisher.pickModule(pl); }, publisher.simpleMenus() ? FOX_TR_NOOP("plugin") : FOX_TR_NOOP("fitted module")); }   // the DECODE bank beside it, and the module shown (lane E29)
         // PLUGINS' NOTICES (0.99.118): each one is found by the word "notice" and by its title, and opens its plugin's page, where the Notices heading is. Only
         // for typed text: the box's first list is not the place for them.
         if (!q.empty()) {
@@ -3403,10 +3403,10 @@ int main(int argc, char** argv) {
                 });
             }
         }
-        const char* settings[] = {"Display", "Key bindings", "Updates", "Language", "Diagnostics", "Usage reporting", "Serial ports"};
+        const char* settings[] = {FOX_TR_NOOP("Display"), FOX_TR_NOOP("Key bindings"), FOX_TR_NOOP("Updates"), FOX_TR_NOOP("Language"), FOX_TR_NOOP("Diagnostics"), FOX_TR_NOOP("Usage reporting"), FOX_TR_NOOP("Serial ports")};
         // the contract's logical rows of bank 4, in the order of `settings`: Display 0, Key bindings 5, Updates 3, Language 1, Diagnostics 6, Usage reporting 7, Serial ports 4
         static const int kRowOf[7] = {0, 5, 3, 1, 6, 7, 4};
-        for (int i = 0; i < 7; ++i) { const int row = kRowOf[i]; add("SETTING", settings[i], "System bank", [row, &goToSection] { goToSection(4, row); }); }
+        for (int i = 0; i < 7; ++i) { const int row = kRowOf[i]; add("SETTING", cascade::i18n::tr(settings[i]), cascade::i18n::tr("System bank"), [row, &goToSection] { goToSection(4, row); }, std::string(settings[i]) + " System bank"); }
         std::size_t helpFrom = 0, helpTo = 0;   // the rows that came from a help topic's words: after everything that matched by its own name
         // EVERY SECTION OF EVERY BANK, and the controls the help describes (drive fixes 2, item 6): typed text found only the five banks, seven SYSTEM sections, modes, bookmarks and plugins - no TOOLS section
         // ("Export" found nothing) and no control. A section is found by its name in the language in force or in English, a control by the help topic that names it (title, sentences, key words), and either opens
@@ -3426,8 +3426,8 @@ int main(int argc, char** argv) {
                 if (!matches(shown) && !matches(s.name)) { continue; }
                 listed.insert({s.bank, s.row});
                 const int b = s.bank, r = s.row;
-                if (publisher.simpleMenus() && b == 1 && r == 5) { paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &openSectionAt] { openSectionAt(b, r); ui->global<MenuEvents>().invoke_all_output(); }}); continue; }
-                paletteActions.push_back({"SECTION", shown, std::string(kBankWords[b]) + " bank", [=, &goToSection] { goToSection(b, r); }});
+                if (publisher.simpleMenus() && b == 1 && r == 5) { paletteActions.push_back({"SECTION", shown, cascade::core::formatText(cascade::i18n::tr("%s bank"), cascade::i18n::tr(kBankWords[b])), [=, &openSectionAt] { openSectionAt(b, r); ui->global<MenuEvents>().invoke_all_output(); }}); continue; }
+                paletteActions.push_back({"SECTION", shown, cascade::core::formatText(cascade::i18n::tr("%s bank"), cascade::i18n::tr(kBankWords[b])), [=, &goToSection] { goToSection(b, r); }});
             }
             helpFrom = paletteActions.size();
             if (!q.empty()) {
@@ -3437,15 +3437,15 @@ int main(int argc, char** argv) {
                     if (t.bank < 0 || t.row < 0 || listed.count({t.bank, t.row}) > 0) { continue; }
                     listed.insert({t.bank, t.row});
                     const int b = t.bank, r = t.row;
-                    paletteActions.push_back({"CONTROL", foxsdr::slintlanex::titleOf(t), std::string(kBankWords[b]) + " bank", [=, &goToSection] { goToSection(b, r); }});
+                    paletteActions.push_back({"CONTROL", foxsdr::slintlanex::titleOf(t), cascade::core::formatText(cascade::i18n::tr("%s bank"), cascade::i18n::tr(kBankWords[b])), [=, &goToSection] { goToSection(b, r); }});
                 }
             }
             helpTo = paletteActions.size();
         }
-        if (tourp && tourp->entryAllowed()) { add("PAGE", cascade::i18n::tr("Take the tour"), "what FoxSDR can do", [&] { tourp->startByHand(); }); }   // the first-launch tour
-        add("PAGE", "Request a feature", "send a request to the FoxSDR team", [&] { systemBank.openReport(0); });
-        add("PAGE", "Report a bug / dislike", "send a report to the FoxSDR team", [&] { systemBank.openReport(1); });
-        add("ABOUT", "About FoxSDR", "version, licences", [&] { ui->set_about_open(true); });
+        if (tourp && tourp->entryAllowed()) { add("PAGE", cascade::i18n::tr("Take the tour"), cascade::i18n::tr("what FoxSDR can do"), [&] { tourp->startByHand(); }, FOX_TR_NOOP("what FoxSDR can do")); }   // the first-launch tour
+        add("PAGE", cascade::i18n::tr("Request a feature"), cascade::i18n::tr("send a request to the FoxSDR team"), [&] { systemBank.openReport(0); }, "Request a feature: send a request to the FoxSDR team");
+        add("PAGE", cascade::i18n::tr("Report a bug / dislike"), cascade::i18n::tr("send a report to the FoxSDR team"), [&] { systemBank.openReport(1); }, "Report a bug / dislike: send a report to the FoxSDR team");
+        add("ABOUT", cascade::i18n::tr("About FoxSDR"), cascade::i18n::tr("version, licences"), [&] { ui->set_about_open(true); }, "About FoxSDR: version, licences");
         // EVERYTHING ELSE, BY THE WORDS PEOPLE USE (find_table.hpp), AND THE DECODERS OF THE CATALOGUE THE WINDOW HOLDS. Typed text only. The order: the better match first; at the same match
         // what the box always listed, then a decoder, then something done to the receiver, then a setting; rows found only through a help topic's words last. A channel typed with its number
         // ("cb 19") comes first of all; a plan's name alone ("cb", "PMR446") shows the Channels control first and the plans straight after it.
@@ -3484,7 +3484,7 @@ int main(int argc, char** argv) {
                     if (!world.fact(("fact.store." + h.id + ".installedFile").c_str(), file)) { file.clear(); }
                     const std::string title = module.empty() ? h.name : module;
                     if (listedAlready(title)) { continue; }
-                    paletteActions.push_back({"PLUGIN", title, publisher.simpleMenus() ? "plugin" : "fitted module", [=, &bankIndex, &publisher, &ui] {
+                    paletteActions.push_back({"PLUGIN", title, publisher.simpleMenus() ? cascade::i18n::tr("plugin") : cascade::i18n::tr("fitted module"), [=, &bankIndex, &publisher, &ui] {
                         bankIndex = 1;
                         ui->set_bank_index(1);
                         if (!module.empty()) { publisher.pickModule(module); } else if (file.empty() || !publisher.openModulePage(file)) { publisher.openStorePage(); }
@@ -3541,7 +3541,7 @@ int main(int argc, char** argv) {
     // the scripted input's `shot` names its own file (relative to that folder, or absolute).
     const auto screenshotTo = [&](const std::string& pathIn) -> std::string {
         auto shot = ui->window().take_snapshot();
-        if (!shot) { return "the snapshot was refused"; }
+        if (!shot) { return cascade::i18n::tr("the snapshot was refused"); }
         std::filesystem::path dir = std::filesystem::path(configPath).parent_path() / "screenshots";
         std::filesystem::path path(pathIn);
         if (path.is_relative()) { path = dir / path; }
@@ -3550,7 +3550,7 @@ int main(int argc, char** argv) {
         const auto sink = [](void* ctx, void* data, int size) { auto* v = static_cast<std::vector<unsigned char>*>(ctx); const auto* b = static_cast<const unsigned char*>(data); v->insert(v->end(), b, b + size); };
         stbi_write_png_to_func(sink, &out, static_cast<int>(shot->width()), static_cast<int>(shot->height()), 4, shot->begin(), static_cast<int>(shot->width()) * 4);
         std::FILE* f = std::fopen(path.string().c_str(), "wb");
-        if (f == nullptr) { return "cannot write " + path.string(); }
+        if (f == nullptr) { return cascade::core::formatText(cascade::i18n::tr("cannot write %s"), path.string().c_str()); }
         std::fwrite(out.data(), 1, out.size(), f); std::fclose(f);
         std::fprintf(stderr, "foxsdr-slint: screenshot %s\n", path.string().c_str());
         return std::string();
@@ -3821,8 +3821,8 @@ int main(int argc, char** argv) {
             const double history = rv.secondsPerRow > 0 ? px.wfH * rv.secondsPerRow : 0.0;
             {
                 const double lps = rv.secondsPerRow > 0 ? 1.0 / rv.secondsPerRow : 0.0;
-                const std::string rate = lps >= 1.5 ? fmt("%.0f lines/s", lps) : lps >= 0.99 ? std::string("1 line/s") : fmt("1 line / %.0f s", rv.secondsPerRow);
-                fig.footLeft = lps > 0 ? rate + " \xC2\xB7 " + (history >= 600.0 ? fmt("%.0f min of history", history / 60.0) : fmt("%.0f s of history", history)) : std::string();
+                const std::string rate = lps >= 1.5 ? fmt(cascade::i18n::tr("%.0f lines/s"), lps) : lps >= 0.99 ? std::string(cascade::i18n::tr("1 line/s")) : fmt(cascade::i18n::tr("1 line / %.0f s"), rv.secondsPerRow);
+                fig.footLeft = lps > 0 ? rate + " \xC2\xB7 " + (history >= 600.0 ? fmt(cascade::i18n::tr("%.0f min of history"), history / 60.0) : fmt(cascade::i18n::tr("%.0f s of history"), history)) : std::string();
             }
             // S8: the ticks down the waterfall are ages, or clock times (UTC or local) that scroll with the picture
             {
@@ -3843,11 +3843,11 @@ int main(int argc, char** argv) {
             for (std::size_t i = p0; i < p1 && i < frame.size(); ++i) { peak = std::max(peak, frame[i]); }
             fig.showPeak = peak > -299.f;
             fig.peakText = fmtNum(peak, 1) + " dBFS";
-            fig.peakAge = "now";
+            fig.peakAge = cascade::i18n::tr("now");
             fig.peakAgeSet = true;
         } else if (rv.lastFrameMs > 0) {
             const double age = static_cast<double>(nowMs() - rv.lastFrameMs) / 1000.0;
-            fig.peakAge = age < 0.25 ? "now" : fmtNum(age, 1) + " s ago";
+            fig.peakAge = age < 0.25 ? std::string(cascade::i18n::tr("now")) : cascade::core::formatText(cascade::i18n::tr("%s s ago"), std::string(fmtNum(age, 1)).c_str());
             fig.peakAgeSet = true;
         }
         // the axes and overlays follow the view every tick (a zoom or pan changes them without a new frame)
@@ -4322,14 +4322,14 @@ int main(int argc, char** argv) {
                 gainTxt = gainText(true, agc, it.value[3], lists.gainUnit);
             }
             ui->set_gain_hint(ss(gainHintText(agc, lists.gainStage, state.deviceName)));   // user bug A: under automatic gain the slider is off, and the hint says why
-            ui->set_gain_tooltip(ss(agc ? gainHintText(true, lists.gainStage, state.deviceName) : "Gain - the radio's first stage; drag the slider, or scroll over it (" + lists.gainStage + ")"));
+            ui->set_gain_tooltip(ss(agc ? gainHintText(true, lists.gainStage, state.deviceName) : cascade::core::formatText(cascade::i18n::tr("Gain - the radio's first stage; drag the slider, or scroll over it (%s)"), std::string(lists.gainStage).c_str())));
         } else {
             ui->set_gain_norm(0.f); ui->set_gain_hint(ss(std::string(cascade::i18n::tr("no gain stage"))));
             std::string keep, srcError;   // WHY IT IS DEAD: no radio is open; when a saved radio did not open, the source error is the whole sentence (the Source section's own words)
             world.fact("fact.source.keep", keep);
             world.fact("fact.status.sourceError", srcError);
             srcError = cascade::core::plainerr::plainSourceLine(srcError);
-            ui->set_gain_tooltip(ss((state.flags & FOXAPI_RX_DEVICE_OPEN) ? std::string("This radio has no gain stage")
+            ui->set_gain_tooltip(ss((state.flags & FOXAPI_RX_DEVICE_OPEN) ? std::string(cascade::i18n::tr("This radio has no gain stage"))
                                     : (!keep.empty() && !srcError.empty()) ? cascade::core::formatText(cascade::i18n::tr("No radio is open: %s"), srcError.c_str())
                                     : std::string(cascade::i18n::tr("No radio is open - choose one in the Source section"))));
         }
@@ -4349,7 +4349,7 @@ int main(int argc, char** argv) {
                 ui->set_squelch_hint(ss(std::string(sqAuto ? cascade::i18n::tr("Automatic: follows the noise floor") : cascade::i18n::tr("Manual threshold"))));
             }
         }
-        ui->set_squelch_auto_tooltip(ss(sqAuto ? "Automatic squelch - sits 8 dB above the measured noise floor" : "Automatic squelch - follows the noise floor so weak carriers open it and noise does not"));
+        ui->set_squelch_auto_tooltip(ss(sqAuto ? cascade::i18n::tr("Automatic squelch - sits 8 dB above the measured noise floor") : cascade::i18n::tr("Automatic squelch - follows the noise floor so weak carriers open it and noise does not")));
         ui->set_volume_norm(static_cast<float>(state.volume));
         ui->set_volume_text(ss(fmtNum(state.volume, 2)));
         const bool haveAudio = running && (state.flags & FOXAPI_RX_SINK_OPEN);
@@ -4358,7 +4358,7 @@ int main(int argc, char** argv) {
         const bool biasPresent = (state.flags & FOXAPI_RX_BIAS_TEE_PRESENT) != 0, biasOn = (state.flags & FOXAPI_RX_BIAS_TEE_ON) != 0;
         ui->set_bias_tee_present(biasPresent); ui->set_bias_tee_on(biasOn);
         ui->set_bias_hint(ss(biasHint(biasPresent, biasOn)));
-        ui->set_bias_question_text(ss(std::string(state.deviceName) + ": FoxSDR will switch it on again whenever this radio is opened, until you turn it off."));
+        ui->set_bias_question_text(ss(std::string(state.deviceName) + ": " + cascade::i18n::tr("FoxSDR will switch it on again whenever this radio is opened, until you turn it off.")));
         ui->set_muted_by(ss(cascade::gui::pluginMuteDown(state) ? state.audioMutedBy : ""));   // the mute is really down (gui/tuning_reads.hpp)
         {   // WHICH OF THE HOLDERS HAVE SOUND OF THEIR OWN, and which are data decoders (lane MU2): two facts, read with the state
             std::string ownFact, dataFact;
@@ -4415,7 +4415,7 @@ int main(int argc, char** argv) {
         // the bank header's chip: SIGNAL says whether the receiver runs; DECODE says whether a decoder runs (the same count the Decoders row carries; window gaps 3: it read "--"
         // beside a store row whose own chip read fine); the other banks have no summary of their own and keep the dash
         const bool decodersUp = bankIndex == 1 && state.decodersRunning > 0;
-        ui->set_bank_chip(ss(bankIndex == 0 ? (running ? "RECEIVING" : "STOPPED") : bankIndex == 1 ? (decodersUp ? std::to_string(state.decodersRunning) + " RUNNING" : std::string("IDLE")) : ""));   // TOOLS, EXTEND and SYSTEM have no state to show: no chip (must-fix lane A, WG3-chips)
+        ui->set_bank_chip(ss(bankIndex == 0 ? std::string(running ? cascade::i18n::tr("RECEIVING") : cascade::i18n::tr("STOPPED")) : bankIndex == 1 ? (decodersUp ? cascade::core::formatText(cascade::i18n::tr("%d RUNNING"), static_cast<int>(state.decodersRunning)) : std::string(cascade::i18n::tr("IDLE"))) : std::string()));   // TOOLS, EXTEND and SYSTEM have no state to show: no chip (must-fix lane A, WG3-chips)
         ui->set_bank_chip_tone(((bankIndex == 0 && running) || decodersUp) ? ChipTone::Good : ChipTone::Neutral);
         const double lo = 3000.0, hi = std::max(lo + 1.0, 0.9 * state.channelRateHz);
         ui->set_passband_norm(static_cast<float>(std::clamp((state.bandwidthHz - lo) / (hi - lo), 0.0, 1.0)));
