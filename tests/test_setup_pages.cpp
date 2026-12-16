@@ -408,6 +408,23 @@ void theMapsComeWhateverIsChosen() {
     }
 }
 
+// CLOSED EARLY IS KNOWN (the Classic window's Radio Setup box asks, core/setup_flow.hpp setupWasShown): the record the setup writes by itself counts, also when it was
+// closed on its first page; the record a start writes before anything is shown does not.
+void closingIsRemembered() {
+    std::printf("  closing is remembered\n");
+    for (const bool existing : {false, true}) {
+        Walk k("closed", existing, Has::NoRadio);
+        CHECK(!setupWasShown(k.dir));
+        if (!existing) {
+            CHECK(markNewProfile(k.dir));
+            CHECK(!setupWasShown(k.dir));
+        }
+        k.pump();
+        k.host->noteClosed();                             // closed on the first page, no key pressed
+        CHECK(setupWasShown(k.dir));
+    }
+}
+
 // THE OTHER PAGES: no store, two radios, the stop screen, the sheet and the place window.
 void theOtherPages() {
     std::printf("  no store, two radios, the stop screen, the sheet, the place\n");
@@ -462,6 +479,7 @@ int main() {
     nothingToInstall();
     theMapsComeWhateverIsChosen();
     theOtherPages();
+    closingIsRemembered();
     std::error_code ec;
     fs::remove_all(baseDir(), ec);
     return testSummary("test_setup_pages");

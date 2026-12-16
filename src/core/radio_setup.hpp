@@ -315,6 +315,9 @@ struct Findings {
     VmwareHold vmware;
 };
 
+// NOT ONE RADIO ON THE USB PORTS (0.99.122): the one finding is "no device" and VMware holds none. A radio that is there and cannot be used is never this.
+inline bool noRadioOnUsb(const Findings& f) { return f.items.size() == 1 && f.items.front().kind == Kind::NoDevice && !f.vmware.held(); }
+
 // THE DECISION. Pure. One finding per physical radio found on the bus, or one
 // NoDevice finding when there is none.
 Findings assess(const Inventory& inv);

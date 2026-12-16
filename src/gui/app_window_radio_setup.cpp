@@ -24,12 +24,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "gui/app_window.hpp"
 
+#include <filesystem>
 #include <algorithm>
 #include <chrono>
 #include <string>
 
 #include <imgui.h>
 
+#include "core/setup_flow.hpp"
 #include "core/diag_log.hpp"
 #include "core/health_events.hpp"
 #include "core/i18n.hpp"
@@ -357,6 +359,9 @@ void AppWindow::radioSetupFrame() {
                                 (f.items.size() == 1 && f.items[0].kind == rs::Kind::NotChecked)
                                     ? "nothing could be checked here"
                                     : "a radio is usable or the application lists one");
+    } else if (rs::noRadioOnUsb(f) && !configPath_.empty() && cascade::core::setup::setupWasShown(std::filesystem::path(configPath_).parent_path())) {
+        // A person who told the setup they have no radio yet was shown this box at every start. The RADIO SETUP key still opens it.
+        cascade::core::diagLogf("radio setup: page not raised - no radio on the USB ports, and the first-time setup has been finished or closed here");
     } else {
         radioSetupOpen_ = true;
         cascade::core::diagLogf("radio setup: page raised on its own - %zu finding(s), first: %s",
