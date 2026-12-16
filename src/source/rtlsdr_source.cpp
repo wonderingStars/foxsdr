@@ -1791,6 +1791,8 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     const std::string manufacturer = rtl.manufacturer();
     const std::string product = rtl.product();
     const bool blogV4 = (manufacturer == "RTLSDRBlog" && product == "Blog V4");
+    // ...and the V4L ("V4 Lite"), which answers as an R820T: without its own name it was a plain stick, deaf below 24 MHz (no AM, no short wave).
+    const bool blogV4L = (manufacturer == "RTLSDRBlog" && product == "Blog V4L");
     const long long stringsMs = lap();
 
     if (!rtl.setI2cRepeater(true)) {
@@ -1829,6 +1831,7 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     cfg.chip = chip;
     cfg.i2cAddr = i2cAddr;
     cfg.blogV4 = blogV4;
+    cfg.blogV4L = blogV4L;
     // A standard R828D clocks its tuner from its own 16 MHz crystal; a Blog
     // V4 shares the demodulator's 28.8 MHz one. Getting this wrong tunes to
     // the wrong frequency by nearly a factor of two. An E4000 is taken to
@@ -1846,7 +1849,7 @@ bool bringUpChip(RtlSdrSource::Link& link, int ifBandwidthHz, int directChoice, 
     // descriptor read gave nothing, not that the dongle is anonymous.
     core::diagLogf("source: usb strings manufacturer \"%s\", product \"%s\"%s; tuner %s from a "
                    "%.4f MHz reference",
-                   manufacturer.c_str(), product.c_str(), (r82xx && blogV4) ? " - an RTL-SDR Blog V4" : "",
+                   manufacturer.c_str(), product.c_str(), (r82xx && blogV4) ? " - an RTL-SDR Blog V4" : ((r82xx && blogV4L) ? " - an RTL-SDR Blog V4L" : ""),
                    chipWord, static_cast<double>(cfg.xtalHz) / 1e6);
     if (r82xx) {
         link.tuner = std::make_unique<TunerR82xx>(rtl, cfg);
