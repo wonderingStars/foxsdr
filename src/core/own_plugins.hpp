@@ -56,4 +56,9 @@ inline bool requestOwnPlugin(const std::filesystem::path& settingsDir, const Own
     return true;
 }
 
+// Classic's main() asks here, before the restore arms the engine's look at the notes. A bounded run (--frames) asks for nothing, and so does one that keeps no settings.
+inline void requestAircraftAtStart(bool boundedRun, bool persistent, const std::filesystem::path& configPath) {
+    if (!boundedRun && persistent) { (void)requestOwnPlugin(configPath.parent_path(), kAircraftPlugin, false); }
+}
+
 }  // namespace cascade::core

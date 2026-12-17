@@ -128,14 +128,9 @@ int main(int argc, char** argv) {
         std::string lockSentence;
         if (boot.frames < 0) { (void)service.acquireConfig(lockSentence); }
 
-        // THE RESTORE (Engine::initialise - the plugin scan among it - the settings file's load, the start-up state, the receiver's half, the usage
-        // journal's start-up, the bookmarks), BEFORE the window exists: the window attaches to the plugin UI AFTER the scan, so the engine replays
-        // its current directive to it (Engine::attachPluginUi). CASCADE_CONFIG_TEST asks for the read-back line, printed here as the window
-        // printed it from its constructor.
-        // THE AIRCRAFT DECODER (core/own_plugins.hpp): this window asks for it too, before the restore arms the engine's look at the notes. A bounded run asks for nothing.
-        if (boot.frames < 0 && service.persistent()) {
-            (void)cascade::core::requestOwnPlugin(std::filesystem::path(boot.configPath).parent_path(), cascade::core::kAircraftPlugin, false);
-        }
+        // THE RESTORE (Engine::initialise: plugin scan, settings load, start-up state, the receiver's half, usage journal, bookmarks), BEFORE the window exists: the window attaches to the
+        // plugin UI AFTER the scan, so the engine replays its current directive to it (Engine::attachPluginUi). CASCADE_CONFIG_TEST asks for the read-back line, printed here as before.
+        cascade::core::requestAircraftAtStart(boot.frames >= 0, service.persistent(), boot.configPath);   // the aircraft decoder (core/own_plugins.hpp)
         const cascade::engine::EngineService::Restored restored = service.restore();
         if (boot.announceConfig && service.persistent()) { cascade::engine::EngineService::announce(restored); }
 
