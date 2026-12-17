@@ -327,6 +327,9 @@ int main() {
         writeFile(cfg, seedText);
         writeFile(bookmarksPath, bookmarks.dump(4, ' ', false, json::error_handler_t::replace) + "\n");
         writeFile(markersPath, markers.dump(4, ' ', false, json::error_handler_t::replace) + "\n");
+        // FoxSDR installs the aircraft plugin by itself at a first start (core/own_plugins.hpp): this profile has had it, so nothing is fetched and no plugin setting appears.
+        writeFile(dir / "aircraft-decoder", "done\n");
+        writeFile(dir / "appdata" / "foxsdr" / "aircraft-decoder", "done\n");
         setEnv("CASCADE_CONFIG_TEST", cfg.string());
         std::string silentWhy;
         const bool silent = silent_run::settingsTextIsSilent(seedText, silentWhy);
